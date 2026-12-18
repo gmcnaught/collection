@@ -240,7 +240,30 @@ static const struct { const char *id, *core; } CORE_NAMES[] = {
 #include "overlay/config_core_names.inc"
 #endif
 };
+/* ---- the games on Pinedra GPU's other core ------------------------------------------------------
+ * A game written for OpenGL ES 2 (or desktop OpenGL 2.1 through Mesa) runs on the core
+ * with the OpenGL ES 2 profile, config/Pinedra ES2.rbf, a core of its own beside the shared one: its
+ * programmable shaders do not fit into the same FPGA. Its shortcut loads that core under the game's
+ * name, as the others load the shared one (the daemon starts the game by the name alike, cores.txt's
+ * fourth field naming the core). One clock, 100 MHz; a game whose core is missing is not in MiSTer's
+ * menu */
+#define ES2_CORE "config/Pinedra ES2"   /* below root, without .rbf */
+static const struct { const char *id, *core; } CORE_FILES[] = {
+#ifdef PND_OVERLAY
+#include "overlay/config_core_files.inc"
+#endif
+    { NULL, NULL }                      /* the end (the table may have no game before it) */
+};
+
 #define CORE_PREFIX "p_"
+/* a game's own core file (below root, without .rbf), NULL: the shared one */
+static const char *core_file_of(int g)
+{
+    for (size_t i = 0; CORE_FILES[i].id; i++)
+        if (!strcmp(GAMES[g].id, CORE_FILES[i].id))
+            return CORE_FILES[i].core;
+    return NULL;
+}
 static const char *core_of(int g)
 {
     static char names[64][48];
@@ -386,7 +409,8 @@ static int in_release(int g)
     while (f && !found && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *bar = strchr(line, '|');
-        found = line[0] != '#' && bar && !strcmp(bar, want);
+        /* (a fourth field: the game's own core file, pinedrad.sh's own_core) */
+        found = line[0] != '#' && bar && !strncmp(bar, want, strlen(want)) && (!bar[strlen(want)] || bar[strlen(want)] == '|');
     }
     if (f)
         fclose(f);
@@ -2003,12 +2027,23 @@ static void mgl_setname(char *s, size_t n, const char *name)
 /* a shortcut to the shared core under the name NAME (NULL: its own, Config's), with FILE as the
  * <file> path main passes on (gibletto's ports: the version, as his shortcuts have it; NULL none); 0
  * when written */
+/* the core file a shortcut for the game core NAME loads (NULL: Config's own) */
+static const char *mgl_core(const char *name)
+{
+    if (!name)
+        return SHARED_CORE;
+    for (int g = 0; g < NGAMES; g++)
+        if (core_file_of(g) && !strcmp(core_of(g), name))
+            return core_file_of(g);
+    return game_core();
+}
+
 static int mgl_write_f(const char *mgl, const char *name, const char *file)
 {
     FILE *f = fopen(mgl, "w");
     if (!f)
         return -1;
-    fprintf(f, "<mistergamedescription>\n  <rbf>%s/%s</rbf>\n", card_rel(), name ? game_core() : SHARED_CORE);
+    fprintf(f, "<mistergamedescription>\n  <rbf>%s/%s</rbf>\n", card_rel(), mgl_core(name));
     if (name) {
         char set[300];
         mgl_setname(set, sizeof set, name);
@@ -2032,7 +2067,7 @@ static int mgl_names_f(const char *mgl, const char *name, const char *file)
 {
     char rbf[1200], set[300], fp[200], buf[2048];
     snprintf(fp, sizeof fp, "path=\"%s\"", file ? file : "");
-    snprintf(rbf, sizeof rbf, "<rbf>%s/%s</rbf>", card_rel(), name ? game_core() : SHARED_CORE);
+    snprintf(rbf, sizeof rbf, "<rbf>%s/%s</rbf>", card_rel(), mgl_core(name));
     mgl_setname(set, sizeof set, name);
     FILE *f = fopen(mgl, "r");
     if (!f)
@@ -2047,6 +2082,14 @@ static int shared_core(void)
 {
     char p[1100];
     snprintf(p, sizeof p, "%s/%s.rbf", root, SHARED_CORE);
+    return access(p, F_OK) == 0;
+}
+
+/* a game's own core file is there */
+static int core_there(int g)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/%s.rbf", root, core_file_of(g));
     return access(p, F_OK) == 0;
 }
 
@@ -2203,7 +2246,7 @@ static int cores_sync(char *msg, size_t n)
     for (int g = 0; g < NGAMES; g++) {
         char mgl[1100];
         snprintf(mgl, sizeof mgl, "%s/%s.mgl", menu_dir(), GAMES[g].name);
-        int have = access(mgl, F_OK) == 0, want = ready(g) && shared;
+        int have = access(mgl, F_OK) == 0, want = ready(g) && (core_file_of(g) ? core_there(g) : shared);
         const char *fp = main_path(g);
         if (want && have && !mgl_names_f(mgl, core_of(g), fp)) {
             /* a shortcut to a game's own core file (before 0.13.0): made anew, to the shared one;
