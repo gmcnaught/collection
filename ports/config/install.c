@@ -1783,6 +1783,15 @@ static const demo_src DEMOS[] = {
       "aa87fa30bee9b4980640c7e104791354e0f1f6411ee0d45a70af70046aa0685f", "CaveStory", 1136575,
       { { NULL, NULL, 0 } }, NULL, 0, NULL, NULL, 4517009, 1, NULL,
       { { NULL, NULL, NULL, 0 } }, NULL },
+    /* Locomalito's Maldita Castilla (2012), freeware under CC BY-NC-ND 4.0, from its MiSTer release on GitHub
+     * (maldita.castilla-mister v0.4.2): of the release's zip only the game's own files, as they are, and the
+     * licence and the author's readme, which go along. The runner reads game.droid from its save folder, the
+     * data folder (ports/maldita/run.sh) */
+    { "maldita", "https://github.com/gmcnaught/maldita.castilla-mister/releases/download/v0.4.2/MalditaCastilla-MiSTer-v0.4.2.zip",
+      "github.com", "a1f4eb5c9d7700af964bc0f2fc711707224b2eaf2280321f0a1e6b63ef4a40a0", "games/gmloader", 64445081,
+      { { "mygame.apk", NULL, 2219310 }, { "saves/game.droid", "game.droid", 49439338 },
+        { "LICENSE.malditacastilla.txt", NULL, 19126 }, { "maldita-castilla-readme.txt", NULL, 743 }, { NULL, NULL, 0 } },
+      NULL, 0, NULL, NULL, 0, 1, NULL, { { NULL, NULL, NULL, 0 } }, NULL },
     /* GLExcess (Paolo Martella's demo of 2001; 0.25.0): its textures from the source release on its own
      * site (GPL 2: the folder data/ of glexcess.tar.gz, the build's same file), and its original
      * soundtrack, the seven full tracks of the site's music page (his own music, which no package
@@ -1895,7 +1904,7 @@ int install_size_mb(const char *game_id)
         { "abuse", 170 }, { "homeworld", 320 },
         { "mdk", 155 },
         { "darkforces", 70 }, { "pilotwings64", 20 },
-        { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 },
+        { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
 #ifdef PND_OVERLAY
 #include "overlay/install_sizes.inc"
 #endif
@@ -2329,6 +2338,26 @@ static int fetch(const char *stage)
         if (!run(un, NULL, 0))
             return fail("Couldn't unpack the demo from %s: %s", d->host);
         unlink(inner);
+        return 1;
+    }
+    size_t zl = strlen(d->url);
+    if (zl > 4 && !strcmp(d->url + zl - 4, ".zip")) {
+        /* a zip whose files are listed (a release of a game's port: its game files out of it, at their paths
+         * below `dir`) */
+        un[a++] = "unzip";
+        un[a++] = "-o";
+        un[a++] = "-q";
+        un[a++] = arch;
+        for (int i = 0; d->files[i].name; i++) {
+            snprintf(names[i], sizeof names[i], "%s%s%s", d->dir, d->dir[0] ? "/" : "", d->files[i].name);
+            un[a++] = names[i];
+        }
+        un[a++] = "-d";
+        un[a++] = dir;
+        un[a] = NULL;
+        if (!run(un, NULL, 0))
+            return fail("Couldn't unpack the game from %s: %s", d->host);
+        unlink(arch);
         return 1;
     }
     un[a++] = "tar";
