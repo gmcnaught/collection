@@ -244,26 +244,15 @@ static const struct { const char *id, *core; } CORE_NAMES[] = {
  * A game written for OpenGL ES 2 (or desktop OpenGL 2.1 through Mesa) runs on the core
  * with the OpenGL ES 2 profile, config/Pinedra ES2.rbf, a core of its own beside the shared one: its
  * programmable shaders do not fit into the same FPGA. Its shortcut loads that core under the game's
- * name, as the others load the shared one (the daemon starts the game by the name alike, cores.txt's
- * fourth field naming the core). One clock, 100 MHz; a game whose core is missing is not in MiSTer's
- * menu */
-#define ES2_CORE "config/Pinedra ES2"   /* below root, without .rbf */
-static const struct { const char *id, *core; } CORE_FILES[] = {
-#ifdef PND_OVERLAY
-#include "overlay/config_core_files.inc"
-#endif
-    { NULL, NULL }                      /* the end (the table may have no game before it) */
+ * name, as the others load the shared one (the daemon starts the game by the name alike). Which game
+ * runs on it, the release's list alone says: cores.txt's fourth field, a keyword (es2), which this table
+ * and pinedrad.sh's own_core resolve to the core's file (0.41.2; in_release reads it). One clock, 100
+ * MHz; a game whose core is missing is not in MiSTer's menu */
+static const struct { const char *key, *file; } CORE_KEYS[] = {
+    { "es2", "config/Pinedra ES2" },    /* below root, without .rbf */
 };
 
 #define CORE_PREFIX "p_"
-/* a game's own core file (below root, without .rbf), NULL: the shared one */
-static const char *core_file_of(int g)
-{
-    for (size_t i = 0; CORE_FILES[i].id; i++)
-        if (!strcmp(GAMES[g].id, CORE_FILES[i].id))
-            return CORE_FILES[i].core;
-    return NULL;
-}
 static const char *core_of(int g)
 {
     static char names[64][48];
@@ -291,12 +280,16 @@ typedef struct {
                                    older one than pver: Install and launch updates it, 0.26.0) */
     int installed;              /* the engine is there */
     int avail;                  /* in the release's list (pinedra/cores.txt): its engine comes with its game */
+    const char *own;            /* its own core's file (cores.txt's fourth field, CORE_KEYS), NULL: the shared
+                                   one; "": a keyword this version does not know (no shortcut) */
     int data;                   /* the first data alternative found, -1 none */
     int music;                  /* an .ogg in one of its music folders */
     _Atomic long long bytes;    /* the size, -1 while counting */
 } gstate;
 static gstate gs[NGAMES];
 static void size_scan(int g);
+/* a game's own core file (below root, without .rbf), NULL: the shared one (games_scan reads it) */
+static const char *core_file_of(int g) { return gs[g].own; }
 
 /* the games page lists the games whose engine is there: a package with some of the games (Quake
  * II first) shows those, not the others as missing. sel is a place in this list */
@@ -398,19 +391,27 @@ static void versions_get(const char *part, char *out, size_t n)
 
 /* the release's games: pinedra/cores.txt's lines "CORE|DIR|SCRIPT" (the package's: a game whose
  * engine is not installed is still offered, and its engine installed with its game: none by default,
- * an engine is installed when a game's demo or full data is) */
-static int in_release(int g)
+ * an engine is installed when a game's demo or full data is), and a fourth field for a game on a core
+ * of its own: its keyword, whose file goes to OWN (CORE_KEYS; NULL: the shared core) */
+static int in_release(int g, const char **own)
 {
     char p[1100], line[256], want[160];
     snprintf(p, sizeof p, "%s/cores.txt", root);
     snprintf(want, sizeof want, "|%s|%s", GAMES[g].dir, GAMES[g].script);
     FILE *f = fopen(p, "r");
     int found = 0;
+    *own = NULL;
     while (f && !found && fgets(line, sizeof line, f)) {
         line[strcspn(line, "\r\n")] = 0;
         char *bar = strchr(line, '|');
-        /* (a fourth field: the game's own core file, pinedrad.sh's own_core) */
         found = line[0] != '#' && bar && !strncmp(bar, want, strlen(want)) && (!bar[strlen(want)] || bar[strlen(want)] == '|');
+        if (found && bar[strlen(want)] == '|' && bar[strlen(want) + 1]) {
+            const char *key = bar + strlen(want) + 1;
+            *own = "";
+            for (size_t i = 0; i < sizeof CORE_KEYS / sizeof CORE_KEYS[0]; i++)
+                if (!strcmp(key, CORE_KEYS[i].key))
+                    *own = CORE_KEYS[i].file;
+        }
     }
     if (f)
         fclose(f);
@@ -446,7 +447,7 @@ static void games_scan(void)
         snprintf(p, sizeof p, "%s/%s/VERSION", root, GAMES[i].dir);
         first_line(p, gs[i].pver, sizeof gs[i].pver);
         gs[i].installed = exists(GAMES[i].dir, GAMES[i].engine);
-        gs[i].avail = in_release(i);
+        gs[i].avail = in_release(i, &gs[i].own);
         snprintf(gdata[i], sizeof gdata[i], "%s", data_path(GAMES[i].dir));
         ggone[i] = data_offline(GAMES[i].dir, gdata[i]);
         gs[i].data = -1;
@@ -2033,7 +2034,7 @@ static const char *mgl_core(const char *name)
     if (!name)
         return SHARED_CORE;
     for (int g = 0; g < NGAMES; g++)
-        if (core_file_of(g) && !strcmp(core_of(g), name))
+        if (core_file_of(g) && *core_file_of(g) && !strcmp(core_of(g), name))
             return core_file_of(g);
     return game_core();
 }
@@ -2089,6 +2090,8 @@ static int shared_core(void)
 static int core_there(int g)
 {
     char p[1100];
+    if (!*core_file_of(g))
+        return 0;
     snprintf(p, sizeof p, "%s/%s.rbf", root, core_file_of(g));
     return access(p, F_OK) == 0;
 }

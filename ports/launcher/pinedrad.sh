@@ -316,12 +316,17 @@ lookup() {
     [ -n "$held" ] && { echo "$held"; return 0; }
     return 1
 }
-# a game's own core file (cores.txt's fourth field, below /media/fat without .rbf: a game on Pinedra GPU's core
-# with the OpenGL ES 2 profile, pinedra/config/Pinedra ES2), empty for the shared one
+# a game's own core (cores.txt's fourth field, a keyword: es2, Pinedra GPU's core with the OpenGL ES 2 profile),
+# its file below /media/fat without .rbf; empty for the shared one. A keyword this version does not know comes
+# back as it is: no such file, so no shortcut of the daemon's loads the shared core for it
+ES2="pinedra/config/Pinedra ES2"
 own_core() {
     local n d s c
     while IFS='|' read -r n d s c; do
-        [ "$n" = "$1" ] && { echo "${c%$'\r'}"; return 0; }
+        [ "$n" = "$1" ] || continue
+        c=${c%$'\r'}
+        case $c in es2) echo "$ES2" ;; *) echo "$c" ;; esac
+        return 0
     done < "$TABLE"
 }
 # a program of others: its path ("/media/fat/..." or below /media/fat)
