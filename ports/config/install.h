@@ -10,6 +10,8 @@
 #define INST_MAX 8              /* setup files in one plan */
 #define INST_CDS 3              /* CD images in one plan: Quake's and its two packs' */
 #define INST_PATH 4096          /* a path's room */
+#define INST_LANGS 12           /* languages one plan's setup files offer its files in */
+#define INST_LANGUAGE "en-US"   /* the language taken without a choice (innoextract's name for it) */
 
 /* Rounded installed file sizes from the GOG and USA PlayStation smoke-test media. */
 #define INST_OPENLARA_PC_MB 200
@@ -44,6 +46,10 @@ typedef struct {
     long long rip;              /* all of them */
     char ps1_image[INST_PATH], openlara_dest[INST_PATH];
     int ps1_multiple;           /* more than one optional Tomb Raider source image */
+    int nlang;                  /* the languages a setup file of the plan holds its files in, when it holds
+                                 * them once per language (GOG's MDK: the game's texts); 0 without a choice */
+    char lang[INST_LANGS][12];  /* innoextract's names for them (en-US, de-DE, ...), sorted */
+    char language[12];          /* the one the plan is made for and install_start unpacks */
 } inst_plan;
 
 typedef struct {
@@ -73,6 +79,11 @@ void install_tools(const char *dir);
  * one Pinedra ships (pinedra/cacert.pem, 0.32.1: a MiSTer where update_all never ran has none); NULL
  * without either */
 const char *install_cacert(void);
+/* the language taken where a setup file holds a file once per language: one of a plan's `lang`, set before
+ * install_scan (the listing's sizes are that language's files'). NULL or "": INST_LANGUAGE. A name with
+ * anything but letters, digits and '-' is not taken. Where a setup file has no file in the language asked
+ * for, the scan takes the first it has and says so in the plan's `language` */
+void install_language(const char *code);
 /* whether install.c has rules for the game */
 int install_known(const char *game_id);
 /* whether its rules take add-ons too: files for the game's addons/ that the game does not need

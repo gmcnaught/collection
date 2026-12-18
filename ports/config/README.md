@@ -16,6 +16,8 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   GOG setup file (listed and unpacked with innoextract), a `.7z` archive (7-Zip's `7zr`), a CD image
   (its audio tracks encoded to Ogg Vorbis by `cdrip`). Rules per game find the files by name and place;
   they are moved (a rename on the same drive), never written over a file that is there.
+  A GOG setup file that holds the game's files once per language (MDK's texts come in six) gets a
+  Language row in the install window: English until Left or Right picks another.
 - **Free downloads.** Get the demo and Get the game download shareware and freeware from their original
   hosts and check each file's SHA-256 (the shareware episodes of Quake, Doom, Heretic and Duke Nukem 3D,
   the Quake III Arena demo, Cave Story, GLExcess's textures and soundtrack). Ports by others are
@@ -242,6 +244,7 @@ The host tests build with a plain C compiler and include the source they test:
 |---|---|
 | `insttest.c` | The install rules: `insttest ROOT GAME DIR TOOLS [install]` prints a game's plan and runs it |
 | `hh_install.sh` | Hexen's, Deathkings' and Heretic's install plans against the real listing of GOG's setup file (`hh-gog-setup.list`, through a stand-in innoextract) |
+| `gog_language.sh` | The languages of a GOG setup file that holds a file once per language: both of innoextract's calls name the language, the plan lists the languages and takes English, the one asked for, or the first there is (a stand-in innoextract) |
 | `addontest.c`, `addons_test.sh` | Which `addons/` entries each Doom-engine game is offered, and the arguments the Doom and Hexen ports' `run.sh` give their engines (`doom-gog-setup.list`; `ADDON_WADS=DIR` adds real add-ons) |
 | `artfmt.c` | The picture containers and formats on files made by the test |
 | `hztest.c` | The Frame rate options offered for each kind of TV |

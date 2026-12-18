@@ -17,7 +17,13 @@
  * build.sh) go through the same rules, as if they lay below "<setup file>.contents/". A pak's
  * contents cannot be read there, so the setup file's other files decide: id1/pak0.pak makes it
  * Quake's, baseq2/pak0.pak Quake II's. Installing unpacks just the needed files (innoextract -I)
- * into install/.unpack, moves them, and removes the setup file. The progress is innoextract's own
+ * into install/.unpack, moves them, and removes the setup file. A setup file can hold a file once for
+ * each of its languages (GOG's MDK: MISC/mdkfont.fti, the game's texts, six times). Both calls name a
+ * default language (install_language, English without a choice), so that the listing's sizes and the
+ * unpacked files are that language's where there is a choice, and the only one's where there is none.
+ * Without it innoextract takes one by its own rule, which gave MDK's menus in Spanish. The listing
+ * also shows the other languages' files (--collisions=rename: PATH@LANGUAGE), which go into no plan
+ * but tell which languages a plan's files come in: the plan's `lang`, for a choice before installing. The progress is innoextract's own
  * (its progress bar, -p1, read from a pipe: "] 24.9%", and ' - "file"' for each file it writes):
  * the setup file is one compressed stream, so the files it skips cost time too, and the unpacked
  * bytes alone would stand still while it goes through them.
@@ -57,6 +63,18 @@
 inst_progress iprog;
 
 enum { PAK_ANY, PAK_Q1, PAK_Q2 };
+
+/* the language taken where a setup file holds a file once per language (innoextract's names: GOG's
+ * setup files call theirs en-US, de-DE, ...) */
+static char gog_lang[12] = INST_LANGUAGE;
+
+void install_language(const char *code)
+{
+    int ok = code && *code && strlen(code) < sizeof gog_lang;
+    for (const char *c = code; ok && *c; c++)
+        ok = isalnum((unsigned char)*c) || *c == '-';   /* it goes into a command line */
+    snprintf(gog_lang, sizeof gog_lang, "%s", ok ? code : INST_LANGUAGE);
+}
 
 typedef struct {
     const char *anchor;     /* the directory it sits in, its last components; "" any */
@@ -469,6 +487,7 @@ static struct {
     int kind;               /* PAK_Q1: holds id1/pak0.pak, PAK_Q2: baseq2/pak0.pak */
     int ok;                 /* innoextract (7zr) read it */
     int arch;               /* 0 a GOG setup file (innoextract), 1 a 7-Zip archive (7zr) */
+    char lang[12];          /* the language its listing was made for */
     char *list;             /* "size path" lines */
 } setups[MAXSETUP];
 static int nsetups;
@@ -495,17 +514,20 @@ static void list_setup(const char *path, const struct stat *st, int arch)
         memset(&setups[k], 0, sizeof setups[k]);
         snprintf(setups[k].path, sizeof setups[k].path, "%s", path);
     }
-    if (setups[k].list && setups[k].mtime == st->st_mtime && setups[k].size == st->st_size)
+    if (setups[k].list && setups[k].mtime == st->st_mtime && setups[k].size == st->st_size
+        && (arch || !strcmp(setups[k].lang, gog_lang)))
         return;
     free(setups[k].list);
     setups[k].list = NULL;
     setups[k].mtime = st->st_mtime, setups[k].size = st->st_size;
     setups[k].ok = 0, setups[k].kind = PAK_ANY, setups[k].arch = arch;
+    snprintf(setups[k].lang, sizeof setups[k].lang, "%s", gog_lang);
     char cmd[2300];
     if (arch)                           /* 7zr's technical list: "Path = ", "Size = ", "Folder = +" a file each */
         snprintf(cmd, sizeof cmd, "'%s/7zr' l -slt -ba '%s' 2>/dev/null", tools, path);
     else
-        snprintf(cmd, sizeof cmd, "'%s/innoextract' -l -s --list-sizes '%s' 2>/dev/null", tools, path);
+        snprintf(cmd, sizeof cmd, "'%s/innoextract' -l -s --list-sizes --collisions=rename --default-language %s"
+                 " '%s' 2>/dev/null", tools, gog_lang, path);
     FILE *p = popen(cmd, "r");
     if (!p)
         return;
@@ -551,6 +573,39 @@ static void list_setup(const char *path, const struct stat *st, int arch)
     setups[k].kind = strcasestr(buf, "id1/pak0.pak") ? PAK_Q1 : strcasestr(buf, "baseq2/pak0.pak") ? PAK_Q2 : PAK_ANY;
 }
 
+/* The files a setup file holds once more: for another language than the one asked for. innoextract
+ * (--collisions=rename) lists such a file as PATH@LANGUAGE, and one that shares its path for another
+ * reason as PATH$N. Neither goes into the found files: the plain PATH is the one that is unpacked. */
+typedef struct {
+    int inst;               /* its setup file (setups[]) */
+    char *path;             /* the path inside, without the language */
+    char lang[12];
+} variant;
+static variant *vl;
+static int nvl, capvl;
+
+/* 1: INNER is a language's own file (the language into LANG, the path cut before the @); 2: renamed
+ * for another reason; 0: a plain path */
+static int renamed(char *inner, char *lang, size_t n)
+{
+    char *base = strrchr(inner, '/');
+    base = base ? base + 1 : inner;
+    char *at = strrchr(base, '@'), *d = strrchr(base, '$');
+    if (at && at != base && isalpha((unsigned char)at[1]) && isalpha((unsigned char)at[2]) && strlen(at + 1) < n) {
+        const char *c = at + 1;
+        while (isalnum((unsigned char)*c) || *c == '-')
+            c++;
+        if (!*c) {
+            snprintf(lang, n, "%s", at + 1);
+            *at = 0;
+            return 1;
+        }
+    }
+    if (d && d != base && d[1] && strspn(d + 1, "0123456789") == strlen(d + 1))
+        return 2;
+    return 0;
+}
+
 static int collect(const char *p, const struct stat *st, int flag, struct FTW *f)
 {
     (void)f;
@@ -575,7 +630,19 @@ static void collect_setups(void)
             if (e)
                 *e = 0;
             char *sp = strchr(l, ' ');
-            if (sp && sp[1] && sp[strlen(sp) - 1] != '/' && strlen(setups[k].path) + strlen(sp) + 11 < 2200) {
+            char lang[12];
+            int ren = sp && sp[1] && !setups[k].arch ? renamed(sp + 1, lang, sizeof lang) : 0;
+            if (ren == 1) {
+                if (nvl == capvl) {
+                    capvl = capvl ? capvl * 2 : 32;
+                    vl = realloc(vl, (size_t)capvl * sizeof *vl);
+                }
+                vl[nvl].inst = k;
+                vl[nvl].path = strdup(sp + 1);
+                snprintf(vl[nvl].lang, sizeof vl[nvl].lang, "%s", lang);
+                nvl++;
+                sp[1 + strlen(sp + 1)] = '@';       /* the listing as it was: it is kept */
+            } else if (!ren && sp && sp[1] && sp[strlen(sp) - 1] != '/' && strlen(setups[k].path) + strlen(sp) + 11 < 2200) {
                 char path[2200];
                 snprintf(path, sizeof path, "%s.contents/%s", setups[k].path, sp + 1);
                 push(path, atoll(l), k, sp + 1);
@@ -595,6 +662,11 @@ static void collect_free(void)
     free(fl);
     fl = NULL;
     nfl = capfl = 0;
+    for (int i = 0; i < nvl; i++)
+        free(vl[i].path);
+    free(vl);
+    vl = NULL;
+    nvl = capvl = 0;
 }
 
 /* a file of that name (any case) in that directory of the found files */
@@ -999,6 +1071,9 @@ static void collect_all(const char *root)
         nftw(stage, rm_tree, 16, FTW_DEPTH | FTW_PHYS);
     }
     nfl = 0;
+    for (int i = 0; i < nvl; i++)
+        free(vl[i].path);
+    nvl = 0;
     nftw(inst, collect, 16, FTW_PHYS);
     collect_setups();
 }
@@ -1141,11 +1216,68 @@ static void scan_tr1psx(const char *root, inst_plan *p)
     }
 }
 
+/* The languages the plan's files from setup files come in: for each such file the other languages its
+ * setup file holds it in (the variants of its path) and the one the listing was made for, which is the
+ * plain path's, in the order of their names. None without a file that has a variant. */
+static void plan_languages(inst_plan *p)
+{
+    p->nlang = 0;
+    snprintf(p->language, sizeof p->language, "%s", gog_lang);
+    for (int v = 0; v < nvl; v++) {
+        int hit = 0;
+        for (int i = 0; i < p->nfiles && !hit; i++)
+            hit = p->files[i].inst >= 0 && !strcmp(p->inst[p->files[i].inst], setups[vl[v].inst].path)
+                  && !strcmp(p->files[i].src, vl[v].path);
+        if (!hit)
+            continue;
+        if (!p->nlang)
+            snprintf(p->lang[p->nlang++], sizeof p->lang[0], "%s", gog_lang);
+        int have = 0;
+        for (int j = 0; j < p->nlang; j++)
+            have |= !strcmp(p->lang[j], vl[v].lang);
+        if (!have && p->nlang < INST_LANGS)
+            snprintf(p->lang[p->nlang++], sizeof p->lang[0], "%s", vl[v].lang);
+    }
+    /* by their names: the same order whichever is taken, for a choice that steps through them */
+    qsort(p->lang, (size_t)p->nlang, sizeof p->lang[0], (int (*)(const void *, const void *))strcmp);
+}
+
+/* A language a setup file has a file of the game's in, while it has none in the language asked for:
+ * every one of the path's files is another language's (no plain path beside the variants). NULL when
+ * the language asked for is there wherever there is a choice. */
+static const char *other_language(const game_rules *g)
+{
+    for (int v = 0; v < nvl; v++) {
+        const char *name = strrchr(vl[v].path, '/');
+        name = name ? name + 1 : vl[v].path;
+        int wanted = 0;
+        for (int k = 0; k < g->n && !wanted; k++)
+            wanted = !g->r[k].sub && g->r[k].pattern && !fnmatch(g->r[k].pattern, name, FNM_CASEFOLD);
+        if (!wanted)
+            continue;
+        int plain = 0;
+        for (int i = 0; i < nfl && !plain; i++)
+            plain = fl[i].inst == vl[v].inst && fl[i].inner && !strcmp(fl[i].inner, vl[v].path);
+        if (!plain)
+            return vl[v].lang;
+    }
+    return NULL;
+}
+
 void install_scan(const char *root, const char *game_id, const char *dir, inst_plan *p)
 {
     memset(p, 0, sizeof *p);
     const game_rules *g = find(game_id);
     collect_all(root);
+    const char *other = g ? other_language(g) : NULL;
+    if (other) {
+        /* the setup file lacks the language asked for: the first it has, and its listing anew */
+        char lang[sizeof gog_lang];
+        snprintf(lang, sizeof lang, "%s", other);
+        install_language(lang);
+        collect_free();
+        collect_all(root);
+    }
     for (int k = 0; k < nsetups; k++)
         if (!setups[k].ok && !access(setups[k].path, F_OK))
             p->unreadable++;
@@ -1156,6 +1288,7 @@ void install_scan(const char *root, const char *game_id, const char *dir, inst_p
             game_path(p->openlara_dest, sizeof p->openlara_dest, root, dir);
             scan_tr1psx(root, p);
         }
+        plan_languages(p);
     }
     collect_free();
 }
@@ -1588,7 +1721,7 @@ static int unpack(int k, const char *stage)
     for (int i = 0; i < job->nfiles; i++)
         if (job->files[i].inst == k)
             n++, bytes += job->files[i].size;
-    char **argv = calloc((size_t)(2 * n + 8), sizeof *argv), **keep = calloc((size_t)n + 1, sizeof *keep);
+    char **argv = calloc((size_t)(2 * n + 12), sizeof *argv), **keep = calloc((size_t)n + 1, sizeof *keep);
     int nk = 0;
     char exe[PATHLEN], out[PATHLEN + 4];
     int sz = setups_arch(job->inst[k]);
@@ -1606,6 +1739,8 @@ static int unpack(int k, const char *stage)
                 argv[a++] = job->files[i].src;
     } else {
         argv[a++] = "-p1";
+        argv[a++] = "--default-language";
+        argv[a++] = *job->language ? job->language : gog_lang;
         argv[a++] = "-d";
         argv[a++] = (char *)stage;
         /* each file by its whole path inside (a leading /: no suffix matches) */

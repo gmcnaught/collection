@@ -5,7 +5,9 @@
  * ROOT stands for /media/fat/pinedra (its install/ the install folder, ROOT/DIR the game's
  * directory), TOOLS holds an innoextract (the real one, or a script that prints a setup file's
  * listing: tests/hh_install.sh). Prints the plan for GAME: its files, whether it is complete, what
- * is missing; with `install` it then runs it as Config does and prints how it ended. */
+ * is missing; with `install` it then runs it as Config does and prints how it ended. INST_LANG in the
+ * environment is the language to take where a setup file holds a file once per language; the plan's
+ * languages are printed when there is a choice. */
 #include "../install.c"
 
 int main(int argc, char **argv)
@@ -17,9 +19,16 @@ int main(int argc, char **argv)
     static inst_plan p;
     const char *root = argv[1], *game = argv[2];
     install_tools(argv[4]);
+    install_language(getenv("INST_LANG"));     /* the language to take where a setup file has several */
     install_scan(root, game, argv[3], &p);
     printf("plan: %d files, %lld bytes, unpack %lld, complete %d, missing '%s', setups %d, unreadable %d\n", p.nfiles,
            p.total, p.unpack, p.complete, p.missing, p.ninst, p.unreadable);
+    if (p.nlang) {
+        printf("languages:");
+        for (int i = 0; i < p.nlang; i++)
+            printf(" %s", p.lang[i]);
+        printf(", taken %s\n", p.language);
+    }
     for (int i = 0; i < p.nfiles; i++) {
         const char *s = p.files[i].src;
         if (!strncmp(s, root, strlen(root)))
