@@ -43,7 +43,9 @@ docker image inspect pinedra-arm > /dev/null 2>&1 || docker build -t pinedra-arm
 
 # Pinedra Collection, then the titles
 [ "${PND_NO_COLLECTION:-0}" = 1 ] || bash "$HERE/ports/config/build.sh" "$W"
-[ "${1:-}" = all ] && set -- $(cd "$HERE/ports" && for d in */build.sh; do d=${d%/build.sh}; [ "$d" = config ] || echo "$d"; done)
+# (all: Celeste only with its game's folder and FMOD's SDK named, ports/celeste/build.sh)
+[ "${1:-}" = all ] && set -- $(cd "$HERE/ports" && for d in */build.sh; do d=${d%/build.sh}; [ "$d" = config ] ||
+    { [ "$d" = celeste ] && [ -z "${CELESTE_DIR:-}" ]; } || echo "$d"; done)
 for t in "$@"; do
     [ -f "$HERE/ports/$t/build.sh" ] || { echo "build.sh: no title $t in ports/"; exit 2; }
     echo "=== $t"

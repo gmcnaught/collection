@@ -37,6 +37,7 @@ installs it.
 | Tyrian (`tyrian`) | `tyrian` | OpenTyrian (commit `26e40a2`) | freeware: Get the game downloads Tyrian 2.1, or your copy of Tyrian 2000 (GOG) |
 | Voodoo Lights (`voodoo-lights`) | `voodoo-lights` | Voodoo Lights 1997 (its sources as released), a Glide shim of ours. | the author's textures: Get the game downloads them from the CD's archive |
 | [Homeworld](homeworld/) (`homeworld`) | `homeworld` | Gardens of Kadesh (commit `0b843e9a`) | your copy (the Homeworld Remastered Collection's classic game, or a CD version at 1.05) |
+| [Celeste](celeste/) (`celeste`) | `celeste` | the game's own FNA build on Mono 6.12 (`6.12.0.200`), FNA3D 21.03, FAudio 21.03.05, FMOD 1.10.14; on the ES2 profile's core. Built by hand, not in the CI | your copy: itch.io's Linux download |
 
 The music player's visualizer is in `projectm` (projectM 2.2.1, `v2.2.1`).
 

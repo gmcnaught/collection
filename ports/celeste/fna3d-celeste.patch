@@ -1,0 +1,290 @@
+diff -ru a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt	2026-12-17 22:24:18
++++ b/CMakeLists.txt	2026-12-16 21:17:48
+@@ -40,7 +40,6 @@
+ 
+ # Defines
+ add_definitions(
+-	-DFNA3D_DRIVER_VULKAN
+ 	-DFNA3D_DRIVER_OPENGL
+ )
+ add_definitions(
+@@ -80,7 +79,6 @@
+ 
+ if(EMSCRIPTEN)
+ 	remove_definitions(
+-		-DFNA3D_DRIVER_VULKAN
+ 	)
+ 	add_definitions(
+ 		-DSUPPORT_PROFILE_GLSPIRV=0
+@@ -98,14 +96,12 @@
+ 	src/FNA3D_Driver_OpenGL.h
+ 	src/FNA3D_Driver_OpenGL_glfuncs.h
+ 	src/FNA3D_Driver_Metal.h
+-	src/FNA3D_Driver_Vulkan_vkfuncs.h
+ 	src/FNA3D_PipelineCache.h
+ 	# Source Files
+ 	src/FNA3D.c
+ 	src/FNA3D_Driver_D3D11.c
+ 	src/FNA3D_Driver_OpenGL.c
+ 	src/FNA3D_Driver_Metal.c
+-	src/FNA3D_Driver_Vulkan.c
+ 	src/FNA3D_Image.c
+ 	src/FNA3D_PipelineCache.c
+ 	src/FNA3D_Tracing.c
+@@ -117,7 +113,6 @@
+ 	MojoShader/mojoshader_d3d11.c
+ 	MojoShader/mojoshader_opengl.c
+ 	MojoShader/mojoshader_metal.c
+-	MojoShader/mojoshader_vulkan.c
+ 	MojoShader/profiles/mojoshader_profile_common.c
+ 	MojoShader/profiles/mojoshader_profile_glsl.c
+ 	MojoShader/profiles/mojoshader_profile_hlsl.c
+diff -ru a/MojoShader/mojoshader_opengl.c b/MojoShader/mojoshader_opengl.c
+--- a/MojoShader/mojoshader_opengl.c	2026-12-17 22:28:19
++++ b/MojoShader/mojoshader_opengl.c	2026-12-16 22:09:39
+@@ -1,3 +1,5 @@
++#include <stdio.h>
++#include <stdlib.h>
+ /**
+  * MojoShader; generate shader programs from bytecode of compiled
+  *  Direct3D shaders.
+@@ -656,17 +658,30 @@
+ #endif // SUPPORT_PROFILE_GLSPIRV
+ 
+ #if SUPPORT_PROFILE_GLSL
++/* Shaders to use in place of others: $CEL_SHADERS/HASH.glsl, HASH being that of the text MojoShader made (FNV-1a, 8 hex digits). $CEL_GLSL: a file that gets all texts with their hashes */
++static char *glsl_other(const MOJOSHADER_parseData *pd, GLint *len)
++{
++    const char *dir = getenv("CEL_SHADERS"), *log = getenv("CEL_GLSL"); unsigned h = 2166136261u; char path[512], *t = NULL; FILE *f; int i;
++    for (i = 0; i < pd->output_len; i++) h = (h ^ (unsigned char) pd->output[i]) * 16777619u;
++    if (log && (f = fopen(log, "a"))) { fprintf(f, "=== %08x %s\n%.*s\n", h, pd->mainfn ? pd->mainfn : "", (int) pd->output_len, pd->output); fclose(f); }
++    if (!dir) return NULL;
++    snprintf(path, sizeof path, "%s/%08x.glsl", dir, h); f = fopen(path, "rb"); if (!f) return NULL;
++    fseek(f, 0, SEEK_END); *len = (GLint) ftell(f); rewind(f); t = (char *) malloc(*len + 1); if (t && fread(t, 1, *len, f) != (size_t) *len) { free(t); t = NULL; } fclose(f);
++    if (t) fprintf(stderr, "shader %08x replaced\n", h);
++    return t;
++}
++
+ static int impl_GLSL_CompileShader(const MOJOSHADER_parseData *pd, GLuint *s)
+ {
+     GLint ok = 0;
+-    const GLint codelen = (GLint) pd->output_len;
++    GLint codelen = (GLint) pd->output_len; char *other = glsl_other(pd, &codelen); const char *text = other ? other : pd->output;
+     const GLenum shader_type = glsl_shader_type(pd->shader_type);
+ 
+     if (ctx->have_opengl_2)
+     {
+         const GLuint shader = ctx->glCreateShader(shader_type);
+-        ctx->glShaderSource(shader, 1, (const GLchar**) &pd->output, &codelen);
+-        ctx->glCompileShader(shader);
++        ctx->glShaderSource(shader, 1, (const GLchar**) &text, &codelen);
++        ctx->glCompileShader(shader); free(other);
+         ctx->glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+         if (!ok)
+         {
+@@ -2100,6 +2115,11 @@
+                 ctx->profilePushSampler(loc, s[i].index);
+         } // if
+     } // for
++    if (pd->shader_type == MOJOSHADER_TYPE_PIXEL && getenv("CEL_SHADERS")) for (i = 1; i < 4; i++)      /* textures that only a replaced shader has */
++    {
++        char name[8]; GLint loc; snprintf(name, sizeof name, "ps_s%d", i); loc = glsl_uniform_loc(program, name);
++        if (loc >= 0) ctx->profilePushSampler(loc, i);
++    }
+ } // lookup_samplers
+ 
+ 
+Only in FNA3D-up/Vulkan-Headers: .cmake-format.py
+Only in FNA3D-up/Vulkan-Headers: BUILD.gn
+Only in FNA3D-up/Vulkan-Headers: BUILD.md
+Only in FNA3D-up/Vulkan-Headers: CMakeLists.txt
+Only in FNA3D-up/Vulkan-Headers: CODE_OF_CONDUCT.md
+Only in FNA3D-up/Vulkan-Headers: LICENSE.txt
+Only in FNA3D-up/Vulkan-Headers: README.md
+Only in FNA3D-up/Vulkan-Headers: cmake
+Only in FNA3D-up/Vulkan-Headers: include
+Only in FNA3D-up/Vulkan-Headers: registry
+diff -ru a/src/FNA3D.c b/src/FNA3D.c
+--- a/src/FNA3D.c	2026-12-17 22:24:18
++++ b/src/FNA3D.c	2026-12-16 23:13:54
+@@ -183,6 +183,60 @@
+ 	drivers[selectedDriver]->GetDrawableSize(window, w, h);
+ }
+ 
++
++/* --- test only: half-size textures and frame timing --- */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <time.h>
++#define HN 4096
++static struct { FNA3D_Texture *t; int32_t w, h, q; } hv[HN];
++#define HS(v, q) ((q) ? (((v) + 1) / 2 + 1) / 2 : ((v) + 1) / 2)
++static int hs_big, hs_on = -1;
++static double hs_full, hs_kept;
++static int HFind(FNA3D_Texture *t) { int i; for (i = 0; i < HN; i += 1) if (hv[i].t == t) return i; return -1; }
++static int HWant(FNA3D_SurfaceFormat f, int32_t w, int32_t h, int32_t l, uint8_t rt)
++{
++	if (hs_on < 0) hs_on = getenv("CEL_HALF") ? atoi(getenv("CEL_HALF")) : 1;
++	if (rt || f != FNA3D_SURFACEFORMAT_COLOR || l > 1) return 0;
++	if ((w == 256 && h == 256) || (w == 128 && h == 72) || (w == 320 && h == 180) || (w == 500 && h == 280)) return 0; /* tables, noise and pictures of effects: 4 MB in all */
++	if (w == 4096 && h == 4096 && hs_big++ == 0) return 0; /* Gameplay, the first of this size */
++	return hs_on && h >= 32 && (int64_t) w * h >= 4096 ? ((int64_t) w * h >= 3000000 ? 2 : 1) : 0;
++}
++static void HDown(const uint8_t *s, uint8_t *d, int w, int h)
++{
++	int x, y, c, W = (w + 1) / 2, H = (h + 1) / 2;
++	for (y = 0; y < H; y += 1) {
++		const uint8_t *a = s + (size_t) 2 * y * w * 4, *b = (2 * y + 1 < h) ? a + w * 4 : a;
++		for (x = 0; x < W; x += 1, d += 4) {
++			int o = (2 * x + 1 < w) ? 4 : 0;
++			for (c = 0; c < 4; c += 1) d[c] = (a[8 * x + c] + a[8 * x + o + c] + b[8 * x + c] + b[8 * x + o + c] + 2) >> 2;
++		}
++	}
++}
++static double TNow(clockid_t c) { struct timespec t; clock_gettime(c, &t); return t.tv_sec * 1e3 + t.tv_nsec / 1e6; }
++static double t_swap, t_first, c_swap, c_first, s_up, s_dr, s_sw, s_cu, s_cd, s_max;
++static int n_fr, n_dr, n_tri, n_rt, n_fx, t_seen;
++static void TFirst(void) { if (!t_seen) { t_seen = 1; t_first = TNow(CLOCK_MONOTONIC); c_first = TNow(CLOCK_THREAD_CPUTIME_ID); } }
++static void TSwap(FNA3D_Device *device, FNA3D_Rect *a, FNA3D_Rect *b, void *o)
++{
++	double t0 = TNow(CLOCK_MONOTONIC), c0 = TNow(CLOCK_THREAD_CPUTIME_ID), t1;
++	TFirst();
++	device->SwapBuffers(device->driverData, a, b, o);
++	t1 = TNow(CLOCK_MONOTONIC);
++	if (t_swap > 0) {
++		s_up += t_first - t_swap; s_dr += t0 - t_first; s_sw += t1 - t0; s_cu += c_first - c_swap; s_cd += c0 - c_first;
++		if (t1 - t_swap > s_max) s_max = t1 - t_swap;
++		n_fr += 1;
++	}
++	t_swap = t1; c_swap = TNow(CLOCK_THREAD_CPUTIME_ID); t_seen = 0;
++	if (n_fr == 60) {
++		fprintf(stderr, "T frame %.1f max %.0f | update %.1f (cpu %.1f) draw %.1f (cpu %.1f) swap %.1f ms | draws %d prims %d targets %d effects %d\n",
++			(s_up + s_dr + s_sw) / 60, s_max, s_up / 60, s_cu / 60, s_dr / 60, s_cd / 60, s_sw / 60, n_dr / 60, n_tri / 60, n_rt / 60, n_fx / 60);
++		n_fr = n_dr = n_tri = n_rt = n_fx = 0; s_up = s_dr = s_sw = s_cu = s_cd = s_max = 0;
++	}
++}
++
+ /* Init/Quit */
+ 
+ FNA3D_Device* FNA3D_CreateDevice(
+@@ -226,12 +280,7 @@
+ 	{
+ 		return;
+ 	}
+-	device->SwapBuffers(
+-		device->driverData,
+-		sourceRectangle,
+-		destinationRectangle,
+-		overrideWindowHandle
+-	);
++	TSwap(device, sourceRectangle, destinationRectangle, overrideWindowHandle);
+ }
+ 
+ /* Drawing */
+@@ -248,6 +297,7 @@
+ 	{
+ 		return;
+ 	}
++	TFirst();
+ 	device->Clear(device->driverData, options, color, depth, stencil);
+ }
+ 
+@@ -267,6 +317,7 @@
+ 	{
+ 		return;
+ 	}
++	n_dr += 1; n_tri += primitiveCount;
+ 	device->DrawIndexedPrimitives(
+ 		device->driverData,
+ 		primitiveType,
+@@ -322,6 +373,7 @@
+ 	{
+ 		return;
+ 	}
++	n_dr += 1; n_tri += primitiveCount;
+ 	device->DrawPrimitives(
+ 		device->driverData,
+ 		primitiveType,
+@@ -518,6 +570,7 @@
+ 	{
+ 		return;
+ 	}
++	TFirst(); n_rt += 1;
+ 	device->SetRenderTargets(
+ 		device->driverData,
+ 		renderTargets,
+@@ -642,14 +695,12 @@
+ 	{
+ 		return NULL;
+ 	}
+-	result = device->CreateTexture2D(
+-		device->driverData,
+-		format,
+-		width,
+-		height,
+-		levelCount,
+-		isRenderTarget
+-	);
++	{
++		int hf = HWant(format, width, height, levelCount, isRenderTarget), k;
++		result = device->CreateTexture2D(device->driverData, format, hf ? HS(width, hf == 2) : width, hf ? HS(height, hf == 2) : height, levelCount, isRenderTarget);
++		if (hf && (k = HFind(NULL)) >= 0) { hv[k].w = width; hv[k].h = height; hv[k].q = hf == 2; hv[k].t = result; }
++		if (!isRenderTarget) { hs_full += width * (double) height * 4; hs_kept += width * (double) height * (hf == 2 ? 0.25 : hf ? 1 : 4); fprintf(stderr, "X %dx%d%s, textures so far %.0f MB, kept %.0f MB\n", width, height, hf ? " half" : "", hs_full / 1048576, hs_kept / 1048576); }
++	}
+ 	TRACE_CREATETEXTURE2D
+ 	return result;
+ }
+@@ -717,6 +768,7 @@
+ 	{
+ 		return;
+ 	}
++	{ int k = HFind(texture); if (k >= 0) hv[k].t = NULL; }
+ 	device->AddDisposeTexture(device->driverData, texture);
+ }
+ 
+@@ -736,6 +788,17 @@
+ 	{
+ 		return;
+ 	}
++	{
++		int k = HFind(texture);
++		if (k >= 0) {
++			uint8_t *d = malloc((size_t) ((w + 1) / 2) * ((h + 1) / 2) * 4);
++			HDown(data, d, w, h);
++			if (hv[k].q) HDown(d, d, (w + 1) / 2, (h + 1) / 2);
++			device->SetTextureData2D(device->driverData, texture, x >> (1 + hv[k].q), y >> (1 + hv[k].q), HS(w, hv[k].q), HS(h, hv[k].q), level, d, HS(w, hv[k].q) * HS(h, hv[k].q) * 4);
++			free(d);
++			return;
++		}
++	}
+ 	device->SetTextureData2D(
+ 		device->driverData,
+ 		texture,
+@@ -860,6 +923,17 @@
+ 	{
+ 		return;
+ 	}
++	{
++		int k = HFind(texture);
++		if (k >= 0) {
++			int q = hv[k].q, W = HS(w, q), H = HS(h, q), i, j;
++			uint32_t *d = malloc((size_t) W * H * 4), *o = data;
++			device->GetTextureData2D(device->driverData, texture, x >> (1 + q), y >> (1 + q), W, H, level, d, W * H * 4);
++			for (j = 0; j < h; j += 1) for (i = 0; i < w; i += 1) *o++ = d[(j >> (1 + q)) * W + (i >> (1 + q))];
++			free(d);
++			return;
++		}
++	}
+ 	device->GetTextureData2D(
+ 		device->driverData,
+ 		texture,
+@@ -1268,6 +1342,7 @@
+ 	{
+ 		return;
+ 	}
++	n_fx += 1;
+ 	device->ApplyEffect(
+ 		device->driverData,
+ 		effect,

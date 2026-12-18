@@ -221,6 +221,10 @@ static const game GAMES[] = {
     { "homeworld", "Homeworld", "homeworld", "run", "homeworld", "Gardens of Kadesh",
       { "Homeworld.big" }, { "Full game" }, "", "Homeworld.big, HW_Comp.vce and HW_Music.wxd (and Movies/ for the cutscenes)",
       NULL, NULL },
+    /* Maddy Makes Games' Celeste (2018), the game's own FNA build (its Linux version) on Mono 6.12, on Pinedra GPU's
+     * core with the OpenGL ES 2 profile (cores.txt's es2; ports/celeste) */
+    { "celeste", "Celeste", "celeste", "run", "bin/mono-sgen", "Mono 6.12, FNA",
+      { "FNA.dll" }, { "Full game" }, "", "itch.io's Linux download: Celeste.exe, FNA.dll and Content/", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -241,7 +245,7 @@ static const struct { const char *id, *core; } CORE_NAMES[] = {
 #endif
 };
 /* ---- the games on Pinedra GPU's other core ------------------------------------------------------
- * A game written for OpenGL ES 2 (or desktop OpenGL 2.1 through Mesa) runs on the core
+ * A game written for OpenGL ES 2 (or desktop OpenGL 2.1 through Mesa: Celeste's FNA) runs on the core
  * with the OpenGL ES 2 profile, config/Pinedra ES2.rbf, a core of its own beside the shared one: its
  * programmable shaders do not fit into the same FPGA. Its shortcut loads that core under the game's
  * name, as the others load the shared one (the daemon starts the game by the name alike). Which game
@@ -5274,12 +5278,54 @@ static int ext_setup(int g)
     return ok;
 }
 
+/* a port's own step once its game's files and its engine are there: DIR/prepare.sh, the package's (Celeste's:
+ * its FMOD banks re-encoded as FADPCM, about half an hour), phase 3; its progress as pinedra_engine.py's
+ * ("files DONE TOTAL BYTES_DONE BYTES_TOTAL", "ok", "error MESSAGE"). 1 when it ended well or there is none,
+ * else why in eng_err. eng_prep_only: this step alone (the game's files installed again, its engine there) */
+static int eng_prep_only, eng_prep_req;
+static float t_prep = -1;               /* when the dialog first showed phase 3 (its time left) */
+static int eng_prepare(int g)
+{
+    char p[1100], cmd[1400], line[400];
+    snprintf(p, sizeof p, "%s/%s/prepare.sh", root, GAMES[g].dir);
+    if (access(p, X_OK) != 0)
+        return 1;
+    atomic_store(&eng_done, 0), atomic_store(&eng_total, 0);
+    atomic_store(&eng_file, 0), atomic_store(&eng_files, 0);
+    atomic_store(&eng_phase, 3);
+    snprintf(cmd, sizeof cmd, "PND_GAME='%s' '%s' 2>&1", GAMES[g].id, p);
+    FILE *f = popen(cmd, "r");
+    int ok = 0;
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        int a, b;
+        long long c, d;
+        if (sscanf(line, "files %d %d %lld %lld", &a, &b, &c, &d) == 4) {
+            atomic_store(&eng_file, a), atomic_store(&eng_files, b);
+            atomic_store(&eng_done, c), atomic_store(&eng_total, d);
+        } else if (!strcmp(line, "ok"))
+            ok = 1;
+        else if (!strncmp(line, "error ", 6))
+            snprintf(eng_err, sizeof eng_err, "%.190s", line + 6);
+    }
+    int st = f ? pclose(f) : -1;
+    if (!f)
+        snprintf(eng_err, sizeof eng_err, "could not start %s/prepare.sh", GAMES[g].dir);
+    else if (!ok && !eng_err[0])
+        snprintf(eng_err, sizeof eng_err, "%s/prepare.sh ended with %d", GAMES[g].dir, st);
+    return ok && st == 0;
+}
+
 static void *eng_thread(void *arg)
 {
     (void)arg;
     char cmd[1400];
     eng_err[0] = 0;
     atomic_store(&eng_phase, 0);
+    if (eng_prep_only) {
+        atomic_store(&eng_state, eng_prepare(eng_g) ? 2 : 3);
+        return NULL;
+    }
     /* gibletto's ports whose folder is there already (the release's address of his): his release and setup */
     if (main_game(eng_g) && exists(GAMES[eng_g].dir, GAMES[eng_g].engine)) {
         atomic_store(&eng_state, main_setup(eng_g) ? 2 : 3);
@@ -5314,6 +5360,8 @@ static void *eng_thread(void *arg)
         ok = main_setup(eng_g);         /* gibletto's ports: then his release and his setup */
     else if (ok && st == 0 && ext_game(eng_g))
         ok = ext_setup(eng_g);          /* an author's port: the same */
+    else if (ok && st == 0)
+        ok = eng_prepare(eng_g);        /* Pinedra's own ports: their own step (prepare.sh), if any */
     atomic_store(&eng_state, ok && st == 0 ? 2 : 3);
     return NULL;
 }
@@ -5334,7 +5382,8 @@ static void eng_start(int g, int next)
         ini_g = g, ini_next = next, ini_btn = 1, t_ini = now;   /* asked first; Back is the focus */
         return;
     }
-    eng_g = g, eng_next = next, t_eng = now;
+    eng_g = g, eng_next = next, t_eng = now, t_prep = -1;
+    eng_prep_only = eng_prep_req;
     atomic_store(&eng_done, 0), atomic_store(&eng_total, 0);
     atomic_store(&eng_file, 0), atomic_store(&eng_files, 0);
     atomic_store(&eng_state, 1);
@@ -5345,6 +5394,14 @@ static void eng_start(int g, int next)
         snprintf(eng_err, sizeof eng_err, "could not start the installer");
         atomic_store(&eng_state, 3);
     }
+}
+
+/* the port's own step alone (eng_prepare): its game's files installed again while its engine is there */
+static void prep_start(int g)
+{
+    eng_prep_req = 1;
+    eng_start(g, ENG_NONE);
+    eng_prep_req = 0;
 }
 
 /* update_all's filter: the folders whose games have their files (data found, a demo too) */
@@ -7282,6 +7339,9 @@ static const struct { const char *id, *text; } DESCS[] = {
                    "source, plays it from your own copy of the game: the classic game in the Homeworld Remastered "
                    "Collection, or a CD version at 1.05. The gamepad moves the cursor and the camera, and a mouse "
                    "and keyboard work too. The cutscenes between the missions play from the game's Movies folder." },
+    { "celeste", "Maddy Makes Games' platformer of 2018: Madeline climbs Celeste Mountain, one screen of jumps, dashes "
+                 "and climbing at a time, through eight chapters and their B- and C-sides. Your own copy's Linux version "
+                 "plays on Mono, on the GPU's other core, with OpenGL ES 2 shaders, at 60 frames a second in its levels." },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "
@@ -9981,7 +10041,9 @@ static void engine_dialog(void)
         snprintf(msg, sizeof msg, "Downloading the port from its author's GitHub, %s.", eng_from);
     else if (ph == 2)
         snprintf(msg, sizeof msg, "Its own setup installs it. Please wait.");
-
+    else if (ph == 3)
+        snprintf(msg, sizeof msg, "Converting %s's sound for the MiSTer. This happens once and takes about half an "
+                 "hour; the game then runs faster.", GAMES[g].name);
     else
         snprintf(msg, sizeof msg, "Getting the engine data from the Pinedra release.");
     /* as tall as its text is (a long one takes two lines: the bar below them, not on them) */
@@ -10007,7 +10069,18 @@ static void engine_dialog(void)
     yy += bh2 + 12;
     bytes_text(d1, sizeof d1, dn);
     bytes_text(d2, sizeof d2, tot);
-    if (ph)
+    if (ph == 3) {
+        /* the sound's frames, not bytes: its share done, and the time left at the rate since it began */
+        if (t_prep < 0)
+            t_prep = now;
+        int pc = (int)(k * 100 + 0.5f);
+        float el = t_prep >= 0 ? now - t_prep : 0;
+        if (el > 20 && k > 0.02f && k < 1)
+            snprintf(t, sizeof t, "%d of %d sound banks, %d%%, about %.0f min left", atomic_load(&eng_file),
+                     atomic_load(&eng_files), pc, el * (1 - k) / k / 60 + 1);
+        else
+            snprintf(t, sizeof t, "%d of %d sound banks, %d%%", atomic_load(&eng_file), atomic_load(&eng_files), pc);
+    } else if (ph)
         snprintf(t, sizeof t, "%s of %s", d1, d2);
     else
         snprintf(t, sizeof t, "%d of %d files, %s of %s", atomic_load(&eng_file), atomic_load(&eng_files), d1, d2);
@@ -11078,6 +11151,9 @@ static void draw(float t, float dt)
         /* the files are there: the game's program now, when it is not yet */
         if (atomic_load(&iprog.state) == 2 && gs[dlg].data >= 0 && !gs[dlg].installed && gs[dlg].avail)
             eng_start(dlg, ENG_NONE);
+        else if (atomic_load(&iprog.state) == 2 && gs[dlg].data >= 0 && gs[dlg].installed &&
+                 exists(GAMES[dlg].dir, "prepare.sh"))
+            prep_start(dlg);            /* its engine there: the port's own step (Celeste's sound) */
     }
     static int rep_seen;
     int rd = atomic_load(&rep_done);

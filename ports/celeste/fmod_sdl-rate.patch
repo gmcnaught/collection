@@ -1,0 +1,43 @@
+--- a/FMOD_SDL.c	2026-12-16 21:35:07
++++ b/FMOD_SDL.c	2026-12-17 18:00:01
+@@ -44,6 +44,11 @@
+ #ifdef __cplusplus
+ }
+ #endif
++
++/* Pinedra: FMOD's mixing rate, PND_FMOD_RATE (24000 without; 0: FMOD's own, 48000). FMOD mixes and runs the
++ * game's effects at this rate, and SDL converts it to the device's: on the MiSTer's ARM, at 48000 Hz, the mixer
++ * and Celeste's effects took a fifth of a core. With a rate set, SDL's device is opened at exactly that rate */
++static int pnd_rate;
+ 
+ /* Driver Implementation */
+ 
+@@ -293,7 +298,7 @@
+ 		&want,
+ 		&have,
+ 		(
+-			SDL_AUDIO_ALLOW_FREQUENCY_CHANGE |
++			(pnd_rate > 0 ? 0 : SDL_AUDIO_ALLOW_FREQUENCY_CHANGE) |
+ 			SDL_AUDIO_ALLOW_CHANNELS_CHANGE |
+ 			SDL_AUDIO_ALLOW_FORMAT_CHANGE
+ 		)
+@@ -416,6 +421,19 @@
+ 	{
+ 		SDL_Log("SDL_INIT_AUDIO failed: %s", SDL_GetError());
+ 		return;
++	}
++	const char *r = SDL_getenv("PND_FMOD_RATE");
++	pnd_rate = r ? SDL_atoi(r) : 24000;
++	if (pnd_rate > 0)
++	{
++		int rate, raw;
++		FMOD_SPEAKERMODE mode;
++		if (	FMOD_System_GetSoftwareFormat(system, &rate, &mode, &raw) != FMOD_OK ||
++			FMOD_System_SetSoftwareFormat(system, pnd_rate, mode, raw) != FMOD_OK	)
++		{
++			pnd_rate = 0;
++		}
++		SDL_Log("FMOD_SDL: mixing at %d Hz", pnd_rate > 0 ? pnd_rate : rate);
+ 	}
+ 	FMOD_System_RegisterOutput(system, &FMOD_SDL_Driver, &handle);
+ 	FMOD_System_SetOutputByPlugin(system, handle);

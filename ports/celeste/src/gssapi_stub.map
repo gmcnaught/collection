@@ -1,0 +1,4 @@
+gssapi_krb5_2_MIT {
+    global: gss_*; GSS_C_*;
+    local: *;
+};

@@ -308,6 +308,18 @@ static const rule HOMEWORLD[] = {
     R("", "hw_music.wxd", "", 1, 0, PAK_ANY, "homeworld.big", NULL),
     R("movies", "*.bik", "Movies", 0, 1, PAK_ANY, NULL, NULL),
 };
+/* Celeste: the Linux version's folder whole, as itch.io's Linux download (DRM-free) has it. Celeste.exe beside
+ * FNA.dll: the Windows version's own build is XNA's, without FNA.dll, which Mono does not run. Of itch.io's size
+ * alone: Steam's Linux build (2573824 bytes) ends at its start without the Steam client ("Steam not found!" in
+ * its error log), and the port's ahead-of-time code is built against itch.io's assemblies */
+static const long long CELESTE_EXE[] = { 2572800, 0 };
+/* The folder is taken whole, below the install folder (which other games share, so never that folder itself):
+ * its tree is needed, named by its Content folder, so the game's files lying loose in the install folder are not
+ * enough (a plan of Celeste.exe alone was complete, and the game had no FNA.dll and no Content) */
+static const rule CELESTE[] = {
+    RS(CELESTE_EXE, "", "Celeste.exe", "", 1, 0, PAK_ANY, "FNA.dll", NULL),
+    R(NULL, "Content", "", 1, 0, PAK_ANY, "Celeste.exe", ""),
+};
 /* Tyrian: the folder that holds tyrian1.lvl, whole: the freeware's tyrian21 or Tyrian 2000's */
 static const rule TY[] = {
     R("", "tyrian1.lvl", "", 1, 0, PAK_ANY, NULL, NULL),
@@ -380,6 +392,9 @@ static const game_rules GAMES[] = {
       "gdl-0035.chd and undefeat.zip, both.", "gdl-0035.chd and undefeat.zip"),
     GS("openlara", TR, GOG_TR, "Tomb Raider (1996) is on GOG and Steam (Tomb Raider I).",
       "GAME.GOG and GAME.DAT (the CD image, plus 02.mp3 to 10.mp3 for the music), or the CD's DATA and FMV folders"),
+    G("celeste", CELESTE, 0, "Celeste's itch.io release is needed, its Linux download (DRM-free). Steam's copy "
+      "starts only with the Steam client running, so it can't be used.", "the itch.io Linux download's game folder "
+      "(Celeste.exe, FNA.dll and Content/)"),
     G("homeworld", HOMEWORLD, 2, "Homeworld is sold in the Homeworld Remastered Collection on GOG and Steam, which "
       "has the classic game beside the new one. An original CD works too (English, patched to version 1.05).",
       "Homeworld.big, HW_Comp.vce and HW_Music.wxd (and the Movies folder for the cutscenes) from the classic "
@@ -1618,7 +1633,7 @@ int install_size_mb(const char *game_id)
         { "groundzero", 220 }, { "q3", 480 }, { "teamarena", 340 }, { "openlara", INST_OPENLARA_PC_MB },
         { "duke3d", 50 }, { "doom", 20 }, { "doom2", 20 }, { "plutonia", 25 },
         { "tnt", 25 }, { "hexen", 25 }, { "deathkings", 10 }, { "heretic", 20 }, { "cavestory", 6 }, { "tyrian", 12 },
-        { "abuse", 170 }, { "homeworld", 320 },
+        { "abuse", 170 }, { "homeworld", 320 }, { "celeste", 1150 },
 #ifdef PND_OVERLAY
 #include "overlay/install_sizes.inc"
 #endif

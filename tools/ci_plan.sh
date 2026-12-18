@@ -12,9 +12,13 @@
 #                                     nothing (no build reads them)
 #   anything else (runtime.lock, build.sh, .github/, tools/, ...)
 #                                     everything: what every build shares
+#
+# Titles built only on a machine that has what they need and CI cannot download (LOCAL_ONLY: Celeste, which
+# compiles against the game's own assemblies and FMOD's SDK) are never in the list; their releases are built by hand.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-titles=$(cd ports && for d in */build.sh; do d=${d%/build.sh}; [ "$d" = config ] || echo "$d"; done)
+LOCAL_ONLY=" celeste "
+titles=$(cd ports && for d in */build.sh; do d=${d%/build.sh}; [ "$d" = config ] || [[ $LOCAL_ONLY == *" $d "* ]] || echo "$d"; done)
 all() { { echo none; echo "$titles"; } | json; }
 json() { awk 'NF { printf "%s\"%s\"", n++ ? "," : "[", $0 } END { printf "%s\n", n ? "]" : "[]" }'; }
 [ "${1:-}" = --all ] && { all; exit 0; }
@@ -26,7 +30,8 @@ while IFS= read -r p; do
     ports/config/*) want+=$'none\n' ;;
     ports/*/*)
         t=${p#ports/}; t=${t%%/*}
-        if [ -f "ports/$t/build.sh" ]; then want+="$t"$'\n'; else all; exit 0; fi ;;
+        if [[ $LOCAL_ONLY == *" $t "* ]]; then continue
+        elif [ -f "ports/$t/build.sh" ]; then want+="$t"$'\n'; else all; exit 0; fi ;;
     *) all; exit 0 ;;
     esac
 done
