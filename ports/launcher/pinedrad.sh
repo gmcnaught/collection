@@ -701,13 +701,17 @@ game_scan() {
 # While a game of Pinedra's is loaded the daemon reads it once a second (quit_check, from the main
 # loop); a flip loads Pinedra Collection's core, and the game ends as its core goes away (a game
 # that hangs is stopped by handle after 5 s). quit_bit: the bit at the game's load; empty when no
-# game of Pinedra's is loaded, for Pinedra Collection itself and for a core before identity level 17
+# game of Pinedra's is loaded, for Pinedra Collection itself and for a core before identity level 17.
+# The OpenGL ES 2 profile's core ("PES2" at 0x10, pinedra/config/Pinedra ES2) counts its own levels at
+# 0x14, from 1; its control block, OSD lines and trigger word are those of the GL core's level 21
+# (Pinedra GPU's driver/src/dev.h, PND_ES2_SHARED), so its games have Quit to Pinedra Collection too
 quit_bit=
 quit_arm() {
-    local w
+    local w t
     quit_bit=
     [ "$1" = "Pinedra Collection" ] && return 0
     w=$(devmem 0x31000014 32 2> /dev/null) || return 0
+    t=$(devmem 0x31000010 32 2> /dev/null) && [ $(( t )) = $(( 0x32534550 )) ] && w=21
     [ $(( w )) -ge 17 ] || return 0
     w=$(devmem 0x3100201C 32 2> /dev/null) || return 0
     quit_bit=$(( w >> 31 & 1 ))
