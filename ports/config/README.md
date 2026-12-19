@@ -18,6 +18,16 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   they are moved (a rename on the same drive), never written over a file that is there.
   A GOG setup file that holds the game's files once per language (MDK's texts come in six) gets a
   Language row in the install window: English until Left or Right picks another.
+- **Themes.** Settings, Themes lists them, each with a small picture in its own colours and a few words:
+  going up and down the list takes one at once. A theme is an accent colour (the line at the top, the focus,
+  the main button), a background, a colour for the value boxes, and a scene behind the pages (`ui.c`,
+  `UI_THEMES`). Pinedra is the look as it always was, with the polyhedra over the moving grid. Christmas has
+  four candles, one more burning each Sunday of Advent, and a snow of polygons, some of it falling in front
+  of the pages. A season's theme comes by itself (`season.c`): Christmas at the first start on or after the
+  first Sunday of Advent, once, and a theme that no list shows at the turn of the year. A theme the player
+  picks then stays, and after the season the theme from before is back (`settings/season`). A MiSTer
+  without the date has no seasons. `PND_DATE=YYYY-MM-DD` (or `YYYY-MM-DDTHH:MM`) pretends a date and
+  `PND_THEME=ID` takes a theme whatever the setting says, both for a look and for tests.
 - **Free downloads.** Get the demo and Get the game download shareware and freeware from their original
   hosts and check each file's SHA-256 (the shareware episodes of Quake, Doom, Heretic and Duke Nukem 3D,
   the Quake III Arena demo, Cave Story, GLExcess's textures and soundtrack). Ports by others are
@@ -109,7 +119,8 @@ all games and the installed ones.
 |---|---|
 | `config.c` | The program: the games, their settings, the pages, input, the menu's shortcuts, the OSD settings, the error screen |
 | `ui.c`, `ui.h` | The drawing: one vertex batch for shapes and text, DejaVu Sans rasterised at the window's pixel size by stb_truetype |
-| `scene.c`, `scene.h` | The 3D scene behind the menus: a grid floor, wireframe polyhedra in yellow and white lines, dust |
+| `scene.c`, `scene.h` | The 3D scene behind the menus, by the theme: a grid floor, wireframe polyhedra in yellow and white lines and dust; candles and a snow of polygons; fireworks |
+| `season.c`, `season.h` | The dates that bring a theme by themselves: Advent's Sundays, the year's last day, the new year's first hour |
 | `install.c`, `install.h` | Install game files: the rules per game, GOG setup files, 7z archives, CD images, the downloads, the moving and unpacking in a thread of its own |
 | `art.c`, `art.h` | The games' pictures from their own files: Quake's PAK, Doom's WAD, Build's GRP, Relic's BIG (stored entries), ZIP; PCX, LMP, Doom patches, Build ART tiles, JPEG, PNG, TGA, BMP (stb_image); kept as JPEG |
 | `gamecfg.c`, `gamecfg.h` | A game's window size in the game's own configuration file, as each engine writes it |

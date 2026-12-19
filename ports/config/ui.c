@@ -18,6 +18,31 @@
 float ui_w, ui_h, ui_px;
 int ui_W, ui_H;
 
+/* the themes: Pinedra's own first, the palette as it is */
+const ui_theme UI_THEMES[] = {
+    { "pinedra", "Pinedra", "Yellow lines on black, polyhedra over a moving grid.",
+      P_YELLOW, P_BLACK, P_BLACK, 0x0A0A0Au, P_WHITE, P_BLACK, SCENE_POLYHEDRA, 0 },
+    /* Christmas: a red line and red buttons on the green of a fir at night, four candles and snow */
+    { "christmas", "Christmas", "Four candles for Advent, and snow.",
+      0xE0222Du, P_WHITE, 0x03120Au, 0x08190Fu, 0xE0222Du, P_WHITE, SCENE_CHRISTMAS, 0 },
+    /* the new year's, hidden: a golden line on the night's blue, fireworks, and the year in big in its
+     * first hour. The hidden ones come last: the list shows the ones before them */
+    { "newyear", "New Year", "",
+      0xFFC83Du, P_BLACK, 0x02030Bu, 0x070A14u, 0xFFC83Du, P_BLACK, SCENE_NEWYEAR, 1 },
+};
+const int UI_NTHEMES = (int)(sizeof UI_THEMES / sizeof UI_THEMES[0]);
+const ui_theme *theme = &UI_THEMES[0];
+
+const ui_theme *ui_theme_of(const char *id)
+{
+    for (int i = 0; id && i < UI_NTHEMES; i++)
+        if (!strcmp(id, UI_THEMES[i].id))
+            return &UI_THEMES[i];
+    return &UI_THEMES[0];
+}
+
+void ui_theme_set(const char *id) { theme = ui_theme_of(id); }
+
 col C(unsigned rgb, float a)
 {
     col c = { ((rgb >> 16) & 255) / 255.0f, ((rgb >> 8) & 255) / 255.0f, (rgb & 255) / 255.0f, a };

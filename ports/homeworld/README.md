@@ -21,7 +21,8 @@ folder (`/media/fat/games/pinedra/homeworld` unless Pinedra Collection moved it)
 In the Remastered Collection they are in `Homeworld1Classic/Data`. Pinedra Collection's Install game
 files takes them from its install folder, loose or in their folders. The engine stops at its start
 when the game's data, the speech or the music is missing ("Unable to open file"), so all three are
-needed. It finds the speech and the music in any case, but opens `Homeworld.big` and `Update.big` by
+needed. A CD version's `Homeworld.big` is the game as first released: copy `Update.big`, the 1.05
+patch's data, with it. It finds the speech and the music in any case, but opens `Homeworld.big` and `Update.big` by
 these spellings alone. The Remastered Collection's file is `homeworld.big`: Install game files puts
 it in place as `Homeworld.big`, which matters on a drive that tells the cases apart (ext4).
 

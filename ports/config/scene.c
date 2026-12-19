@@ -2,11 +2,18 @@
  * grid floor running toward a dim yellow horizon, wireframe polyhedra (Pinedra: Pineda and
  * polyhedra) turning above it, their edges yellow and white lines, the faces left open as the
  * mark's are, and dust. Cheap in pixels: the core fills about a pixel a clock, so the sky is the
- * clear colour and the large layers are kept to bands. */
+ * clear colour and the large layers are kept to bands.
+ *
+ * That is the Pinedra theme's scene. The horizon's line and its glow, in the theme's accent, are every
+ * theme's (ui.h, ui_theme). The Christmas theme has four candles and a snow of polygons in the grid's and
+ * the polyhedra's place, the new year's theme stars, fireworks and the year in big digits. */
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 #include "scene.h"
+#include "season.h"
 #include "splash_mesh.h"
 #include "ui.h"
 
@@ -153,8 +160,19 @@ static struct {
 } obj[NOBJ];
 #define DRIFT_W 0.9f                    /* half a 16:9 screen's width at a distance of 1 (tan 26 x 16/9 = 0.87), and some */
 
-#define NDUST 60
+#define NDUST 110                       /* the polyhedra's dust: the first 60; the snow: all */
 static struct { v3 p; float s, a, sp; } dust[NDUST];
+
+/* Christmas' snow of polygons: crystals with twigs, plain six-armed stars and hexagons, each tumbling as it
+ * falls. Near ones large, far ones small and many. */
+#define NFLAKE 230
+#define FLAKE_FRONT 0.15f               /* this share of them falls in front of the pages (scene_front), anywhere */
+static struct {
+    v3 p, axis;                         /* where it starts (its height: how far down its way), what it turns about */
+    float size, spin, phase, fall, sway, top, way, bright;     /* top: where its way begins; way: its length */
+    int kind;                           /* 0: a crystal, 1: a star, 2: a hexagon */
+    int front;
+} flake[NFLAKE];
 
 void scene_init(void)
 {
@@ -168,10 +186,10 @@ void scene_init(void)
         obj[i].spin = 0.15f + rnd() * 0.35f;
         obj[i].bob = 0.15f + rnd() * 0.3f;
         obj[i].phase = rnd() * 6.28f;
-        obj[i].edge = (i % 3 == 2) ? P_WHITE : P_YELLOW;
+        obj[i].edge = (i % 3 == 2);         /* 1: white, 0: the accent */
         obj[i].bright = 0.6f + rnd() * 0.4f;
     }
-    for (int i = 0; i < NDUST; i++) {
+    for (int i = 0; i < 60; i++) {
         dust[i].p = V((rnd() - 0.5f) * 50, rnd() * 12, -rnd() * 60);
         dust[i].s = 0.03f + rnd() * 0.06f;
         dust[i].a = 0.2f + rnd() * 0.5f;
@@ -188,6 +206,34 @@ void scene_init(void)
         obj[i].pos.x = (rnd() * 2 - 1) * obj[i].range;
         obj[i].vx = (rnd() < 0.5f ? -1 : 1) * 2 * 0.65f * d / (60 + rnd() * 60);
         obj[i].wave = 0.03f + rnd() * 0.04f;
+    }
+    /* the snow's further flakes, after everything the polyhedra's scene takes from the random numbers,
+     * so that it stays as it was */
+    for (int i = 60; i < NDUST; i++) {
+        dust[i].p = V((rnd() - 0.5f) * 50, rnd() * 12, -rnd() * 60);
+        dust[i].s = 0.03f + rnd() * 0.06f;
+        dust[i].a = 0.2f + rnd() * 0.5f;
+        dust[i].sp = 0.1f + rnd() * 0.3f;
+    }
+    /* the polygons: a sixth crystals, the rest stars and hexagons; spread over the depth so that as many
+     * are near as far (the square root), each over the width and the height the camera sees there */
+    for (int i = 0; i < NFLAKE; i++) {
+        float d = 4 + 38 * powf(rnd(), 0.7f);               /* its distance from the camera */
+        flake[i].kind = i % 6 == 0 ? 0 : i % 6 < 4 ? 1 : 2;
+        /* its way: from above the picture's top edge to below its bottom edge at that distance (the camera
+         * sees 0.2 of the distance up to the top and 0.9 down to the bottom), so the snow falls over the
+         * whole picture whatever the depth */
+        flake[i].top = CAM_Y + 0.22f * d + 1;
+        flake[i].way = 1.14f * d + 2;
+        flake[i].p = V((rnd() * 2 - 1) * (d * DRIFT_W + 1), rnd() * flake[i].way, CAM.z - d);
+        flake[i].axis = V(rnd() - 0.5f, rnd() - 0.5f, rnd() - 0.5f);
+        flake[i].size = flake[i].kind == 0 ? 0.30f + rnd() * 0.45f : 0.12f + rnd() * 0.24f;
+        flake[i].spin = 0.4f + rnd() * 1.1f;
+        flake[i].phase = rnd() * 6.28f;
+        flake[i].fall = 0.35f + rnd() * 0.55f;
+        flake[i].sway = 0.15f + rnd() * 0.35f;
+        flake[i].bright = 0.55f + rnd() * 0.45f;
+        flake[i].front = rnd() < FLAKE_FRONT;
     }
 }
 
@@ -210,7 +256,10 @@ static void put3(v3 p, col c) { vb_put(p.x, p.y, p.z, 0, 0, c); }
  * or behind the camera */
 static float px_per(v3 p, v3 dir)
 {
-    float cp = cosf(PITCH * PI / 180), sp = sinf(PITCH * PI / 180), f = ui_H / 2 / tanf(26 * PI / 180);
+    static float cp, sp, tn;     /* (once: Christmas' snow asks this some thousand times a frame) */
+    if (tn == 0)
+        cp = cosf(PITCH * PI / 180), sp = sinf(PITCH * PI / 180), tn = tanf(26 * PI / 180);
+    float f = ui_H / 2 / tn;
     float sx[2], sy[2];
     for (int i = 0; i < 2; i++) {
         v3 e = sub(i ? add(p, scl(dir, 0.01f)) : p, CAM);
@@ -270,7 +319,274 @@ static void edge_strip(v3 a, v3 b, float w, col c)
     quad3(sub(a, sa), add(a, sa), add(b, sb), sub(b, sb), ca, ca, cb, cb);
 }
 
-void scene_draw(float t, float pulse, float horizon)
+/* ---- Christmas: four candles and snow ------------------------------------------------------------ */
+
+/* The date and the hour. PND_DATE=YYYY-MM-DD or YYYY-MM-DDTHH:MM says them, for a look and the tests
+ * (without the time: noon). A MiSTer that never got the time (a year before 2024): 0. */
+static int clock_now(int *y, int *m, int *d, int *hh)
+{
+    const char *e = getenv("PND_DATE");
+    int mm;
+    *hh = 12;
+    if (!e || sscanf(e, "%d-%d-%dT%d:%d", y, m, d, hh, &mm) < 3) {
+        static time_t at;                           /* (asked every frame: looked up once a second) */
+        static struct tm t;
+        time_t now = time(NULL);
+        if (now != at && !localtime_r(&now, &t))
+            return 0;
+        at = now;
+        *y = t.tm_year + 1900, *m = t.tm_mon + 1, *d = t.tm_mday, *hh = t.tm_hour;
+    }
+    return *y >= 2024;
+}
+
+/* the season's rules (season.c) by the clock */
+int scene_advent(int *lit)
+{
+    int y, m, d, hh;
+    *lit = 4;
+    return clock_now(&y, &m, &d, &hh) ? season_advent(y, m, d, lit) : 0;
+}
+
+int scene_season(const char **id)
+{
+    int y, m, d, hh;
+    *id = NULL;
+    return clock_now(&y, &m, &d, &hh) ? season_of(y, m, d, id) : 0;
+}
+
+int scene_big_year(void)
+{
+    int y, m, d, hh;
+    return clock_now(&y, &m, &d, &hh) ? season_big_year(y, m, d, hh) : 0;
+}
+
+/* the candles that burn: the season's; all four when the theme is used outside it. PND_ADVENT=N for a look */
+static int candles_lit(void)
+{
+    const char *e = getenv("PND_ADVENT");
+    int lit = 4;
+    if (e)
+        return atoi(e) < 0 ? 0 : atoi(e) > 4 ? 4 : atoi(e);
+    scene_advent(&lit);
+    return lit;
+}
+
+/* a point of the picture plane at p: right and up as the camera sees them (a billboard) */
+static v3 bb(v3 p, float dx, float dy) { return V(p.x + dx, p.y + dy, p.z); }
+
+/* a flame at p (its foot), h high: a drop of light, white at its heart, and a glow around it */
+static void flame(v3 p, float h, float t, int k)
+{
+    float fl = 0.86f + 0.10f * sinf(t * 9.1f + k * 2.3f) + 0.06f * sinf(t * 23.7f + k * 5.1f);
+    float sway = 0.10f * h * sinf(t * 2.7f + k * 1.9f) + 0.04f * h * sinf(t * 7.3f + k);
+    h *= fl;
+    float w = 0.30f * h;
+    v3 tip = bb(p, sway, h), c = bb(p, sway * 0.25f, 0.34f * h);
+    /* the glow: a fan fading out */
+    col g0 = C(0xFFB24Au, 0.38f * fl), g1 = C(0xFF8A1Eu, 0);
+    v3 gc = bb(p, sway * 0.4f, 0.45f * h);
+    for (int i = 0; i < 10; i++) {
+        float a0 = i * 2 * PI / 10, a1 = (i + 1) * 2 * PI / 10, r = 1.9f * h;
+        put3(gc, g0); put3(bb(gc, cosf(a0) * r, sinf(a0) * r), g1); put3(bb(gc, cosf(a1) * r, sinf(a1) * r), g1);
+    }
+    /* the drop: round below, drawn out to its tip */
+    col out = C(0xFF9A28u, 0.95f), in = C(0xFFF3C0u, 1);
+    v3 rim[9];
+    for (int i = 0; i <= 8; i++) {
+        float a = PI + i * PI / 8;                  /* the lower half round */
+        rim[i] = bb(c, cosf(a) * w, sinf(a) * w * 0.9f);
+    }
+    for (int i = 0; i < 8; i++) {
+        put3(c, in); put3(rim[i], out); put3(rim[i + 1], out);
+    }
+    put3(c, in); put3(rim[8], out); put3(tip, out);
+    put3(c, in); put3(tip, out); put3(rim[0], out);
+}
+
+/* a candle on the floor at (x, z), h high and w wide, in the linework: its sides and its top as
+ * lines over a faint fill, the wick, and its flame when it burns */
+static void candle(float x, float z, float h, float w, int lit, float t, int k, float pulse)
+{
+    v3 a = V(x - w / 2, 0, z), b = V(x + w / 2, 0, z), c = V(x + w / 2, h, z), d = V(x - w / 2, h, z);
+    col fill = C(P_ACCENT, 0.16f + 0.05f * pulse), none = C(P_ACCENT, 0.03f);
+    quad3(a, b, c, d, none, none, fill, fill);
+    col ln = C(P_ACCENT, 0.85f + 0.15f * pulse), top = C(P_WHITE, 0.55f);
+    edge_strip(a, d, 0.07f * w, ln);
+    edge_strip(b, c, 0.07f * w, ln);
+    edge_strip(d, c, 0.07f * w, top);
+    v3 wick = V(x, h, z);
+    edge_strip(wick, V(x, h + 0.16f * w, z), 0.05f * w, C(P_WHITE, 0.6f));
+    if (lit)
+        flame(V(x, h + 0.14f * w, z), 0.68f * w, t, k);
+}
+
+/* a snow crystal: six arms with two twigs each, in a plane that tumbles */
+static void crystal(v3 c, float size, const m3 *r, col cl)
+{
+    for (int i = 0; i < 6; i++) {
+        float a = i * PI / 3;
+        v3 dir = V(cosf(a), sinf(a), 0), side = V(-sinf(a), cosf(a), 0);
+        v3 tip = add(c, scl(mul(r, dir), size));
+        edge_strip(c, tip, 0.05f * size, cl);
+        for (int s = -1; s <= 1; s += 2) {
+            v3 from = add(c, scl(mul(r, dir), 0.55f * size));
+            v3 to = add(c, scl(mul(r, add(scl(dir, 0.80f), scl(side, 0.22f * s))), size));
+            edge_strip(from, to, 0.04f * size, cl);
+        }
+    }
+}
+
+/* the snow of polygons, tumbling down: the far ones behind the pages, the near ones (front) over them */
+static void flakes(float t, float pulse, int front)
+{
+    for (int i = 0; i < NFLAKE; i++) {
+        float dist = CAM.z - flake[i].p.z;
+        if (flake[i].front != front)
+            continue;
+        float gone = fmodf(flake[i].p.y + t * flake[i].fall, flake[i].way), y = flake[i].top - gone;
+        v3 c = V(flake[i].p.x + flake[i].sway * sinf(t * 0.5f + flake[i].phase), y, flake[i].p.z);
+        m3 r = rot(flake[i].axis, t * flake[i].spin + flake[i].phase);
+        /* (in front, a near one at a little over half its size: it would cover a title's picture) */
+        float size = flake[i].size * (front && dist < 9 ? 0.55f : 1);
+        /* in and out at the ends of its way, fainter far away, and faint over the pages */
+        float edge = fminf(1, fminf(gone, flake[i].way - gone) / 0.8f);
+        float al = (0.50f + 0.25f * pulse) * flake[i].bright * (1 - 0.45f * dist / 42) * fmaxf(0, edge);
+        col cl = C(P_WHITE, front ? 0.55f * al : al);
+        if (flake[i].kind == 0)
+            crystal(c, size, &r, cl);
+        else if (flake[i].kind == 1)
+            for (int k = 0; k < 3; k++) {                   /* a star: three lines through its middle */
+                v3 d = scl(mul(&r, V(cosf(k * PI / 3), sinf(k * PI / 3), 0)), size);
+                edge_strip(sub(c, d), add(c, d), 0.16f * size, cl);
+            }
+        else
+            for (int k = 0; k < 6; k++) {                   /* a hexagon's sides */
+                v3 p = add(c, scl(mul(&r, V(cosf(k * PI / 3), sinf(k * PI / 3), 0)), size));
+                v3 q = add(c, scl(mul(&r, V(cosf((k + 1) * PI / 3), sinf((k + 1) * PI / 3), 0)), size));
+                edge_strip(p, q, 0.14f * size, cl);
+            }
+    }
+}
+
+static void christmas(float t, float pulse)
+{
+    /* the four candles, in a row across the floor: the first to burn the shortest by now */
+    static const float cx[4] = { -10.5f, -3.5f, 3.5f, 10.5f }, ch[4] = { 0.905f, 0.937f, 0.968f, 1.0f };
+    /* their tops just under the horizon's line, so that the flames stand in the band between the header's
+     * text and the page, whatever the page. (The line is the floor's far edge, which the camera, CAM_Y up,
+     * sees below its own height: CAM_Y x 22 / 96 units lower at the candles' distance.) */
+    float cz = -16, H = CAM_Y * (1 - 22.0f / 96) - 0.2f, W = 1.15f;
+    int lit = candles_lit();
+    for (int i = 0; i < 4; i++)
+        candle(cx[i] * (CAM.z - cz) / 22, cz, H * ch[i], W, i < lit, t, i, pulse);
+    flakes(t, pulse, 0);
+    /* snow, falling */
+    for (int i = 0; i < NDUST; i++) {
+        v3 p = dust[i].p;
+        p.y = 12 - fmodf(p.y + t * (0.5f + 2.2f * dust[i].sp), 12);
+        p.x += 0.6f * sinf(t * 0.4f + i);
+        float k = 1, s = widen(p, V(1, 0, 0), 2.4f * dust[i].s, &k) / 2;
+        col dc = C(P_WHITE, dust[i].a * 0.9f * k * k);
+        put3(V(p.x - s, p.y - s, p.z), dc); put3(V(p.x + s, p.y - s, p.z), dc); put3(V(p.x, p.y + s, p.z), dc);
+    }
+}
+
+/* ---- the new year's: fireworks, and the year in big --------------------------------------------- */
+
+static unsigned mix32(unsigned x)
+{
+    x ^= x >> 16, x *= 0x7FEB352Du, x ^= x >> 15, x *= 0x846CA68Bu, x ^= x >> 16;
+    return x;
+}
+static float hrnd(unsigned *h) { *h = mix32(*h + 0x9E3779B9u); return (*h >> 8) / 16777216.0f; }
+
+/* Rockets, each in its own rhythm: a streak climbs from below the picture, then a ball of sparks opens, sinks
+ * and goes out. What a rocket does in a round comes from its number and the round's (the same at every frame
+ * of the round, another in the next). Two rockets of the twelve burst in front of the pages (front), fainter. */
+#define NROCKET 12
+#define NSPARK 44
+static void fireworks(float t, int front)
+{
+    static const unsigned COLS[] = { 0xFFD24Au, 0xFFFFFFu, 0xFF5A4Au, 0x5BE37Au, 0x5AA8FFu, 0xFF6AD5u, 0xFFA030u };
+    for (int r = 0; r < NROCKET; r++) {
+        if ((r % 6 == 5) != front)
+            continue;
+        float period = 3.1f + 0.29f * r, tt = t + r * 1.37f + 20;
+        int round = (int)(tt / period);
+        float u = tt / period - round;
+        unsigned h = mix32((unsigned)r * 7919u + (unsigned)round * 104729u + 17u);
+        float d = 14 + 24 * hrnd(&h);                   /* its distance; the picture there: 0.2 d up, 0.9 d down */
+        float x = (hrnd(&h) * 2 - 1) * d * 0.78f, y = CAM_Y + 0.14f * d - hrnd(&h) * 0.70f * d;
+        v3 c = V(x, y, CAM.z - d);
+        unsigned c1 = COLS[(int)(hrnd(&h) * 7) % 7], c2 = COLS[(int)(hrnd(&h) * 7) % 7];
+        float size = (0.12f + 0.11f * hrnd(&h)) * d, al = front ? 0.5f : 1, rise = 0.26f;
+        if (u < rise) {
+            float k = u / rise, e = 1 - (1 - k) * (1 - k), y0 = CAM_Y - 0.95f * d;
+            v3 head = V(x, y0 + (y - y0) * e, c.z), tail = V(x, y0 + (y - y0) * fmaxf(0, e - 0.09f), c.z);
+            edge_strip(tail, head, 0.011f * d, C(0xFFE9A8u, 0.85f * al));
+            continue;
+        }
+        float k = (u - rise) / (1 - rise), grow = 1 - powf(1 - k, 3), grew = 1 - powf(1 - fmaxf(0, k - 0.09f), 3);
+        float fade = k < 0.15f ? 1 : fmaxf(0, 1 - (k - 0.15f) / 0.85f);
+        if (k < 0.12f) {                                /* the flash it opens with */
+            col f0 = C(P_WHITE, 0.55f * (1 - k / 0.12f) * al), f1 = C(c1, 0);
+            for (int i = 0; i < 10; i++) {
+                float a0 = i * 2 * PI / 10, a1 = (i + 1) * 2 * PI / 10, rr = 0.6f * size;
+                put3(c, f0);
+                put3(V(c.x + cosf(a0) * rr, c.y + sinf(a0) * rr, c.z), f1);
+                put3(V(c.x + cosf(a1) * rr, c.y + sinf(a1) * rr, c.z), f1);
+            }
+        }
+        for (int i = 0; i < NSPARK; i++) {
+            /* a ball's directions, seen flat: more of them toward its rim */
+            float ang = hrnd(&h) * 2 * PI, zc = hrnd(&h) * 2 - 1, rr = sqrtf(1 - zc * zc), sp = 0.72f + 0.28f * hrnd(&h);
+            float r1 = size * sp * rr * grow, r0 = size * sp * rr * grew, sink = 0.30f * size * k * k;
+            v3 p1 = V(c.x + cosf(ang) * r1, c.y + sinf(ang) * r1 - sink, c.z);
+            v3 p0 = V(c.x + cosf(ang) * r0, c.y + sinf(ang) * r0 - 0.8f * sink, c.z);
+            float tw = 0.72f + 0.28f * sinf(t * 31 + i * 2.1f);
+            edge_strip(p0, p1, 0.010f * d, C(i % 4 ? c1 : c2, fade * fade * tw * al));
+        }
+    }
+}
+
+/* the year's digits as seven lines each, the mark's way of drawing: a glow under each line, the line on it */
+void scene_year(int year, float x, float y, float h, float a)
+{
+    static const unsigned char SEG[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
+    /* the segments a to g between the corners: top left, top right, middle left, middle right, bottom left, bottom right */
+    static const unsigned char E[7][2] = { { 0, 1 }, { 1, 3 }, { 3, 5 }, { 4, 5 }, { 2, 4 }, { 0, 2 }, { 2, 3 } };
+    float w = 0.52f * h, gap = 0.26f * h, total = 4 * w + 3 * gap, x0 = x - total / 2, y0 = y - h / 2;
+    blend_add();
+    for (int pass = 0; pass < 2; pass++) {
+        float lw = pass ? 0.035f * h : 0.11f * h;
+        col cl = pass ? C(0xFFF4C8u, a) : C(P_ACCENT, 0.22f * a);
+        int n = year;
+        for (int k = 3; k >= 0; k--, n /= 10) {
+            float dx = x0 + k * (w + gap);
+            float cx[6] = { dx, dx + w, dx, dx + w, dx, dx + w }, cy[6] = { y0, y0, y0 + h / 2, y0 + h / 2, y0 + h, y0 + h };
+            for (int g = 0; g < 7; g++) {
+                if (!(SEG[n % 10] >> g & 1))
+                    continue;
+                float ax = cx[E[g][0]], ay = cy[E[g][0]], bx = cx[E[g][1]], by = cy[E[g][1]];
+                float ux = bx - ax, uy = by - ay, l = hypotf(ux, uy);
+                ux /= l, uy /= l;
+                /* a little short of the corners, so that the lines stand apart as the mark's do not: digits */
+                float in = pass ? 0.05f * h : 0.02f * h;
+                ax += ux * in, ay += uy * in, bx -= ux * in, by -= uy * in;
+                float nx = -uy * lw / 2, ny = ux * lw / 2;
+                vb_put(ax + nx, ay + ny, 0, 0, 0, cl); vb_put(bx + nx, by + ny, 0, 0, 0, cl); vb_put(bx - nx, by - ny, 0, 0, 0, cl);
+                vb_put(ax + nx, ay + ny, 0, 0, 0, cl); vb_put(bx - nx, by - ny, 0, 0, 0, cl); vb_put(ax - nx, ay - ny, 0, 0, 0, cl);
+            }
+        }
+    }
+    vb_flush();
+    blend_alpha();
+}
+
+static float cam_horizon;       /* scene_draw's last, for scene_front */
+
+static void camera(float horizon)
 {
     vb_flush();
     glMatrixMode(GL_PROJECTION);
@@ -291,31 +607,52 @@ void scene_draw(float t, float pulse, float horizon)
     glTranslatef(-CAM.x, -CAM.y, -CAM.z);
     glDisable(GL_DEPTH_TEST);
     vb_texture(0);
+}
+
+/* what a theme lays over the pages, after they are drawn (the caller sets up its own projection again):
+ * Christmas' flakes that fall in front, the new year's rockets that burst in front */
+void scene_front(float t)
+{
+    if (theme->scene != SCENE_CHRISTMAS && theme->scene != SCENE_NEWYEAR)
+        return;
+    camera(cam_horizon);
+    blend_add();
+    if (theme->scene == SCENE_CHRISTMAS)
+        flakes(t, 0, 1);
+    else
+        fireworks(t, 1);
+    vb_flush();
+    blend_alpha();
+}
+
+void scene_draw(float t, float pulse, float horizon)
+{
+    camera(cam_horizon = horizon);
 
     /* the horizon: a dim band of yellow light behind everything, and its reflection on the floor */
     blend_add();
     float glow = 0.16f + 0.06f * pulse;
-    col hv = C(P_YELLOW, glow), hz = C(P_YELLOW, 0), hm = C(P_WHITE, 0.06f + 0.06f * pulse);
+    col hv = C(P_ACCENT, glow), hz = C(P_ACCENT, 0), hm = C(P_WHITE, 0.06f + 0.06f * pulse);
     quad3(V(-160, 0, -90), V(160, 0, -90), V(160, 10, -90), V(-160, 10, -90), hv, hv, hz, hz);
     quad3(V(-160, 0, -89.9f), V(160, 0, -89.9f), V(160, 3, -89.9f), V(-160, 3, -89.9f), hm, hm, hz, hz);
-    col fv = C(P_YELLOW, 0.10f + 0.04f * pulse);
+    col fv = C(P_ACCENT, 0.10f + 0.04f * pulse);
     quad3(V(-160, 0, -90), V(160, 0, -90), V(160, 0, -40), V(-160, 0, -40), fv, fv, hz, hz);
-    /* the grid: lines toward the horizon, and across, coming closer */
+    /* the grid, the Pinedra theme's alone: lines toward the horizon, and across, coming closer */
     col gl = C(P_WHITE, 0.20f + 0.08f * pulse);
     /* toward the horizon: short pieces near the camera, where a piece is large on the screen */
-    for (int i = -16; i <= 16; i++) {
+    for (int i = -16; i <= 16 && theme->scene == SCENE_POLYHEDRA; i++) {
         static const float zs[] = { 4, 2, 0, -2, -4.5f, -7.5f, -11, -16, -23, -33, -50, -90 };
         for (int k = 0; k + 1 < (int)(sizeof zs / sizeof zs[0]); k++)
             floor_line(V(i * 2.5f, 0, zs[k]), V(i * 2.5f, 0, zs[k + 1]), 0.045f, gl, 90, 1);
     }
     /* across: horizontal on the screen, so their boxes are thin whole */
     float scroll = fmodf(t * 1.1f, 2.5f);
-    for (int k = 0; k < 36; k++) {
+    for (int k = 0; k < 36 && theme->scene == SCENE_POLYHEDRA; k++) {
         float z = 4 - k * 2.5f + scroll;
         floor_line(V(-40, 0, z), V(40, 0, z), 0.045f, gl, 90, 1);
     }
     /* the horizon's line */
-    col hl = C(P_YELLOW, 0.50f + 0.25f * pulse);
+    col hl = C(P_ACCENT, 0.50f + 0.25f * pulse);
     quad3(V(-160, 0.0f, -89.8f), V(160, 0.0f, -89.8f), V(160, 0.35f, -89.8f), V(-160, 0.35f, -89.8f), hl, hl, hz, hz);
     vb_flush();
 
@@ -323,6 +660,25 @@ void scene_draw(float t, float pulse, float horizon)
      * faces turned away fainter (the far side, seen through the open faces) */
     static v3 w[MAXPV];
     blend_add();
+    if (theme->scene == SCENE_CHRISTMAS) {
+        christmas(t, pulse);
+        vb_flush();
+        blend_alpha();
+        return;
+    }
+    if (theme->scene == SCENE_NEWYEAR) {
+        /* the night's stars, still: the dust's first sixty */
+        for (int i = 0; i < 60; i++) {
+            v3 p = dust[i].p;
+            float k = 1, sz = widen(p, V(1, 0, 0), 2 * dust[i].s, &k) / 2;
+            col dc = C(P_WHITE, dust[i].a * (0.55f + 0.25f * sinf(t * (0.6f + dust[i].sp) + i)) * k * k);
+            put3(V(p.x - sz, p.y - sz, p.z), dc); put3(V(p.x + sz, p.y - sz, p.z), dc); put3(V(p.x, p.y + sz, p.z), dc);
+        }
+        fireworks(t, 0);
+        vb_flush();
+        blend_alpha();
+        return;
+    }
     for (int i = 0; i < NOBJ; i++) {
         const solid *s = &solids[obj[i].solid];
         m3 r = rot(obj[i].axis, t * obj[i].spin + obj[i].phase);
@@ -347,17 +703,17 @@ void scene_draw(float t, float pulse, float horizon)
                 if (has == 2 && front[fi])
                     seen = 1;
             }
-            edge_strip(w[p], w[q], 0.035f * obj[i].size, C(obj[i].edge, (seen ? 1 : 0.35f) * al));
+            edge_strip(w[p], w[q], 0.035f * obj[i].size, C(obj[i].edge ? P_WHITE : P_ACCENT, (seen ? 1 : 0.35f) * al));
         }
     }
 
     /* dust, rising */
     blend_add();
-    for (int i = 0; i < NDUST; i++) {
+    for (int i = 0; i < 60; i++) {
         v3 p = dust[i].p;
         p.y = fmodf(p.y + t * dust[i].sp, 12);
         float k = 1, s = widen(p, V(1, 0, 0), 2 * dust[i].s, &k) / 2;
-        col dc = C(i % 3 ? P_WHITE : P_YELLOW, dust[i].a * 0.7f * k * k);     /* (a speck: k both ways) */
+        col dc = C(i % 3 ? P_WHITE : P_ACCENT, dust[i].a * 0.7f * k * k);     /* (a speck: k both ways) */
         put3(V(p.x - s, p.y - s, p.z), dc); put3(V(p.x + s, p.y - s, p.z), dc); put3(V(p.x, p.y + s, p.z), dc);
     }
     vb_flush();

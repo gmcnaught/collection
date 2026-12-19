@@ -218,7 +218,8 @@ Mission packs need the full version of their game.
 Homeworld needs three files from your own copy: `Homeworld.big`,
 `HW_Comp.vce` and `HW_Music.wxd`. They are in the classic game's folder
 `Homeworld1Classic/Data` of the Homeworld Remastered Collection (GOG or
-Steam). An original CD version works too, in English and patched to 1.05.
+Steam). An original CD version works too, in English and patched to 1.05:
+from its folder copy `Update.big` as well, which holds the patch's data.
 Add the `Movies` folder if you want the cutscenes.
 
 MDK installs from GOG's setup file, `setup_mdk_1.0_hotfix_(56405).exe`, or
@@ -298,6 +299,9 @@ frame's time goes (processor, driver, GPU) in the top right corner of every
 game: Compact, or Detailed with each processor core's load, the clock, the
 free memory and the busiest other programs. Alt + Print Screen switches it in
 a game, through compact, detailed and off.
+
+Settings, Themes changes Pinedra Collection's look. Go up and down the list
+and the theme changes at once.
 
 While one of Pinedra's games runs, the other programs in the background get the
 processor only when the game doesn't need it, so they can't make it stutter.

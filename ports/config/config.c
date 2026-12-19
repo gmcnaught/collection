@@ -96,6 +96,7 @@
 #include "bgcheck.h"
 #include "storage.h"
 #include "scene.h"
+#include "season.h"
 #include "ui.h"
 #include "clock.h"
 
@@ -1243,6 +1244,12 @@ static void data_settle(void)
  * leave empty. The package's files stay where they are. Without FILES nothing moves (mv_open). */
 static float now;                       /* (the clock, defined with the pages' state below) */
 static void say(const char *msg);
+static int themes_shown(void);
+/* The new year's first moments (the hidden theme, its first hour): everything of the interface is gone and
+ * the background alone is there, the fireworks and the year in big, until a key or a button is pressed. The
+ * press brings the interface back and does nothing else. Once in a run of Collection: when the year turns
+ * while it runs, or at its start in that hour. */
+static int party;
 static void mu_stop(void);              /* the music player (below) */
 enum { ENG_NONE, ENG_PLAY, ENG_UPDATE };   /* what follows a game's engine installed (eng_start); ENG_UPDATE: his
                                            latest release from the page's Update (main_newer), nothing after */
@@ -2555,9 +2562,13 @@ static const setting CSETTINGS[] = {
       "UPDATE when there is one. Off asks nothing, downloads no title pictures and "
       "shows no UPDATE: the games stay as they are until you turn it on again.", 2, 0, { "On", "Off" },
       { "1", "0" } },
+    /* the theme: the accent's and the background's colours and what stands behind the pages (ui.c's
+     * UI_THEMES, in its order: the values are its ids) */
+    { "Theme", "theme", "", 3, 0, { "Pinedra", "Christmas", "New Year" }, { "pinedra", "christmas", "newyear" } },
 };
 #define CSET_WARN 1                     /* Size warning's row in CSETTINGS */
 #define CSET_UPDCHK 2                   /* Check for updates' */
+#define CSET_THEME 3                    /* Theme's */
 #define NCSET ((int)(sizeof CSETTINGS / sizeof CSETTINGS[0]))
 static int csetv[NCSET];
 
@@ -2775,10 +2786,14 @@ static const struct { const char *name; int n; int rows[12]; } SCATS[] = {
     /* every other program's priority in games and the other projects' daemons held during games, and under
      * them the button Processes (0.33.0: proc_dialog, what they take) */
     { "CPU Activity", 5, { IDLE_ROW, HOLD_ROW(0), HOLD_ROW(1), HOLD_ROW(2), HOLD_ROW(3) } },
+    /* the themes: a category of their own, after the others (their places stay as they were). No rows of
+     * settings: a list of the themes, each with a few words, chosen by going up and down it (themes_panel) */
+    { "Themes", 0, { CSET_THEME } },
 };
 #define NSCAT ((int)(sizeof SCATS / sizeof SCATS[0]))
 #define SCAT_MUSIC 3
 #define SCAT_BG 4
+#define SCAT_THEMES 5
 static int scat, sfocus, sidx;          /* the category; 0 the categories chosen from, 1 its rows; the row in it */
 static int s_top;                       /* the category's first row in view, where its rows scroll */
 static float sm_stop;
@@ -4044,6 +4059,7 @@ static int g_top;               /* the pictures' first row in view: games_page m
 static float t_page = -10, t_toast = -10, t_value = -10, t_exit = -1, t_scat = -10;
 static float area_due = -1;     /* when a change of the visible area applies: once the presses stop */
 static float pulse;
+static float scene_hz;          /* where the horizon's line lies (scene_draw), a fraction of the height */
 static char toast[128];
 static int quit_code = -1, play_game = -1;
 static float now;
@@ -5900,6 +5916,8 @@ static void srow_set(int r, int nv)
     }
     *v = nv;
     int ok = r < NCSET ? save_file("config", "Pinedra Collection", CSETTINGS, NCSET, csetv) : save_all();
+    if (r == CSET_THEME)
+        ui_theme_set(CSETTINGS[CSET_THEME].val[nv]);
     if (r == CSET_UPDCHK) {
         atomic_store(&gl_off, nv == 1);
         if (nv == 0)
@@ -6576,6 +6594,10 @@ static void action(int a)
 {
     if (t_exit >= 0)
         return;
+    if (party) {
+        party = 0;
+        return;
+    }
     if (vis_on) {
         vis_action(a);
         return;
@@ -6802,6 +6824,21 @@ static void action(int a)
         mu_action(a);
         return;
     }
+    if (page == PG_SETTINGS && sfocus && scat == SCAT_THEMES && a != A_BACK) {
+        /* the themes' list: going up and down it takes the theme, at once and for good */
+        int n = themes_shown(), to = sidx + (a == A_DOWN) - (a == A_UP);
+        if (a == A_LEFT)
+            sfocus = 0;
+        else if ((to != sidx && to >= 0 && to < n) || (a == A_OK && csetv[CSET_THEME] != sidx)) {
+            /* (A: the one the focus is on, where a hidden theme is in use and no move has taken one yet) */
+            to = a == A_OK ? sidx : to;
+            sidx = csetv[CSET_THEME] = to;
+            ui_theme_set(CSETTINGS[CSET_THEME].val[to]);
+            if (!save_file("config", "Pinedra Collection", CSETTINGS, NCSET, csetv))
+                say("Couldn't save the settings");
+        }
+        return;
+    }
     if (a == A_BACK && page == PG_SETTINGS && sfocus) {
         sfocus = 0;
         return;
@@ -6831,6 +6868,8 @@ static void action(int a)
             sfocus = 1, sidx = 0, sm_row = 0, s_top = 0, sm_stop = 0;
         else if (a == A_PLAY && scat == SCAT_MUSIC && np_g >= 0)
             mu_stop();
+        if (sfocus && scat == SCAT_THEMES)      /* in at the theme in use (a hidden one: at the first) */
+            sm_row = (float)(sidx = csetv[CSET_THEME] < themes_shown() ? csetv[CSET_THEME] : 0);
         if (sfocus && scat == SCAT_MUSIC)
             mu_level = 0, sm_mu = (float)mu_gi, t_mu = now, mu_btn = 0;
         crow = SCATS[scat].rows[sfocus ? sidx : 0];
@@ -7055,10 +7094,10 @@ static float key_box(float x, float y, const char *button, int style, int right)
     }
     col edge = C(P_ACCENT, 1);
     if (style == 0) {
-        col base = C(P_TEXT, 0.9f), lit = mixcol(base, edge, k), dim = mixcol(base, C(P_BACKGROUND, 1), 0.45f * k);
+        col base = C(P_BUTTON, 0.9f), lit = mixcol(base, edge, k), dim = mixcol(base, C(P_BACKGROUND, 1), 0.45f * k);
         col l = first ? lit : dim, r = first ? dim : lit;
         ui_rect4(bx, y, bw, h, l, r, r, l);
-        ui_text(F_SMALL, bx + bw / 2, y + 3, first ? old : cur, C(P_BACKGROUND, 1), 1);
+        ui_text(F_SMALL, bx + bw / 2, y + 3, first ? old : cur, C(P_ON_BUTTON, 1), 1);
     } else {
         ui_rect_outline(bx, y, bw, h, 1.5f, mixcol(C(P_TEXT, 0.3f), edge, k));
         ui_text(F_SMALL, bx + bw / 2, y + 4, first ? old : cur, mixcol(C(P_TEXT, 0.5f), edge, k), 1);
@@ -7077,8 +7116,8 @@ static float chip(float x, float y, const char *s, int style, float a, int right
     if (right)
         x -= w;
     if (style == 0) {
-        ui_rect(x, y, w, h, C(P_TEXT, 0.92f * a));
-        ui_text(F_SMALL, x + w / 2, y + 4, s, C(P_BACKGROUND, a), 1);
+        ui_rect(x, y, w, h, C(P_BUTTON, 0.92f * a));
+        ui_text(F_SMALL, x + w / 2, y + 4, s, C(P_ON_BUTTON, a), 1);
     } else {
         ui_rect_outline(x, y, w, h, 1.5f, C(style == 1 ? P_ACCENT : P_TEXT, (style == 1 ? 0.9f : 0.3f) * a));
         ui_text(F_SMALL, x + w / 2, y + 4, s, C(style == 1 ? P_ACCENT : P_TEXT, (style == 1 ? 1 : 0.5f) * a), 1);
@@ -7097,8 +7136,8 @@ static void setting_row(float x, float y, float w, float h, const char *label, c
     float cw = tw + fminf(26, fmaxf(12, room - tw)), ch = h < 30 ? h - 2 : 28;
     float cx = x + w - 34 + fminf(14, fmaxf(0, cw - room)) - cw, cy = y + (h - ch) / 2;
     float pw = cw * pop, ph = ch * pop;
-    ui_rect(cx + cw / 2 - pw / 2, cy + ch / 2 - ph / 2, pw, ph, C(P_TEXT, 0.92f * a));
-    ui_text(F_SMALL, cx + cw / 2, cy + 5 + (ch - 28) / 2, value, C(P_BACKGROUND, a), 1);
+    ui_rect(cx + cw / 2 - pw / 2, cy + ch / 2 - ph / 2, pw, ph, C(P_BUTTON, 0.92f * a));
+    ui_text(F_SMALL, cx + cw / 2, cy + 5 + (ch - 28) / 2, value, C(P_ON_BUTTON, a), 1);
     if (focused) {
         /* its menu's mark, pointing down: A opens the list there (picker) */
         float my = y + h / 2, rx = cx + cw + 6;
@@ -7139,7 +7178,7 @@ static void header(void)
 {
     float hy = HEAD_Y;
     /* a shade behind the header: the polyhedra pass behind the title */
-    ui_rect4(0, 0, ui_w, 112 * hy, C(0x000000, 0.55f), C(0x000000, 0.55f), C(0x000000, 0), C(0x000000, 0));
+    ui_rect4(0, 0, ui_w, 112 * hy, C(P_BACKGROUND, 0.55f), C(P_BACKGROUND, 0.55f), C(P_BACKGROUND, 0), C(P_BACKGROUND, 0));
     float shine = fmaxf(0, 1 - fabsf(fmodf(now, 7) - 0.6f) / 0.45f);
     scene_mark(M + 30 * hy, 62 * hy, 60 * hy, 0.32f * sinf(now * 0.7f), shine);
     int tf = compact ? F_HEAD : F_TITLE;
@@ -7717,14 +7756,14 @@ static void game_buttons(int g, float x, float y, float w, float a, float dt)
         ui_rect(x, y, w0, bh, C(P_ACCENT, a));
         float tw = ui_text_width(f, fit(f, lab, w0 - 64)), ix = x + w0 / 2 - (tw + 26) / 2, my = y + bh / 2;
         if (kind == 0)
-            ui_tri(ix, my - 9, ix, my + 9, ix + 15, my, C(P_BACKGROUND, a));
+            ui_tri(ix, my - 9, ix, my + 9, ix + 15, my, C(P_ON_ACCENT, a));
         else {                              /* an arrow into a tray */
             float ax = ix + 8;
-            ui_rect(ax - 2, my - 11, 4, 11, C(P_BACKGROUND, a));
-            ui_tri(ax - 7, my - 2, ax + 7, my - 2, ax, my + 6, C(P_BACKGROUND, a));
-            ui_rect(ax - 9, my + 8, 18, 3, C(P_BACKGROUND, a));
+            ui_rect(ax - 2, my - 11, 4, 11, C(P_ON_ACCENT, a));
+            ui_tri(ax - 7, my - 2, ax + 7, my - 2, ax, my + 6, C(P_ON_ACCENT, a));
+            ui_rect(ax - 9, my + 8, 18, 3, C(P_ON_ACCENT, a));
         }
-        ui_text(f, ix + 26, y + (bh - ui_line_height(f)) / 2 - 1, fit(f, lab, w0 - 64), C(P_BACKGROUND, a), 0);
+        ui_text(f, ix + 26, y + (bh - ui_line_height(f)) / 2 - 1, fit(f, lab, w0 - 64), C(P_ON_ACCENT, a), 0);
     } else {
         ui_rect(x, y, w0, bh, C(P_PANEL, 0.8f * a));
         ui_rect_outline(x, y, w0, bh, 2, C(P_TEXT, 0.25f * a));
@@ -7732,16 +7771,16 @@ static void game_buttons(int g, float x, float y, float w, float a, float dt)
     }
     /* Settings: white on near black; lit while its settings are open */
     int open = gmode == 2;
-    ui_rect(x1, y, w1, bh, open ? C(P_TEXT, 0.92f * a) : C(P_PANEL, 0.9f * a));
-    ui_rect_outline(x1, y, w1, bh, 2, C(P_TEXT, (open ? 0.92f : 0.6f) * a));
+    ui_rect(x1, y, w1, bh, open ? C(P_BUTTON, 0.92f * a) : C(P_PANEL, 0.9f * a));
+    ui_rect_outline(x1, y, w1, bh, 2, C(open ? P_BUTTON : P_TEXT, (open ? 0.92f : 0.6f) * a));
     /* a gear's teeth would be lost at 640 x 480: three short bars (a slider's look) */
     float gx = x1 + w1 / 2 - (ui_text_width(f, "Settings") + 24) / 2, gy = y + bh / 2;
-    col ic = open ? C(P_BACKGROUND, a) : C(P_TEXT, 0.85f * a);
+    col ic = open ? C(P_ON_BUTTON, a) : C(P_TEXT, 0.85f * a);
     for (int i = -1; i <= 1; i++) {
         ui_rect(gx, gy + i * 6 - 1, 14, 2, ic);
         ui_rect(gx + (i == 0 ? 9 : i < 0 ? 3 : 6) - 1.5f, gy + i * 6 - 3, 3, 6, ic);
     }
-    ui_text(f, gx + 24, y + (bh - ui_line_height(f)) / 2 - 1, "Settings", open ? C(P_BACKGROUND, a) : C(P_TEXT, a), 0);
+    ui_text(f, gx + 24, y + (bh - ui_line_height(f)) / 2 - 1, "Settings", open ? C(P_ON_BUTTON, a) : C(P_TEXT, a), 0);
     if (upd) {
         /* Update: yellow on near black, the install's arrow into a tray */
         ui_rect(xu, y, wu, bh, C(P_PANEL, 0.9f * a));
@@ -7962,7 +8001,7 @@ static void game_settings(int g, float x, float y, float iw, float bottom, float
                 C(P_TEXT, a), 0);
         if (found_inst[g]) {
             ui_rect(x + iw - 34 - cw, by, cw, bh, C(P_ACCENT, a));
-            ui_text(F_SMALL, x + iw - 34 - cw / 2, by + (bh - 28) / 2 + 5, what, C(P_BACKGROUND, a), 1);
+            ui_text(F_SMALL, x + iw - 34 - cw / 2, by + (bh - 28) / 2 + 5, what, C(P_ON_ACCENT, a), 1);
         } else {
             ui_rect_outline(x + iw - 34 - cw, by, cw, bh, 2, C(P_TEXT, 0.6f * a));
             ui_text(F_SMALL, x + iw - 34 - cw / 2, by + (bh - 28) / 2 + 5, what, C(P_TEXT, 0.85f * a), 1);
@@ -7989,7 +8028,7 @@ static void game_settings(int g, float x, float y, float iw, float bottom, float
             bx -= cw;
             if (foc && fbtn == b) {
                 ui_rect(bx, by, cw, bh, C(P_ACCENT, a));
-                ui_text(F_SMALL, bx + cw / 2, by + (bh - 28) / 2 + 5, what[b], C(P_BACKGROUND, a), 1);
+                ui_text(F_SMALL, bx + cw / 2, by + (bh - 28) / 2 + 5, what[b], C(P_ON_ACCENT, a), 1);
             } else {
                 ui_rect_outline(bx, by, cw, bh, 2, C(P_TEXT, 0.6f * a));
                 ui_text(F_SMALL, bx + cw / 2, by + (bh - 28) / 2 + 5, what[b], C(P_TEXT, 0.85f * a), 1);
@@ -7998,8 +8037,8 @@ static void game_settings(int g, float x, float y, float iw, float bottom, float
         }
         ui_text(F_ROW, x + 14, ry + (rh3 - ui_line_height(F_ROW)) / 2 - 1, "Game files", C(P_TEXT, a), 0);
         if (box) {
-            ui_rect(bx - 2 - ww, by, ww, bh, C(P_TEXT, 0.92f * a));
-            ui_text(F_SMALL, bx - 2 - ww / 2, by + (bh - 28) / 2 + 5, where, C(P_BACKGROUND, a), 1);
+            ui_rect(bx - 2 - ww, by, ww, bh, C(P_BUTTON, 0.92f * a));
+            ui_text(F_SMALL, bx - 2 - ww / 2, by + (bh - 28) / 2 + 5, where, C(P_ON_BUTTON, a), 1);
         }
     }
     if (gmode != 2)
@@ -8297,7 +8336,7 @@ static void button_f(float x, float y, float w, float h, const char *label, floa
     ui_halo(x, y, w, h, 18 * k, C(P_ACCENT, (0.20f + 0.14f * glow) * a));
     blend_alpha();
     ui_rect(x, y, w, h, C(P_ACCENT, a));
-    ui_text(f, x + w / 2, ty, label, C(P_BACKGROUND, a), 1);
+    ui_text(f, x + w / 2, ty, label, C(P_ON_ACCENT, a), 1);
     focus_box(x - 4 * k, y - 4 * k, w + 8 * k, h + 8 * k, a, 0);
 }
 
@@ -9154,6 +9193,109 @@ static void music_panel(float px, float y, float iw, float dx, float dw, float c
     music_now(px, BOTTOM - foot, iw, foot - 16, a);
 }
 
+/* The themes that come by themselves (scene_season): Christmas at the first Sunday of Advent, the new
+ * year's, which is in no list, on 31 December; after 1 January the theme from before is back. When a season
+ * begins its theme is taken, once, and settings/season keeps the season's number and the theme to come back
+ * to ("NUMBER ID"). A theme the player picks after that stays: the season is done with, and the new year's
+ * theme ends that way too. When the season is over the theme from before comes back, if the season's own is
+ * still the one in use. Looked at when Collection starts and again and again while it runs (the year's last
+ * midnights); the files only when the season changes. A MiSTer without the date has no seasons. */
+static int theme_index(const char *id)
+{
+    for (int i = 0; id && i < CSETTINGS[CSET_THEME].n; i++)
+        if (!strcmp(CSETTINGS[CSET_THEME].val[i], id))
+            return i;
+    return -1;
+}
+
+/* the themes the list shows: the hidden ones come after them (ui.c) */
+static int themes_shown(void)
+{
+    int n = 0;
+    while (n < CSETTINGS[CSET_THEME].n && !ui_theme_of(CSETTINGS[CSET_THEME].val[n])->hidden)
+        n++;
+    return n;
+}
+
+static void theme_season(void)
+{
+    static int seen = -1;
+    const char *id;
+    int season = scene_season(&id);
+    if (season == seen)
+        return;
+    seen = season;
+    char p[1100], before[40] = "", keep[40];
+    int was = 0, cur = csetv[CSET_THEME];
+    snprintf(p, sizeof p, "%s/settings/season", root);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (fscanf(f, "%d %39s", &was, before) < 1)
+            was = 0;
+        fclose(f);
+    }
+    if (season == was)
+        return;
+    int own = theme_index(season_theme(was));       /* the last season's */
+    if (season) {
+        int to = theme_index(id);
+        if (to < 0)
+            return;
+        /* what to come back to: the theme in use, or, where the season before still has its own on, that
+         * season's (Christmas on the year's last day) */
+        snprintf(keep, sizeof keep, "%s", was && cur == own && before[0] ? before : CSETTINGS[CSET_THEME].val[cur]);
+        f = fopen(p, "w");
+        if (!f)
+            return;                     /* (not written: not taken either, or it would come again at every start) */
+        fprintf(f, "%d %s\n", season, keep);
+        fclose(f);
+        if (cur != to) {
+            csetv[CSET_THEME] = to;
+            save_file("config", "Pinedra Collection", CSETTINGS, NCSET, csetv);
+        }
+    } else {
+        int back = theme_index(before);
+        if (cur == own && back >= 0 && back != cur) {
+            csetv[CSET_THEME] = back;
+            save_file("config", "Pinedra Collection", CSETTINGS, NCSET, csetv);
+        }
+        remove(p);
+    }
+    ui_theme_set(CSETTINGS[CSET_THEME].val[csetv[CSET_THEME]]);
+}
+
+/* The themes, one under the other: a small picture of each in its own colours (its background, its line
+ * at the top, a button), its name and a few words. The one in use has the mark; inside the list the focus is
+ * on it, since going up and down takes a theme at once. */
+static void themes_panel(float px, float y, float iw, float ca, float a, float dt)
+{
+    int n = themes_shown(), cur = csetv[CSET_THEME];     /* (a hidden one in use: no check in the list) */
+    float ih = compact ? 64 : 78, gap = 8, pw = compact ? 74 : 96, ph = ih - 20;
+    sm_row = sm(sm_row, (float)(sfocus ? sidx : cur < n ? cur : 0), dt, 18);
+    for (int i = 0; i < n; i++) {
+        const ui_theme *t = ui_theme_of(CSETTINGS[CSET_THEME].val[i]);
+        float ry = y + i * (ih + gap), bx = px + 14, by = ry + 10;
+        ui_rect(px, ry, iw, ih, C(P_TEXT, (i == cur ? 0.10f : 0.04f) * ca));
+        /* its picture */
+        ui_rect(bx, by, pw, ph, C(t->background, ca));
+        ui_rect_outline(bx, by, pw, ph, 1.5f, C(P_TEXT, 0.3f * ca));
+        ui_rect(bx + 1.5f, by + ph * 0.30f, pw - 3, 3, C(t->accent, ca));
+        ui_rect(bx + pw * 0.14f, by + ph * 0.52f, pw * 0.44f, ph * 0.26f, C(t->panel, ca));
+        ui_rect(bx + pw * 0.62f, by + ph * 0.52f, pw * 0.24f, ph * 0.26f, C(t->button, 0.92f * ca));
+        float tx = bx + pw + (compact ? 14 : 20), th = ui_line_height(F_ROW);
+        ui_text(F_ROW, tx, ry + (compact ? 9 : 13), t->name, C(P_TEXT, ca), 0);
+        ui_text(F_SMALL, tx, ry + (compact ? 9 : 13) + th + 2, fit(F_SMALL, t->about, iw - (tx - px) - 54),
+                C(P_TEXT, 0.62f * ca), 0);
+        if (i == cur) {                             /* in use: a check */
+            float cs = 22, kx = px + iw - 40, ky = ry + (ih - cs) / 2;
+            stroke(kx + cs * 0.12f, ky + cs * 0.52f, kx + cs * 0.40f, ky + cs * 0.80f, cs * 0.14f, C(P_ACCENT, ca));
+            stroke(kx + cs * 0.40f, ky + cs * 0.80f, kx + cs * 0.92f, ky + cs * 0.20f, cs * 0.14f, C(P_ACCENT, ca));
+        }
+    }
+    if (sfocus)
+        focus_box(px, y + sm_row * (ih + gap), iw, ih, a, 1);
+}
+
 static void settings_page(float dt)
 {
     float a = page_a(), ox = page_x();
@@ -9191,6 +9333,10 @@ static void settings_page(float dt)
     }
     ui_text(tf, px, y, SCATS[scat].name, C(P_TEXT, ca), 0);
     y += ui_line_height(tf) * 1.6f;
+    if (scat == SCAT_THEMES) {
+        themes_panel(px, y, iw, ca, a, dt);
+        return;
+    }
     float rh2 = compact ? 39 : 48;
     sm_row = sm(sm_row, (float)sidx, dt, 18);
     int *v, n = SCATS[scat].n, slots = n + (scat == SCAT_BG);     /* (CPU Activity's button: a row's place) */
@@ -9932,7 +10078,7 @@ static void news_dialog(float dt)
                 if (b->fresh) {
                     float cw = ui_text_width(F_SMALL, "NEW") + 18, ch = 24, cy = dy + (lh - ch) / 2 + 1;
                     ui_rect(tx + dw + 14, cy, cw, ch, C(P_ACCENT, 1));
-                    ui_text(F_SMALL, tx + dw + 14 + cw / 2, cy + 3, "NEW", C(P_BACKGROUND, 1), 1);
+                    ui_text(F_SMALL, tx + dw + 14 + cw / 2, cy + 3, "NEW", C(P_ON_ACCENT, 1), 1);
                 }
                 ui_rect(tx, dy + lh * 1.22f, 36, 3, C(b->fresh ? P_ACCENT : P_TEXT, b->fresh ? 1 : 0.3f));
             } else if (b->kind == NB_TITLE) {
@@ -10262,8 +10408,8 @@ static void warn_dialog(void)
     float bx = x + pad, label = ui_text_width(F_BODY, "Don't show this again");
     if (warn_check) {
         ui_rect(bx, yy, cs, cs, C(P_ACCENT, a));
-        stroke(bx + cs * 0.22f, yy + cs * 0.52f, bx + cs * 0.42f, yy + cs * 0.72f, cs * 0.13f, C(P_BACKGROUND, a));
-        stroke(bx + cs * 0.42f, yy + cs * 0.72f, bx + cs * 0.80f, yy + cs * 0.28f, cs * 0.13f, C(P_BACKGROUND, a));
+        stroke(bx + cs * 0.22f, yy + cs * 0.52f, bx + cs * 0.42f, yy + cs * 0.72f, cs * 0.13f, C(P_ON_ACCENT, a));
+        stroke(bx + cs * 0.42f, yy + cs * 0.72f, bx + cs * 0.80f, yy + cs * 0.28f, cs * 0.13f, C(P_ON_ACCENT, a));
     } else {
         ui_rect_outline(bx, yy, cs, cs, 2, C(P_TEXT, 0.85f * a));
     }
@@ -10457,8 +10603,8 @@ static void picker(float dt)
             if (abs(i - ref) != d || iy[i] + bh < wy || iy[i] > wy + wh)
                 continue;
             /* opaque: the boxes come out from behind the nearer ones as cards of a deck */
-            ui_rect(l0, iy[i], w0, bh, mixcol(C(P_PANEL, fa), C(P_TEXT, fa), 0.92f));
-            ui_text(F_SMALL, l0 + w0 / 2, iy[i] + 5 + (bh - 28) / 2, pk.text[i], C(P_BACKGROUND, fa), 1);
+            ui_rect(l0, iy[i], w0, bh, mixcol(C(P_PANEL, fa), C(P_BUTTON, fa), 0.92f));
+            ui_text(F_SMALL, l0 + w0 / 2, iy[i] + 5 + (bh - 28) / 2, pk.text[i], C(P_ON_BUTTON, fa), 1);
         }
     /* the light, and the text of the boxes it lies over again on it */
     float hy = vbox_y + (wy + (pk.sm_sel - pk.sm_top) * ih - vbox_y) * e, glow = 0.5f + 0.5f * sinf(now * 3);
@@ -10468,7 +10614,7 @@ static void picker(float dt)
     ui_rect(l0, hy, w0, bh, C(P_ACCENT, k));
     for (int i = 0; i < pk.n; i++)
         if (fabsf(pk.sm_sel - i) < 1 && iy[i] + bh >= wy && iy[i] <= wy + wh)
-            ui_text(F_SMALL, l0 + w0 / 2, iy[i] + 5 + (bh - 28) / 2, pk.text[i], C(P_BACKGROUND, fa), 1);
+            ui_text(F_SMALL, l0 + w0 / 2, iy[i] + 5 + (bh - 28) / 2, pk.text[i], C(P_ON_ACCENT, fa), 1);
     vb_flush();
     glDisable(GL_SCISSOR_TEST);
     /* a list longer than the page: its place in it */
@@ -10915,6 +11061,9 @@ static void footer(void)
         if (np_g >= 0)
             hint(&x, y, "Start", "Stop");
         hint(&x, y, "B", "Back");
+    } else if (page == PG_SETTINGS && scat == SCAT_THEMES) {
+        hint(&x, y, "Up Down", "Choose");
+        hint(&x, y, "B", "Back");
     } else if (page == PG_SETTINGS) {
         hint(&x, y, "A", "Open");
         hint(&x, y, "B", "Back");
@@ -11046,7 +11195,10 @@ static void draw(float t, float dt)
         return;
     }
     glViewport(0, 0, ui_W, ui_H);
-    glClearColor(0, 0, 0, 1);   /* black behind the scene */
+    {
+        col bg = C(P_BACKGROUND, 1);    /* the theme's background behind the scene */
+        glClearColor(bg.r, bg.g, bg.b, 1);
+    }
     glClear(GL_COLOR_BUFFER_BIT);
     glEnableClientState(GL_VERTEX_ARRAY);
     glEnableClientState(GL_COLOR_ARRAY);
@@ -11058,9 +11210,32 @@ static void draw(float t, float dt)
         /* the horizon halfway between the header (the pages' underline: header) and the pages'
          * panels */
         float lh = ui_line_height(tab_font()), hb = 62 * HEAD_Y + 0.45f * lh + 12;
-        scene_draw(t, pulse, (hb + TOP) / 2 / ui_h);
+        scene_hz = (hb + TOP) / 2 / ui_h;
+        if (!party)                     /* (the party draws it at the frame's end, over what is left) */
+            scene_draw(t, pulse, scene_hz);
     }
     ui_begin(ui_W, ui_H);
+    /* the seasons' themes while Collection runs (a midnight), and the new year in big in its first hour:
+     * behind the page here, and over it after the page is drawn */
+    static float t_look = -100, t_year;
+    static int big_year, was_party;
+    if (t - t_look > 15) {
+        t_look = t;
+        theme_season();
+    }
+    {
+        int by = no_scene || theme->scene != SCENE_NEWYEAR || err_mode ? 0 : scene_big_year();
+        if (by && !big_year)
+            t_year = t, party = 1;      /* the year has turned, or Collection starts in its first hour */
+        big_year = by;
+        if (!big_year)
+            party = 0;
+        if (was_party && !party)
+            t_year = t - 5;             /* back in the interface: the year over the page faint at once */
+        was_party = party;
+        if (big_year && !party)
+            scene_year(big_year, ui_w / 2, ui_h * 0.54f, ui_h * 0.34f, 0.9f);
+    }
 
     /* the pages' underline follows the active page */
     float xs[NPAGES], ws[NPAGES];
@@ -11098,8 +11273,9 @@ static void draw(float t, float dt)
         rep_seen = rd;
         say(atomic_load(&rep_state) == 2 ? "Bug report saved" : "Couldn't save a bug report");
     }
-    header();
-    if (err_mode)
+    if (party)
+        ;                               /* (nothing of the interface: see the frame's end) */
+    else if (header(), err_mode)
         error_screen();
     else if (dlg >= 0)
         install_dialog(dt);
@@ -11113,6 +11289,12 @@ static void draw(float t, float dt)
         guide_page(dt);
     else
         about_page();
+    if (!no_scene && !party) {
+        scene_front(t);                 /* (Christmas: some of its snow over the page, under the dialogs) */
+        ui_begin(ui_W, ui_H);
+        if (big_year)                   /* the new year over the page too: bright as it comes, then faint */
+            scene_year(big_year, ui_w / 2, ui_h * 0.54f, ui_h * 0.34f, 0.20f + 0.80f * fmaxf(0, 1 - (t - t_year) / 5));
+    }
     if (pk.open)
         picker(dt);
     if (warn_g >= 0)
@@ -11206,6 +11388,19 @@ static void draw(float t, float dt)
         ui_rect(x, y, w, 40, C(P_PANEL, 0.95f * a));
         ui_rect_outline(x, y, w, 40, 2, C(P_ACCENT, a));
         ui_text(F_BODY, x + w / 2, y + 20 - ui_line_height(F_BODY) * 0.6f, toast, C(P_TEXT, a), 1);
+    }
+    if (party) {
+        /* the background alone: laid over whatever of the interface the frame has drawn (the footer, a
+         * dialog), the year bright in its middle, breathing a little */
+        ui_rect(0, 0, ui_w, ui_h, C(P_BACKGROUND, 1));
+        scene_draw(t, pulse, scene_hz);
+        ui_begin(ui_W, ui_H);
+        /* (its four digits are 2.86 times their height wide: at most four fifths of the width, so that a
+         * 4:3 screen, a CRT with its edges out of sight, shows them whole) */
+        scene_year(big_year, ui_w / 2, ui_h * 0.52f, fminf(ui_h * 0.44f, ui_w * 0.80f / 2.86f),
+                   0.90f + 0.10f * sinf(t * 1.7f));
+        scene_front(t);
+        ui_begin(ui_W, ui_H);
     }
     /* fades: in at the start, out when leaving */
     float black = fmaxf(0, 1 - t / 0.5f);
@@ -11346,6 +11541,8 @@ int main(int argc, char **argv)
         return 0;
     }
     load_file("config", CSETTINGS, NCSET, csetv);
+    theme_season();
+    ui_theme_set(getenv("PND_THEME") ? getenv("PND_THEME") : CSETTINGS[CSET_THEME].val[csetv[CSET_THEME]]);
     atomic_store(&gl_off, csetv[CSET_UPDCHK] == 1);    /* (option 1: Off) */
     load_file("input", ISETTINGS, 1, input_v);
     load_file("view", VSETTINGS, 1, view_v);

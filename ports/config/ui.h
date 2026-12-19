@@ -13,11 +13,34 @@ typedef struct { float r, g, b, a; } col;
 #define P_WHITE 0xFFFFFFu
 #define P_BLACK 0x000000u
 /* its roles: white text (fainter for labels, help and outlines), yellow for the accents (focus,
- * the primary action, progress, a success), black on a yellow or white fill */
+ * the primary action, progress, a success), black on a yellow or white fill. A theme gives the
+ * roles colours of its own (ui_theme); the Pinedra theme is the palette as it is. The text stays
+ * white and the logo keeps the palette's yellow in every theme. */
+typedef struct {
+    const char *id, *name;      /* config.cfg's theme=, and what the list shows */
+    const char *about;          /* a few words for the list */
+    unsigned accent;            /* the line at the top, the focus, the primary action, progress */
+    unsigned on_accent;         /* text and marks on an accent fill */
+    unsigned background;        /* behind everything, and the shades laid over a page */
+    unsigned panel;             /* panels: near the background */
+    unsigned button;            /* a value's box, a ready game's chip, a key's box */
+    unsigned on_button;         /* its text */
+    int scene;                  /* what stands in the background (SCENE_) */
+    int hidden;                 /* not in the list: it comes by itself (config.c, theme_season) */
+} ui_theme;
+enum { SCENE_POLYHEDRA, SCENE_CHRISTMAS, SCENE_NEWYEAR };
+extern const ui_theme UI_THEMES[];
+extern const int UI_NTHEMES;
+extern const ui_theme *theme;       /* the one in use: never NULL */
+void ui_theme_set(const char *id);  /* by its id; an unknown one: the Pinedra theme */
+const ui_theme *ui_theme_of(const char *id);    /* the same without taking it into use */
 #define P_TEXT P_WHITE
-#define P_ACCENT P_YELLOW
-#define P_BACKGROUND P_BLACK
-#define P_PANEL 0x0A0A0Au          /* panels: near black, neutral (on a black screen) */
+#define P_ACCENT (theme->accent)
+#define P_ON_ACCENT (theme->on_accent)
+#define P_BACKGROUND (theme->background)
+#define P_PANEL (theme->panel)
+#define P_BUTTON (theme->button)
+#define P_ON_BUTTON (theme->on_button)
 
 col C(unsigned rgb, float a);
 col mixcol(col a, col b, float t);
