@@ -7,7 +7,7 @@ using Celeste;
 using HarmonyLib;
 using Monocle;
 
-// CEL_COST=1: prints every 600 frames how long each type of entity, backdrop and step of the frame took, in microseconds per frame
+// CEL_COST=1: prints every 600 frames how long each type of entity, backdrop and step of the frame took, in microseconds per frame; CEL_COSTSTEPS="Player.GetChasePosition ..." adds methods of the game to the steps
 static class Cost
 {
     public static readonly bool on = Environment.GetEnvironmentVariable("CEL_COST") == "1";
@@ -40,7 +40,7 @@ static class Cost
     {
         var h = new Harmony("cost"); var flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly; var list = new List<MethodInfo>();
         foreach (Type t in typeof(Level).Assembly.GetTypes()) if (typeof(Backdrop).IsAssignableFrom(t) || typeof(Renderer).IsAssignableFrom(t)) list.AddRange(t.GetMethods(flags).Where(m => !m.IsAbstract && (m.Name == "Update" || m.Name == "Render" || m.Name == "BeforeRender" || m.Name == "AfterRender" || m.Name == "Apply")));
-        foreach (string n in "Level.Update Level.BeforeRender Level.Render Level.AfterRender Distort.Render Glitch.Apply EntityList.Update EntityList.UpdateLists Tracker.GetComponents Audio.Update MInput.Update SpriteBatch.End".Split(' '))
+        foreach (string n in "Level.Update Level.BeforeRender Level.Render Level.AfterRender Distort.Render Glitch.Apply EntityList.Update EntityList.UpdateLists Tracker.GetComponents Audio.Update MInput.Update SpriteBatch.End".Split(' ').Concat((Environment.GetEnvironmentVariable("CEL_COSTSTEPS") ?? "").Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)))      // CEL_COSTSTEPS: more, "Type.Method ..."
         {
             string[] p = n.Split('.'); Type t = p[0] == "SpriteBatch" ? typeof(Microsoft.Xna.Framework.Graphics.SpriteBatch) : AccessTools.TypeByName("Celeste." + p[0]) ?? AccessTools.TypeByName("Monocle." + p[0]); if (t == null) continue;
             list.AddRange(t.GetMethods(flags).Where(m => m.Name == p[1] && !m.IsGenericMethod));

@@ -10,7 +10,7 @@ using Monocle;
 
 public static unsafe partial class Fast
 {
-    // CEL_FAST, further: 32 tiles, 64 particles, 128 backdrops, 256 seeker barriers, 512 collisions, 1024 the glitch effect, 2048 nothing prepared for unseen backdrops, 4096 mirrors, 8192 no background behind solid ground, 16384 nothing else behind it either, 32768 no displacement map that nobody reads, 65536 no target cleared twice, 131072 decals and clutter by a table, 262144 one triangle for strips, 524288 lightning only where it is seen, 1048576 no more of a light than its circle, 2097152 the black hole straight into the level's picture, 8388608 the overworld's 3D models by indices, unseen meshes left out (all but 128 need 1, the drawing needs 2)
+    // CEL_FAST, further: 32 tiles, 64 particles, 128 backdrops, 256 seeker barriers, 512 collisions, 1024 the glitch effect, 2048 nothing prepared for unseen backdrops, 4096 mirrors, 8192 no background behind solid ground, 16384 nothing else behind it either, 32768 no displacement map that nobody reads, 65536 no target cleared twice, 131072 decals and clutter by a table, 262144 one triangle for strips, 524288 lightning only where it is seen, 1048576 no more of a light than its circle, 2097152 the black hole straight into the level's picture, 8388608 the overworld's 3D models by indices, unseen meshes left out, 16777216 trails drawn only where they have something (Trail.cs), 33554432 the chasers' look into the past by halving (Chase.cs) (all but 128 need 1, the drawing needs 2)
     static void InstallMore()
     {
         Type v2 = typeof(Vector2), e = typeof(Entity), many = typeof(IEnumerable<Entity>), into = typeof(List<Entity>);

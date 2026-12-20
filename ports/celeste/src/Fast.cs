@@ -59,7 +59,7 @@ public static unsafe partial class Fast
             Swap(typeof(Water.Surface), "Update", nameof(Surface_Update)); Swap(typeof(Water.Surface), "Render", nameof(Surface_Render), typeof(Camera));
             Swap(typeof(Water), "Render", nameof(Water_Render)); Swap(typeof(Water), "RenderDisplacement", nameof(Water_Displacement));
         }
-        InstallMore();
+        InstallMore(); InstallTrails(); InstallChase();
         Console.Out.WriteLine("Fast: " + swapped + " methods, parts " + parts);
     }
 

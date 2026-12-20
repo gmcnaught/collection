@@ -40,7 +40,7 @@ public static class CelestePatches
             throw e;
         }
 
-        if (pinedra) { Fast.Install(); if (Cost.on) Cost.Install(); Irq.Install(); }
+        if (pinedra) { Fast.Install(); if (Cost.on) Cost.Install(); Irq.Install(); Pace.Install(new Harmony("pinedra.pace")); Gc.Install(new Harmony("pinedra.gc")); }
         loadPreferences();
         Console.Out.WriteLine("Done.");
     }

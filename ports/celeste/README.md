@@ -45,7 +45,11 @@ assume.
 | `src/CelestePatches.cs` | JohnnyonFlame's fnapatches (MIT, `src/LICENSE.fnapatches`): the graphics presets, loaded through Harmony |
 | `src/Fast.cs`, `src/Fast2.cs` | Pinedra's: the levels' entities, tiles and backgrounds drawn with fewer draws and less overdraw; culling that keeps the picture the same |
 | `src/Mtn.cs` | The overworld's models drawn indexed and culled by mesh (pixel-identical); the buildings (33,418 triangles) from a coarse copy, vertices merged on a 0.03 grid where their texture coordinates agree (20,307 triangles; chapter select 69 to 46 ms). `CEL_MTNLOD=0` draws them in full |
+| `src/Trail.cs` | The trails (TrailManager), above all those of the chasers in Old Site (each leaves a copy every 0.1 s that lasts a second): each copy drawn only where its 64 x 64 cell has something, the target whitened only where it was drawn into. The cells hold what the game's own pass leaves (`CEL_TRAILCHECK=1` reads the target back and checks); the smaller quads sample the same texels, but where a copy sits exactly half a pixel off the GPU's rounding may pick a neighbouring one. 2/10, five chasers: about 0.8 ms a frame |
+| `src/Chase.cs` | The chasers find the player's state of a moment ago by halving instead of walking 4 s of states from the oldest (0.8 ms a frame with five); the same state (`CEL_CHASECHECK=1` asks the game's walk too and counts differences) |
 | `src/Irq.cs` | The CPUs by the scene. In the levels, where the game's thread (CPU0) limits the frame, the USB controller's interrupt (dwc2, ~9,000 a second) and every other program (`PND_CPU_ISOLATE=1`, as Maldita Castilla's launcher does) go to CPU1: 10/j-19 21.0 to 15.5 ms together. In the menus, where the driver's thread (CPU1) limits it, they go back. `run.sh` notes the masks and puts them back when the game ends. `PND_USB_IRQ=0`, `PND_CPU_ISOLATE=0` leave them |
+| `src/Pace.cs` | One update and one picture per refresh, on the core's own refresh counter instead of FNA's clock (1/60 s steps in a level; elsewhere a step per refresh gone by, at most four), and the core's "in order" flag, which no SDL game had (our SDL turns the driver's vertical sync off): a picture finished before the screen took the one before waits instead of replacing it. Chase room 2/10, 20 s, counted from the framebuffers the screen took: 137 refreshes repeating the picture before and 123 pictures never shown, then 6 and 8 (with the driver's thread at nice -20, `run.sh`). `PND_PACE=0`: FNA's own step |
+| `src/Gc.cs` | The game's full garbage collection at every room transition and respawn (`Level.TransitionRoutine`, `Level.Reload`) only the nursery's: on the MiSTer, with a heap of ~115 MB, each full one was a frame of 175 to 265 ms; chapter 2's chase, rooms 3 to 2: transitions 19 to 69 ms, no major collection in 190 s. `PND_GC_FULL=1`: the game's own |
 | `src/PndCeleste.cs` | The agent (`mono --agent`) that loads CelestePatches on the game's thread and removes the overlay's full-size buffer |
 | `fna3d-celeste.patch` | FNA3D 21.03 without Vulkan; the game's effects from `shaders/` (our GLSL, `CEL_SHADERS`) in place of MojoShader's translation |
 | `fmod_sdl-rate.patch` | FMOD_SDL: FMOD mixes at `PND_FMOD_RATE` (24000; 0: FMOD's 48000), which takes a fifth of a core less |
@@ -53,7 +57,8 @@ assume.
 | `src/gssapi_stub.c` | `libgssapi_krb5.so.2`, which Mono's `libmono-native.so` needs and the MiSTer has not |
 
 Diagnostics (environment): `CEL_PLAIN=1` the game's own drawing, `CEL_FAST=N` a mask of Fast's parts,
-`CEL_PATCH=0` no CelestePatches, `CEL_COST=1` the entities' costs in the log.
+`CEL_PATCH=0` no CelestePatches, `CEL_COST=1` the entities' costs in the log (`CEL_COSTSTEPS="Type.Method ..."`: more of
+the game's methods timed).
 
 ## Building
 

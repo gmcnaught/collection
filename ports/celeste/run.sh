@@ -31,8 +31,11 @@ export LD_LIBRARY_PATH="$PKG/lib:$PKG/lib/es2" LIBGL_DRIVERS_PATH="$PKG/lib/es2"
 # (the game's folder too: the agent, in this folder, references Celeste.exe and FNA.dll)
 export MONO_PATH="$PKG/mono/lib/mono/4.5:$D" MONO_CFG_DIR="$PKG/mono/etc" MONO_CONFIG="$PKG/mono/etc/mono/config"
 # the driver in a thread of its own on the second CPU (the game's thread has the first), the window's last
-# enlargement left to the core's scaler, our shaders for the game's effects (CEL_SHADERS, FNA3D's patch)
-export PND_ES2_THREAD="${PND_ES2_THREAD-1}" PND_ES2_SCALER="${PND_ES2_SCALER-1}" CEL_SHADERS="${CEL_SHADERS-$PKG/shaders}"
+# enlargement left to the core's scaler, our shaders for the game's effects (CEL_SHADERS, FNA3D's patch).
+# The driver's thread at nice -20, as the sound's (SDL's audio thread, FMOD's mixing) on the same CPU: at the
+# driver's own -10 the mixing held it up and pictures missed their refresh (src/Pace.cs has the counts). Below -20
+# for the sound instead, its queue runs dry.
+export PND_ES2_THREAD="${PND_ES2_THREAD-1}" PND_ES2_THREAD_NICE="${PND_ES2_THREAD_NICE--20}" PND_ES2_SCALER="${PND_ES2_SCALER-1}" CEL_SHADERS="${CEL_SHADERS-$PKG/shaders}"
 # the size: Pinedra Collection's Resolution, the whole screen; the game letterboxes its 16:9 picture in a 4:3 one.
 # 640 x 480, the default, is drawn at 320 x 240 and enlarged by the core: the game's world is 320 x 180 pixels
 # anyway, and its menus' 3D mountain takes 30 % less time (chapter select: 40 against 56 ms a frame on a MiSTer).
