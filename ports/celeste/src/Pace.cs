@@ -9,7 +9,8 @@
 // mf_hw_vsync) has moved since the last one, at most 50 ms. In a level the update is one 1/60 s step, as before; where
 // the game is slower than the screen (the overworld: 50 to 80 ms a picture) it is one step per refresh that went by,
 // at most four, so that its animations keep their speed as FNA's catch-up kept it. Off (FNA's own fixed step) with
-// PND_PACE=0, without /dev/mem, or when the counter does not count about 60 refreshes a second.
+// PND_PACE=0, with PND_HZ or PND_VRR=1 (the driver's own pacing), without /dev/mem, or when the counter does not
+// count about 60 refreshes a second.
 //
 // With it the core's "in order" flag (control block 0x30 [32], doc/CORE.md section 5): a finished picture whose
 // predecessor the screen has not taken yet waits for that take instead of taking its place. The ES2 driver sets it
@@ -17,7 +18,9 @@
 // no SDL game had it. A picture that takes about one refresh finishes now just before one, now just after: the
 // screen shows one twice and never the next. Chase room 2/4 at 320 x 240, 20 s, the framebuffers the screen took
 // (0x2008 [63:32]): 115 refreshes showed the picture before again and 125 pictures were never shown; with the flag
-// 21 and 15. Cleared again when the game ends (the core keeps it for the next program).
+// 21 and 15. Cleared again when the game ends (the core keeps it for the next program). Set again before each
+// update: the game's own vertical sync is off (run.sh's settings.celeste), and an ES2 driver that takes SDL's swap
+// interval (pnd_es2_swap_interval) clears the flag at an interval of 0, as the GL core's driver does.
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -43,6 +46,14 @@ public static class Pace
     public static unsafe void Install(Harmony h)
     {
         if (Environment.GetEnvironmentVariable("PND_PACE") == "0") return;
+        /* a fixed frame rate or frames shown when finished (Pinedra Collection's Frame rate and VRR): the driver
+           paces the pictures to the screen it set, and an update a refresh would run the game at the wrong speed */
+        string hz = Environment.GetEnvironmentVariable("PND_HZ"), vrr = Environment.GetEnvironmentVariable("PND_VRR");
+        if ((!string.IsNullOrEmpty(hz) && hz != "0") || vrr == "1")
+        {
+            Console.WriteLine("Pace: off, the driver paces to PND_HZ or PND_VRR");
+            return;
+        }
         int fd = open("/dev/mem", 0x101002);          // O_RDWR | O_SYNC
         IntPtr m = fd < 0 ? (IntPtr)(-1) : mmap(IntPtr.Zero, (IntPtr)4096, 1, 1, fd, 0x31002000);       // PROT_READ, MAP_SHARED
         if (m == (IntPtr)(-1)) { Console.WriteLine("Pace: no core's counter (/dev/mem), FNA's own step"); return; }
@@ -64,6 +75,7 @@ public static class Pace
     static unsafe void Before(Engine __instance, ref GameTime gameTime)
     {
         if (__instance.IsFixedTimeStep) __instance.IsFixedTimeStep = false;
+        if (inOrder != null) *inOrder = 1; /* each update: a driver that follows the swap interval clears it at 0 */
         uint r = *counter & 0xFFFF;
         if (r == last)
         {
