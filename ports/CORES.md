@@ -8,7 +8,7 @@ core needs. Read it before adding a title that does not draw through the GL driv
 | Core | Tag | Its file on the card | What draws through it | Titles |
 |---|---|---|---|---|
 | Pinedra GPU, the GL core | `PNDR` | `pinedra/config/Pinedra Collection.rbf`, and `config/cores/Pinedra Collection 125 MHz.rbf` | Programs through the GL driver, `libGL.so.1` | Every title but the ones below |
-| Pinedra GPU with the OpenGL ES 2 profile | `PES2` | `pinedra/es2core/Pinedra ES2.rbf` | Programs through Mesa with the profile's driver, `pinedra/es2core/lib`: OpenGL ES 2.0 and 1.1, desktop OpenGL 2.1 | Maldita Castilla |
+| Pinedra GPU with the OpenGL ES 2 profile | `PES2` | `pinedra/es2core/Pinedra ES2.rbf`, and `Pinedra ES2 100 MHz.rbf` beside it | Programs through Mesa with the profile's driver, `pinedra/es2core/lib`: OpenGL ES 2.0 and 1.1, desktop OpenGL 2.1 | Maldita Castilla |
 | Pinedra SPEC VR2 | `PVR2` | `pinedra/vr2core/Pinedra SPEC VR2.rbf` | A game's own program that writes the Dreamcast's and NAOMI's graphics chip's commands. No driver | Crazy Taxi, Giga Wing 2, Zero Gunner 2, Chaos Field, and Ikaruga and Under Defeat, which have a MiSTer main program of their own |
 
 The GL core is shared: every game on it loads the same file under the game's own name, the shortcut's
@@ -65,7 +65,8 @@ For the name MiSTer loaded the core under, `pinedrad.sh` finds the line in `core
 | Writes the picture's width into the same word (bits 24:20) | The SPEC VR2 core alone |
 | Hides the OSD's analog video lines (0x60) and holds Pinedra Collection's values (0x68) | Every core |
 | Arms the OSD's Quit to Pinedra Collection | Every core of interface level 17 or more |
-| Chooses the 100 or the 125 MHz core file, and runs the first 125 MHz game as a trial | The shared GL core alone |
+| Chooses the 100 or the 125 MHz core file | The shared GL core, and the ES2 profile's |
+| Runs the first 125 MHz game as a trial | The shared GL core alone |
 | Starts `DIR/SCRIPT.sh`. When it ends: back to Pinedra Collection, or to MiSTer's menu | Every core |
 | Shows Pinedra Collection's error screen after a start that failed | Every core. For a game on another core than the shared one, on Pinedra Collection's core, which is loaded for it |
 
@@ -101,7 +102,7 @@ works only for a program that draws through that driver.
 | Start animation | The driver plays it. `PND_SPLASH=0` turns it off | Yes | No animation | The core's, off with the setting: Crazy Taxi's ports play it themselves, for a port without it the start script runs `vr2core/splash` before the program |
 | TV game mode | The driver reads `all.cfg`'s `tv_game=` | Yes | Yes | No |
 | Processor clock | The GL driver reads `all.cfg`'s `cpu_mhz=` | Yes | Yes: its driver reads it too | The start script sets it (`crazytaxi/run.sh`) |
-| GPU clock | Which GL core file the shortcut loads | Yes | No: one clock | No. The core has a clock of its own: GPU clock (SPEC VR2) |
+| GPU clock | Which core file the shortcut loads | Yes | Yes, without the trial | No. The core has a clock of its own: GPU clock (SPEC VR2) |
 
 Seen on a MiSTer: every row on the GL core. On the SPEC VR2 core the daemon's words taken by the core,
 Quit and the width. On the ES2 profile's core Quit, vertical sync on, and the performance overlay as Show FPS

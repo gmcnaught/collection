@@ -8,7 +8,7 @@ D=$(cd "$(dirname "$0")/../../launcher" && pwd)
 T=$(mktemp -d "${TMPDIR:-/tmp}/gpu-trial.XXXXXX")
 trap 'rm -rf "$T"' EXIT
 eval "$(grep '^gpu_stamp() {' "$D/pinedrad.sh")"
-for f in gpu_back gpu_trial_due gpu_trial gpu_trial_main own_core; do
+for f in gpu_back gpu_trial_due gpu_trial gpu_trial_main own_core own_core_now; do
     eval "$(sed -n "/^$f() {\$/,/^}\$/p" "$D/pinedrad.sh")"
     declare -F $f > /dev/null || { echo "$f: not found in pinedrad.sh"; exit 1; }
 done
@@ -80,4 +80,20 @@ fresh; gpu_trial_main "$NAME"; gpu_trial_main "$NAME"; wait "$gpu_trial_pid" 2> 
 fresh; echo 'gpu_mhz=125' >> "$PND/settings/all.cfg"; STOPS=12; run
                                         want "trials=1 froze 100 to-collection" "a gpu_mhz line there already"
 [ "$(grep -c '^gpu_mhz=' "$PND/settings/all.cfg")" = 1 ] || { echo "FAIL  two gpu_mhz lines"; fail=1; }
+# the core file of a game on a core of its own (own_core_now): with GPU clock at 100 MHz the one of that name beside it
+core_now() {                            # core_now EXPECTED GPU_MHZ TEXT
+    local got
+    sed -i.bak '/^gpu_mhz=/d' "$PND/settings/all.cfg"
+    [ -n "$2" ] && echo "gpu_mhz=$2" >> "$PND/settings/all.cfg"
+    got=$(own_core_now "$NAME")
+    if [ "$got" = "$1" ]; then echo "ok    $3: ${got:-none}"; else echo "FAIL  $3: ${got:-none}, expected ${1:-none}"; fail=1; fi
+}
+fresh; FAT=$T/fat; mkdir -p "$FAT/pinedra/config"; NAME="Own Core"
+core_now "pinedra/config/Other" 100     "100 MHz chosen, the core has one file"
+touch "$FAT/pinedra/config/Other 100 MHz.rbf"
+core_now "pinedra/config/Other 100 MHz" 100     "100 MHz chosen, the core has a file for it"
+core_now "pinedra/config/Other" 125     "125 MHz chosen"
+core_now "pinedra/config/Other" ""      "nothing chosen"
+NAME="Own Main"
+core_now "" 100                         "a game on the shared core"
 exit $fail

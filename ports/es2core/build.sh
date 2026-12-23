@@ -7,8 +7,9 @@
 #
 #     ports/es2core/build.sh WORKDIR
 #
-# Out: WORKDIR/es2core-mister/ for /media/fat/pinedra/es2core/ on the MiSTer: "Pinedra ES2.rbf", lib/ (Mesa's
-# libraries with the profile's driver, swrast_dri.so), SOURCE.txt (what they were built from) and their licences.
+# Out: WORKDIR/es2core-mister/ for /media/fat/pinedra/es2core/ on the MiSTer: "Pinedra ES2.rbf" (125 MHz) and
+# "Pinedra ES2 100 MHz.rbf", lib/ (Mesa's libraries with the profile's driver, swrast_dri.so), SOURCE.txt (what they
+# were built from) and their licences.
 # VERSION here is the release's date.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -24,8 +25,9 @@ O=$W/es2core-mister
 rm -rf "$O"
 mkdir -p "$O"
 unzip -q "$W/$ZIP" -d "$O"
-for f in "Pinedra ES2.rbf" lib/libEGL.so.1 lib/libGLESv2.so.2 lib/libGLESv1_CM.so.1 lib/libglapi.so.0 lib/libdrm.so.2 \
-    lib/swrast_dri.so SOURCE.txt COPYING COPYING.LESSER; do
+for f in "Pinedra ES2.rbf" "Pinedra ES2 100 MHz.rbf" lib/libEGL.so.1 lib/libGLESv2.so.2 lib/libGLESv1_CM.so.1 \
+    lib/libglapi.so.0 lib/libdrm.so.2 lib/swrast_dri.so SOURCE.txt COPYING COPYING.LESSER NOTICE.md \
+    licenses/LICENSE-Mesa.txt licenses/LICENSE-libdrm.txt; do
     [ -s "$O/$f" ] || { echo "$ZIP holds no $f"; exit 1; }
 done
 cp "$HERE/VERSION" "$O/"

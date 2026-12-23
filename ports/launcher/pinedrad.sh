@@ -25,7 +25,7 @@
 # shared core is loaded under NAME (a shortcut with <setname>NAME</setname>), as a game of
 # Pinedra's: the same hello and position, the error screen when it fails, the menu when it ends with
 # 0. Pinedra's own table comes first: a name there is Pinedra's. Only on Pinedra's core (/tmp/RBFNAME
-# Pinedra Collection or Pinedra): the daemon writes into the core's control block.
+# Pinedra Collection, Pinedra or Pinedra ES2): the daemon writes into the core's control block.
 # At its start it marks Pinedra's programs executable (files from update_all can come without the bit,
 # where the card's file system keeps it), starts the program of the core that is loaded already, and
 # then brings the menu's shortcuts up to date (Pinedra Collection's --sync-menu, which makes
@@ -328,6 +328,17 @@ own_core() {
         [ "$n" = "$1" ] && { echo "${c%$'\r'}"; return 0; }
     done < "$TABLE"
 }
+# such a core's file as GPU clock says: "NAME 100 MHz" beside it where 100 MHz is chosen and the core has one (the
+# ES2 profile's), else the file itself; as Collection's shortcuts name it (config.c, own_core_now)
+own_core_now() {
+    local c
+    c=$(own_core "$1")
+    if [ -n "$c" ] && [ -f "$FAT/$c 100 MHz.rbf" ] &&
+        [ "$(sed -n 's/^gpu_mhz=\([0-9]*\).*/\1/p' "$PND/settings/all.cfg" 2> /dev/null | tail -n 1)" = 100 ]; then
+        c="$c 100 MHz"
+    fi
+    echo "$c"
+}
 # a program of others: its path ("/media/fat/..." or below /media/fat)
 user_prog() { case "$1" in /*) echo "$1" ;; *) echo "$FAT/$1" ;; esac; }
 # the shared core's file, without .rbf, from the card's top (a shortcut's <rbf>): at 100 MHz, Pinedra
@@ -605,7 +616,7 @@ run_game() {
             name=${line%%|*}
             CORES=$(cores_dir)
             rbf=$CORES/${name#p_}.mgl           # (a game's core p_NAME, its shortcut NAME.mgl)
-            own=$(own_core "$name")
+            own=$(own_core_now "$name")
             if [ ! -f "$rbf" ] && [ -n "$line" ] && [ -f "$FAT/${own:-$SHARED}.rbf" ]; then
                 rbf=/tmp/pinedra_load.mgl       # no shortcut (its data on a drive not mounted yet)
                 printf '<mistergamedescription>\n  <rbf>%s</rbf>\n  <setname>%s</setname>\n</mistergamedescription>\n' \
@@ -855,7 +866,7 @@ handle() {
     if [[ $line == *"|-|"* ]]; then
         # a program of others: on Pinedra's core only, which this daemon writes to
         case "$(cat /tmp/RBFNAME 2> /dev/null)" in
-        "Pinedra Collection" | "Pinedra Config" | Pinedra) ;;
+        "Pinedra Collection" | "Pinedra Config" | Pinedra | "Pinedra ES2") ;;
         *) log "$name: in cores.d, but the core loaded is $(cat /tmp/RBFNAME 2> /dev/null), not Pinedra's"; background_go; return 0 ;;
         esac
     fi

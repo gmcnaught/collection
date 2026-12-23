@@ -15,9 +15,10 @@ pipeline; this one runs fragment shaders. In MiSTer's menu and OSD it is "Pinedr
 
 | File | What |
 |---|---|
-| `Pinedra ES2.rbf` | The core |
+| `Pinedra ES2.rbf` | The core, at 125 MHz |
+| `Pinedra ES2 100 MHz.rbf` | The same core at 100 MHz, for a MiSTer that shows wrong pixels or freezes at 125: loaded with Pinedra Collection's GPU clock at 100 MHz |
 | `lib/` | Mesa's `libEGL`, `libGLESv2`, `libGLESv1_CM`, `libglapi` and `libdrm`, and `swrast_dri.so`, the driver |
-| `SOURCE.txt`, `COPYING`, `COPYING.LESSER` | What they were built from; GPL 3 (the core), LGPL 3 (the driver) |
+| `SOURCE.txt`, `COPYING`, `COPYING.LESSER`, `NOTICE.md`, `licenses/` | What they were built from; GPL 3 (the core), LGPL 3 (the driver), and the licences of Mesa and libdrm |
 
 The folder is shared by the core's titles (`ports/launcher/shared.txt`): the core and its driver reach a player with
 the first of them and not before, and once. A title names the core in `ports/launcher/cores.txt`'s fourth field and in

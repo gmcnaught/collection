@@ -2281,6 +2281,17 @@ static void mgl_setname(char *s, size_t n, const char *name)
 /* a shortcut to the shared core under the name NAME (NULL: its own, Config's), with FILE as the
  * <file> path main passes on (gibletto's ports: the version, as his shortcuts have it; NULL none); 0
  * when written */
+/* the core file of game G's own core, as the row GPU clock chose: the ES2 profile's folder has its core for two
+ * clocks as the shared one has (es2core, "Pinedra ES2" at 125 MHz and "Pinedra ES2 100 MHz") */
+static const char *own_core_now(int g)
+{
+    static const char slow[] = ES2_CORE " 100 MHz";
+    const char *c = core_file_of(g);
+    char p[1100];
+    snprintf(p, sizeof p, "%s/%s.rbf", root, slow);
+    return !strcmp(c, ES2_CORE) && gpu_mhz_now == 100 && access(p, F_OK) == 0 ? slow : c;
+}
+
 /* the core file a shortcut for the game core NAME loads (NULL: Config's own) */
 static const char *mgl_core(const char *name)
 {
@@ -2288,7 +2299,7 @@ static const char *mgl_core(const char *name)
         return SHARED_CORE;
     for (int g = 0; g < NGAMES; g++)
         if (core_file_of(g) && !strcmp(core_of(g), name))
-            return core_file_of(g);
+            return own_core_now(g);
     return game_core();
 }
 
