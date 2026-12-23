@@ -25,7 +25,7 @@ tail_of() { [ -f "$1" ] && { section "$1 (its last $2 lines)"; tail -n "$2" "$1"
     echo "Core loaded: $core"
     # the core's identity (its control block), read only on Pinedra's own cores: a read where another
     # core has nothing behind the bridge could stall the bus
-    if [ "$core" = Pinedra ] || grep -q "^$core|" "$PND/cores.txt" 2> /dev/null; then
+    if [ "$core" = Pinedra ] || [ "$core" = "Pinedra ES2" ] || grep -q "^$core|" "$PND/cores.txt" 2> /dev/null; then
         dm=$(command -v devmem || echo /usr/sbin/devmem)
         # the tag and the level (the core's driver's), and the word a core writes its interface level into
         # (pinedrad.sh, core_interface): upper half, lower half

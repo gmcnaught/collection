@@ -1023,7 +1023,10 @@ sync_wait() {
 # file appears, put in its place once main has written it). Main's shortcut and folder stay as
 # they are; no core changes. Without python3 or the script nothing is watched.
 SHOTS=/media/fat/screenshots
-ours() { [ "$1" = Pinedra ] || [ "$1" = "Pinedra Collection" ] || [ "$1" = "Pinedra Config" ] || lookup "$1" > /dev/null; }
+ours() {
+    case "$1" in Pinedra | "Pinedra ES2" | "Pinedra Collection" | "Pinedra Config") return 0 ;; esac
+    lookup "$1" > /dev/null
+}
 # Main saves into the folder of the core file it loaded (/tmp/RBFNAME), not of the name a shortcut
 # gives it: since the games share Pinedra Collection's core (each shortcut naming it p_Quake,
 # p_Doom II, ...), every game's screenshot went to "Pinedra Collection", where the folder test
