@@ -1,0 +1,80 @@
+# MechWarrior 2
+
+Activision's 1995 game, *31st Century Combat*, through [BatMahn's MW2-Port](https://github.com/BatMahn/MW2-Port)
+(GPL 2 or later), a C version of the DOS game that also draws the looks of the 3D card editions. Here it draws the
+**PowerVR edition's look** with the Pinedra GPU, at 640 x 480.
+
+**State: work in progress.** The engine builds and its missions run at 60 frames a second on a MiSTer. It is not in
+Pinedra Collection's tables yet, so the launcher doesn't offer it. What has not been tried is at the end.
+
+## The player's files
+
+In the game's data folder, `/media/fat/games/pinedra/mw2/`. Nothing of the game is in this repository or in the build.
+
+| Folder | What |
+|---|---|
+| `cd/` | the DOS CD's files, folders and all (`cd/MECH2/MW2.PRJ`) |
+| `install/` | what the game's INSTALL puts into `C:\MECH2`. Pilots, settings and saves are written here |
+| `3d/pvr/` | the PowerVR edition's `MW2.PRJ` and `skygnd.par`. Without them the game has its DOS look, which was not timed |
+| `music/` | optional: the CD's music as `Track02` to `Track27` (FLAC, MP3 or WAV) |
+| `mt32/` or `ultrasnd/` | optional: Roland MT-32 ROMs or the Gravis UltraSound files, for the menus' music |
+
+Upstream's repository holds the 3D editions' files in `gamedata/`. They are Activision's: `build.sh` doesn't fetch that
+folder, and a sources tarball must not have it either.
+
+`run.sh` makes the port's settings file, `mw2port.cfg`, in the data folder at the first start.
+
+## The patches
+
+Upstream at commit `d5483b1f`. On the MiSTer's ARM it ran at 9 frames a second in a busy mission (YELLSCN1).
+
+- `01-gl12-fast-path.patch` (`MW2_GL12_FAST`): 36-byte vertices with two texture coordinates where the driver would
+  otherwise leave its fast path, the PowerVR fog worked out at the corners where that is within 4 steps of 256 of the
+  fog a pixel at a time, indexed polygons, NEON for culling and lighting, parts of units out of view not built.
+  Polygons that face away are skipped, as the original 3D engine does.
+- `02-simulation-bounds.patch`: the bounds of moving parts made once a pose, cheaper rounding and name tests.
+- `03-render-thread.patch` (`MW2_RB_THREAD`): the renderer and the driver on a thread of their own on the second core,
+  at most one frame behind. It sets `PND_THREAD=0` unless that is set. `MW2_RB_THREAD=0` turns it off.
+- `04-game-loop-mixer.patch`: a NEON mixer at the core's 48 kHz, test switches read once, cheaper scans of the world.
+
+The simulation's state is the same as the unpatched build's in the five cases compared. The pictures differ in 3 to 24
+pixels by more than 4 of 255, and in 179 in the view from outside, where the lit backs of flying debris no longer show.
+
+## Speed
+
+MiSTer at 800 MHz, Pinedra's core 1.6.3 at 100 MHz, driver 0.5.83, 640 x 480, vertical sync on, 8 s of the autopilot
+walking and firing, simulation steps of 1/60 s:
+
+| Mission | Mean | Frames on time | Longest frame |
+|---|---|---|---|
+| CYANSCN1 | 60.0 fps | 99.8 % | 30 ms |
+| GREESCN1 | 59.2 fps | 99.8 % | 26 ms |
+| YELLSCN1 | 60.0 fps | 100 % | 18 ms |
+| SILVSCN1 | 59.6 fps | 99.8 % | 68 ms, once |
+
+There is little to spare: without vertical sync a frame takes about 16 ms on average in the first two.
+
+**These are of a development build arranged by a compiler profile.** `build.sh` alone makes a plain `-O2` build, which
+was not timed with these patches; with an earlier state of them the profile took about 10 % off a frame. The profile
+(36 `.gcda` files, 49 KB packed) is not here, because binaries stay out of this repository. To make and use one:
+
+    MW2_DEV=1 MW2_PROFILE=generate ./build.sh WORKDIR mw2   # run missions with it: it writes /tmp/mw2prof
+    MW2_PROFILE=DIR ./build.sh WORKDIR mw2                  # DIR: a copy of that folder
+
+## Checks
+
+`tests/run.sh` compiles two functions out of the patches and checks them on any computer: the bound of the fog at the
+corners, and the CD music's change from 44.1 to 48 kHz.
+
+## Not done, not tried
+
+- On a MiSTer: this folder's `run.sh`, the release build, the menus, the start of a mission from them, sound by ear, CD
+  music, the controller, leaving and starting a mission again, Quit to Pinedra Collection, fights longer than 8 s, and
+  sizes other than 640 x 480.
+- In Pinedra Collection: the game in the tables of `ports/config/`, its install rules and their test, `cores.txt`, the
+  catalogue, the player's guide, `NOTICE.md` and the two lists of programs (`CONTRIBUTING.md`, "A new title").
+
+## Licences
+
+MW2-Port and the patches: GPL 2 or later. In it: mt32emu (LGPL 2.1 or later), miniaudio and stb_truetype (public
+domain or MIT), Liberation Sans Bold (SIL Open Font License 1.1). `THIRD_PARTY.md` in the build lists them.

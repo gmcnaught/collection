@@ -1,0 +1,661 @@
+diff --git a/Makefile b/Makefile
+index 54bc973..d82ab8c 100644
+--- a/Makefile
++++ b/Makefile
+@@ -39,7 +39,7 @@ endif
+ # The render backend (src/rb.h): SDL_GPU (default; Direct3D 12 / Vulkan / Metal), or RB=gl12 - OpenGL 1.2's fixed-function
+ # pipeline (src/rb_gl12.c, the legacy build for older PCs; docs/RENDERER_GL12.md), linked to the system's OpenGL
+ ifeq ($(RB),gl12)
+-  RB_SRC = src/rb_gl12.c src/rb_gl12_world.c
++  RB_SRC = src/rb_gl12.c src/rb_gl12_world.c src/rb_thread.c
+   CFLAGS += -DMW2_RB_GL12
+ else
+   RB_SRC = src/rb_gpu.c src/rb_shaders.c
+diff --git a/src/rb.h b/src/rb.h
+index bd19ab0..472123a 100644
+--- a/src/rb.h
++++ b/src/rb.h
+@@ -147,6 +147,11 @@ void rb_tex_wrap(rb_tex t, int s, int tw);
+ rb_buf rb_buf_new(void);
+ void rb_buf_delete(rb_buf b);
+ void rb_buf_data(rb_buf b, const void *data, size_t bytes);
++#ifdef MW2_RB_THREAD
++/* rb_buf_data without its copy: memory to fill (free() gives it back unused), then the buffer's own */
++void *rb_block(size_t bytes, size_t *cap);
++void rb_buf_give(rb_buf b, void *block, size_t cap, size_t bytes);
++#endif
+ /* the frame's transient vertex data: bytes to fill now, bound as rb_vertex(k, RB_STREAM, *off) */
+ void *rb_stream(size_t bytes, size_t *off);
+ 
+diff --git a/src/rb_thread.c b/src/rb_thread.c
+new file mode 100644
+index 0000000..c6ac866
+--- /dev/null
++++ b/src/rb_thread.c
+@@ -0,0 +1,570 @@
++/*
++ * rb_thread.c - MW2_RB_THREAD (Linux): rb.h's calls queued for a thread that owns the OpenGL context and runs the backend.
++ *
++ * One writer (the game's thread), one reader, a ring of records. What a call points to is copied at the call: small data into
++ * its record, a buffer's or a texture's into a block of its own that the reader takes over. A call that returns something the
++ * game cannot know waits for the reader (sync); in a mission's frames there is none. The game may be one frame ahead: the
++ * frames' transient vertices (rb_stream) lie in two arenas in turn.
++ *
++ * MW2_RB_THREAD=0 in the environment: every call straight to the backend, as without this file.
++ */
++#ifdef MW2_RB_THREAD
++#define _GNU_SOURCE
++#include "rb.h"
++#include "development.h"
++#include <errno.h>
++#include <linux/futex.h>
++#include <pthread.h>
++#include <sched.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#include <time.h>
++#include <unistd.h>
++
++/* the backend's names (rb_thread.h) */
++#define BACKEND(name) extern __typeof__(rb_##name) rbt_##name
++BACKEND(init); BACKEND(quit); BACKEND(vsync); BACKEND(frame); BACKEND(samples); BACKEND(target_new); BACKEND(target);
++BACKEND(target_height); BACKEND(blit); BACKEND(read_rgb); BACKEND(finish); BACKEND(present); BACKEND(viewport);
++BACKEND(scissor); BACKEND(clear); BACKEND(blend); BACKEND(depth_test); BACKEND(depth_write); BACKEND(depth_func);
++BACKEND(depth_bias); BACKEND(tex_new); BACKEND(tex_delete); BACKEND(tex_image); BACKEND(tex_image_abgr);
++BACKEND(tex_filter); BACKEND(tex_wrap); BACKEND(gl12_tex_exact); BACKEND(gl12_tex_stream);
++BACKEND(gl12_indexed_available); BACKEND(gl12_indexed_target); BACKEND(gl12_indexed_present); BACKEND(buf_new);
++BACKEND(buf_delete); BACKEND(buf_data); BACKEND(stream); BACKEND(program); BACKEND(uniforms); BACKEND(texture);
++BACKEND(vertex); BACKEND(storage); BACKEND(draw);
++void gl12_buf_take(rb_buf b, void **block, size_t *cap, size_t bytes);
++void gl12_stream_use(void *base, size_t bytes);
++
++/* ---- the queue */
++#define RING (1u << 20)
++#define WAKE 4096u          /* bytes queued before a sleeping reader is woken: a wake is a system call */
++#define SHOW 768u           /* bytes queued before the reader sees them */
++enum { OP_WRAP, OP_CALL, OP_PRESENT, OP_FRAME, OP_SAMPLES, OP_TARGET, OP_BLIT, OP_VIEWPORT, OP_SCISSOR, OP_CLEAR, OP_BLEND,
++       OP_DEPTH_TEST, OP_DEPTH_WRITE, OP_DEPTH_FUNC, OP_DEPTH_BIAS, OP_TEX_DELETE, OP_TEX_IMAGE, OP_TEX_FILTER, OP_TEX_WRAP,
++       OP_TEX_EXACT, OP_TEX_STREAM, OP_INDEXED_PRESENT, OP_BUF_DELETE, OP_BUF_DATA, OP_STREAM, OP_PROGRAM, OP_UNIFORMS,
++       OP_TEXTURE, OP_VERTEX, OP_STORAGE, OP_DRAW, OP_HEIGHT };
++typedef struct { uint32_t op, size; } rec;
++typedef struct { void (*fn)(void *); void *arg; } call_arg;
++typedef struct { rb_tex t; int w, h, mips, abgr; void *px; } image_arg;
++typedef struct { rb_buf b; void *p; size_t cap, bytes; } data_arg;
++typedef struct { int slot; size_t bytes; } uniform_arg;     /* the data after it */
++typedef struct { float rgba[4]; int color, depth; } clear_arg;
++typedef struct { rb_tex f, p; float x0, y0, x1, y1; } indexed_arg;
++typedef struct { int binding; rb_buf b; size_t off; } vertex_arg;
++typedef struct { int on; float slope, units; } bias_arg;
++
++static uint8_t *ring;
++static int threaded;
++static pthread_t reader_thread;
++/* (each side's words on cache lines of their own) */
++static struct { uint32_t head, sleeps, pad[14]; } W __attribute__((aligned(64)));   /* head: the writer's; sleeps: the reader's */
++static struct { uint32_t tail, frames, calls, waits, pad[12]; } R __attribute__((aligned(64)));   /* waits: the writer's */
++static uint32_t w_head, w_tail, w_shown, w_woken, w_frames, w_calls;   /* the writer's own copies */
++static unsigned n_sync;
++
++/* MW2_RB_STAT: the two threads' frames - CPU time, and how long each waited for the other; from frame 40 on */
++static int stat_on;
++static struct { double wait, wall, kcpu0, kwait0; unsigned n; } st_w, st_r;
++static double now_ms(clockid_t c) { struct timespec t; clock_gettime(c, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
++/* the kernel's count of this thread: ms run, ms ready but kept from its core */
++static void sched_ms(double *run, double *kept)
++{
++    char path[64];
++    unsigned long long a = 0, b = 0;
++    FILE *f;
++    snprintf(path, sizeof path, "/proc/self/task/%d/schedstat", (int)syscall(SYS_gettid));
++    f = fopen(path, "r");
++    if (f) { if (fscanf(f, "%llu %llu", &a, &b) != 2) a = b = 0; fclose(f); }
++    *run = (double)a / 1e6; *kept = (double)b / 1e6;
++}
++#define STAT_FRAME(S) do { if (stat_on) { (S).n++; \
++    if ((S).n == 40) { (S).wall = now_ms(CLOCK_MONOTONIC); (S).wait = 0; sched_ms(&(S).kcpu0, &(S).kwait0); } \
++    else if ((S).n > 40 && ((S).n - 40) % 90 == 0) { \
++        double c_, k_, w_ = now_ms(CLOCK_MONOTONIC); \
++        sched_ms(&c_, &k_); \
++        fprintf(stderr, "rb_thread: %s, 90 frames to %u: %.2f ms a frame, ran %.2f, waited for the other %.2f, kept from its core %.2f\n", \
++                &(S) == &st_w ? "game" : "render", (S).n, (w_ - (S).wall) / 90, (c_ - (S).kcpu0) / 90, (S).wait / 90, (k_ - (S).kwait0) / 90); \
++        (S).wall = w_; (S).wait = 0; (S).kcpu0 = c_; (S).kwait0 = k_; } } } while (0)
++
++static void futex_wait(uint32_t *word, uint32_t value, long ns)
++{
++    struct timespec ts = {0, ns};
++    syscall(SYS_futex, word, FUTEX_WAIT_PRIVATE, value, ns ? &ts : NULL, NULL, 0);
++}
++static void futex_wake(uint32_t *word) { syscall(SYS_futex, word, FUTEX_WAKE_PRIVATE, 1, NULL, NULL, 0); }
++
++static void wake_reader(void)
++{
++    __atomic_store_n(&W.head, w_head, __ATOMIC_RELEASE);
++    w_shown = w_woken = w_head;
++    __atomic_thread_fence(__ATOMIC_SEQ_CST);
++    if (__atomic_load_n(&W.sleeps, __ATOMIC_RELAXED)) { __atomic_store_n(&W.sleeps, 0, __ATOMIC_RELAXED); futex_wake(&W.head); }
++}
++
++/* the writer until *word (counted up by the reader) reaches value */
++static void wait_for(uint32_t *word, uint32_t value)
++{
++    uint32_t v;
++    const double t0 = stat_on ? now_ms(CLOCK_MONOTONIC) : 0;
++    wake_reader();
++    while ((int32_t)((v = __atomic_load_n(word, __ATOMIC_ACQUIRE)) - value) < 0) {
++        __atomic_store_n(&R.waits, 1, __ATOMIC_SEQ_CST);
++        if (__atomic_load_n(word, __ATOMIC_SEQ_CST) == v) futex_wait(word, v, 0);
++        __atomic_store_n(&R.waits, 0, __ATOMIC_RELAXED);
++    }
++    if (stat_on) st_w.wait += now_ms(CLOCK_MONOTONIC) - t0;
++}
++static void count_up(uint32_t *word)
++{
++    __atomic_store_n(word, *word + 1, __ATOMIC_SEQ_CST);
++    if (__atomic_load_n(&R.waits, __ATOMIC_SEQ_CST)) futex_wake(word);
++}
++
++static void *put(uint32_t op, size_t bytes)
++{
++    const uint32_t size = (uint32_t)((sizeof(rec) + bytes + 7) & ~(size_t)7), at = w_head & (RING - 1);
++    const uint32_t skip = at + size > RING ? RING - at : 0;
++    rec *r;
++    while (RING - (w_head - w_tail) < size + skip) {
++        w_tail = __atomic_load_n(&R.tail, __ATOMIC_ACQUIRE);
++        if (RING - (w_head - w_tail) < size + skip) { wake_reader(); futex_wait(&R.tail, w_tail, 500000); }
++    }
++    if (skip) {
++        r = (rec *)(void *)(ring + at);
++        r->op = OP_WRAP; r->size = skip;
++        w_head += skip;
++    }
++    r = (rec *)(void *)(ring + (w_head & (RING - 1)));
++    r->op = op; r->size = size;
++    w_head += size;
++    return r + 1;
++}
++static void commit(void)
++{
++    if (w_head - w_shown < SHOW) return;   /* (each step a memory barrier) */
++    __atomic_store_n(&W.head, w_head, __ATOMIC_RELEASE);
++    w_shown = w_head;
++    if (w_head - w_woken >= WAKE) wake_reader();
++}
++static void put_ints(uint32_t op, int n, const int *v)
++{
++    memcpy(put(op, (size_t)n * sizeof *v), v, (size_t)n * sizeof *v);
++    commit();
++}
++#define INTS(op, ...) do { const int v_[] = {__VA_ARGS__}; put_ints(op, (int)(sizeof v_ / sizeof *v_), v_); } while (0)
++
++static void sync_call(void (*fn)(void *), void *arg)
++{
++    call_arg *c;
++    if (!threaded) { fn(arg); return; }
++    c = put(OP_CALL, sizeof *c);
++    c->fn = fn; c->arg = arg;
++    commit();
++    n_sync++;
++    wait_for(&R.calls, ++w_calls);
++}
++
++/* ---- blocks the reader is done with, for the next uploads (one writer, one reader the other way round) */
++#define NBACK 32
++typedef struct { void *p; size_t cap; } block;
++static block back[NBACK], pool[NBACK];
++static uint32_t back_in, back_out;
++static int npool;
++
++static void give_back(void *p, size_t cap)
++{
++    const uint32_t in = back_in;
++    if (!p) return;
++    if (in - __atomic_load_n(&back_out, __ATOMIC_ACQUIRE) >= NBACK) { free(p); return; }
++    back[in % NBACK].p = p; back[in % NBACK].cap = cap;
++    __atomic_store_n(&back_in, in + 1, __ATOMIC_RELEASE);
++}
++static block get_block(size_t bytes)
++{
++    block b = {NULL, 0};
++    int i, best = -1;
++    while (back_out != __atomic_load_n(&back_in, __ATOMIC_ACQUIRE)) {
++        const block n = back[back_out % NBACK];
++        __atomic_store_n(&back_out, back_out + 1, __ATOMIC_RELEASE);
++        if (npool < NBACK) pool[npool++] = n;
++        else {   /* keep the larger ones */
++            int least = 0;
++            for (i = 1; i < npool; i++) if (pool[i].cap < pool[least].cap) least = i;
++            if (pool[least].cap < n.cap) { free(pool[least].p); pool[least] = n; } else free(n.p);
++        }
++    }
++    for (i = 0; i < npool; i++) if (pool[i].cap >= bytes && (best < 0 || pool[i].cap < pool[best].cap)) best = i;
++    if (best >= 0 && pool[best].cap / 8 <= bytes + 4096) { b = pool[best]; pool[best] = pool[--npool]; return b; }
++    b.cap = bytes + bytes / 4 + 64;
++    b.p = malloc(b.cap);
++    if (!b.p) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++    return b;
++}
++
++/* ---- the reader */
++static void run(const rec *r)
++{
++    const void *a = r + 1;
++    const int *i = a;
++    switch (r->op) {
++    case OP_CALL: { const call_arg *c = a; c->fn(c->arg); count_up(&R.calls); break; }
++    case OP_PRESENT: rbt_present(); count_up(&R.frames); STAT_FRAME(st_r); break;
++    case OP_FRAME: rbt_frame(i[0], i[1]); break;
++    case OP_SAMPLES: rbt_samples(i[0]); break;
++    case OP_TARGET: rbt_target((rb_tex)i[0]); break;
++    case OP_BLIT: rbt_blit((rb_tex)i[0], i[1], i[2], i[3], i[4], (rb_tex)i[5], i[6], i[7], i[8], i[9], i[10]); break;
++    case OP_VIEWPORT: rbt_viewport(i[0], i[1], i[2], i[3]); break;
++    case OP_SCISSOR: rbt_scissor(i[0], i[1], i[2], i[3], i[4]); break;
++    case OP_CLEAR: { const clear_arg *c = a; rbt_clear(c->rgba, c->color, c->depth); break; }
++    case OP_BLEND: rbt_blend(i[0]); break;
++    case OP_DEPTH_TEST: rbt_depth_test(i[0]); break;
++    case OP_DEPTH_WRITE: rbt_depth_write(i[0]); break;
++    case OP_DEPTH_FUNC: rbt_depth_func(i[0]); break;
++    case OP_DEPTH_BIAS: { const bias_arg *b = a; rbt_depth_bias(b->on, b->slope, b->units); break; }
++    case OP_TEX_DELETE: rbt_tex_delete((rb_tex)i[0]); break;
++    case OP_TEX_IMAGE: {
++        const image_arg *m = a;
++        if (m->abgr) rbt_tex_image_abgr(m->t, m->w, m->h, m->px, m->mips);
++        else rbt_tex_image(m->t, m->w, m->h, m->px, m->mips);
++        free(m->px);
++        break;
++    }
++    case OP_TEX_FILTER: rbt_tex_filter((rb_tex)i[0], i[1], i[2]); break;
++    case OP_TEX_WRAP: rbt_tex_wrap((rb_tex)i[0], i[1], i[2]); break;
++    case OP_TEX_EXACT: rbt_gl12_tex_exact((rb_tex)i[0], i[1]); break;
++    case OP_TEX_STREAM: rbt_gl12_tex_stream((rb_tex)i[0]); break;
++    case OP_INDEXED_PRESENT: { const indexed_arg *p = a; rbt_gl12_indexed_present(p->f, p->p, p->x0, p->y0, p->x1, p->y1); break; }
++    case OP_BUF_DELETE: rbt_buf_delete((rb_buf)i[0]); break;
++    case OP_BUF_DATA: {
++        const data_arg *d = a;
++        void *p = d->p;
++        size_t cap = d->cap;
++        gl12_buf_take(d->b, &p, &cap, d->bytes);
++        give_back(p, cap);
++        break;
++    }
++    case OP_STREAM: { const data_arg *d = a; gl12_stream_use(d->p, d->bytes); break; }
++    case OP_PROGRAM: rbt_program(i[0]); break;
++    case OP_UNIFORMS: { const uniform_arg *u = a; rbt_uniforms(u->slot, u + 1, u->bytes); break; }
++    case OP_TEXTURE: rbt_texture(i[0], (rb_tex)i[1]); break;
++    case OP_VERTEX: { const vertex_arg *v = a; rbt_vertex(v->binding, v->b, v->off); break; }
++    case OP_STORAGE: rbt_storage((rb_buf)i[0]); break;
++    case OP_DRAW: rbt_draw(i[0], i[1]); break;
++    case OP_HEIGHT:   /* TEST: the height the game's side answered */
++        if (rbt_target_height() != i[0]) { fprintf(stderr, "rb_thread: target height %d, answered %d\n", rbt_target_height(), i[0]); abort(); }
++        break;
++    }
++}
++
++static int stopping;
++static void *reader(void *arg)
++{
++    uint32_t tail = R.tail, head;
++    (void)arg;
++    while (!stopping) {
++        head = __atomic_load_n(&W.head, __ATOMIC_ACQUIRE);
++        if (head == tail) {
++            const double t0 = stat_on ? now_ms(CLOCK_MONOTONIC) : 0;
++            __atomic_store_n(&W.sleeps, 1, __ATOMIC_SEQ_CST);
++            if (__atomic_load_n(&W.head, __ATOMIC_SEQ_CST) == tail) futex_wait(&W.head, tail, 0);
++            __atomic_store_n(&W.sleeps, 0, __ATOMIC_RELAXED);
++            if (stat_on) st_r.wait += now_ms(CLOCK_MONOTONIC) - t0;
++            continue;
++        }
++        while (tail != head && !stopping) {
++            const rec *r = (const rec *)(const void *)(ring + (tail & (RING - 1)));
++            const uint32_t size = r->size;
++            run(r);
++            tail += size;
++            __atomic_store_n(&R.tail, tail, __ATOMIC_RELEASE);
++        }
++    }
++    return NULL;
++}
++
++/* ---- the writer's side */
++static struct { uint8_t *p; size_t cap; } arena[2];
++static size_t st_n;
++static int st_sent;
++static int win_h = 1;
++static rb_tex cur;          /* the target, 0 the window's picture */
++static int *th, nth;        /* the targets' heights by handle, 0 none */
++static int check;
++
++static void note_target(rb_tex t, int h)
++{
++    if (!t) return;
++    if ((int)t >= nth) {
++        int n = (int)t + 64, *q = realloc(th, (size_t)n * sizeof *q);
++        if (!q) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++        memset(q + nth, 0, (size_t)(n - nth) * sizeof *q);
++        th = q; nth = n;
++    }
++    th[t] = h;
++}
++
++/* the reader beside MiSTer's main program and SDL's threads on the second core, the game's thread alone on the first */
++static void place(int core, int nice)
++{
++    cpu_set_t set;
++    if (sysconf(_SC_NPROCESSORS_CONF) != 2) return;
++    CPU_ZERO(&set);
++    CPU_SET(core, &set);
++    sched_setaffinity(0, sizeof set, &set);
++    if (nice) setpriority(PRIO_PROCESS, (id_t)syscall(SYS_gettid), nice);
++}
++
++typedef struct { struct SDL_Window *win; int pref, samples; char *err; size_t errn; int r; } init_arg;
++static void do_init(void *p)
++{
++    init_arg *a = p;
++    a->r = rbt_init(a->win, a->pref, a->samples, a->err, a->errn);
++    if (threaded) place(1, -10);   /* (after the driver's own placing of the thread that opens it) */
++}
++static void do_quit(void *p) { (void)p; if (threaded) gl12_stream_use(NULL, 0); rbt_quit(); if (threaded) stopping = 1; }
++
++static void stop_reader(void)
++{
++    sync_call(do_quit, NULL);
++    if (!threaded) return;
++    pthread_join(reader_thread, NULL);
++    threaded = 0;
++}
++
++int rb_init(struct SDL_Window *win, int pref, int samples, char *err, size_t errn)
++{
++    init_arg a = {win, pref, samples, err, errn, 0};
++    const char *e = getenv("MW2_RB_THREAD");
++    check = mw2_development_env("MW2_RB_CHECK") != NULL;
++    stat_on = mw2_development_env("MW2_RB_STAT") != NULL;
++    memset(&st_w, 0, sizeof st_w); memset(&st_r, 0, sizeof st_r);
++    memset(&W, 0, sizeof W); memset(&R, 0, sizeof R);
++    w_head = w_tail = w_shown = w_woken = w_frames = w_calls = 0;
++    stopping = 0; st_n = 0; st_sent = 0; cur = 0; win_h = 1;
++    for (int k = 0; k < nth; k++) th[k] = 0;
++    /* the driver's own thread is one too many for two cores: its work is done in this one (PND_THREAD set: as set) */
++    if (!(e && e[0] == '0')) setenv("PND_THREAD", "0", 0);
++    if (!(e && e[0] == '0') && (ring || !posix_memalign((void **)&ring, 64, RING)) &&
++        !pthread_create(&reader_thread, NULL, reader, NULL)) threaded = 1;
++    sync_call(do_init, &a);
++    if (a.r != 0) {
++        if (threaded) stop_reader();
++    } else if (threaded) place(0, 0);
++    return a.r;
++}
++void rb_quit(void)
++{
++    if (check) fprintf(stderr, "rb_thread: %u calls waited for\n", n_sync);
++    stop_reader();
++}
++
++typedef struct { int i[4]; void *p; int r; } small_arg;
++static void do_vsync(void *p) { small_arg *a = p; a->r = rbt_vsync(a->i[0]); }
++static void do_target_new(void *p) { small_arg *a = p; a->r = (int)rbt_target_new(a->i[0], a->i[1], a->i[2]); }
++static void do_indexed_target(void *p) { small_arg *a = p; a->r = (int)rbt_gl12_indexed_target(a->i[0], a->i[1]); }
++static void do_indexed_available(void *p) { small_arg *a = p; a->r = rbt_gl12_indexed_available(); }
++static void do_read(void *p) { small_arg *a = p; rbt_read_rgb(a->i[0], a->i[1], a->i[2], a->i[3], a->p); }
++static void do_finish(void *p) { (void)p; rbt_finish(); }
++static void do_tex_new(void *p) { small_arg *a = p; a->r = (int)rbt_tex_new(); }
++static void do_buf_new(void *p) { small_arg *a = p; a->r = (int)rbt_buf_new(); }
++static void do_nothing(void *p) { (void)p; }
++
++int rb_vsync(int enabled) { small_arg a = {{enabled}, NULL, 0}; sync_call(do_vsync, &a); return a.r; }
++rb_tex rb_target_new(int w, int h, int depth)
++{
++    small_arg a = {{w, h, depth}, NULL, 0};
++    sync_call(do_target_new, &a);
++    note_target((rb_tex)a.r, h);
++    return (rb_tex)a.r;
++}
++rb_tex rb_gl12_indexed_target(int w, int h)
++{
++    small_arg a = {{w, h}, NULL, 0};
++    sync_call(do_indexed_target, &a);
++    note_target((rb_tex)a.r, h);
++    return (rb_tex)a.r;
++}
++int rb_gl12_indexed_available(void) { small_arg a = {{0}, NULL, 0}; sync_call(do_indexed_available, &a); return a.r; }
++void rb_read_rgb(int x, int y, int w, int h, unsigned char *rgb) { small_arg a = {{x, y, w, h}, rgb, 0}; sync_call(do_read, &a); }
++void rb_finish(void) { sync_call(do_finish, NULL); }
++rb_tex rb_tex_new(void) { small_arg a = {{0}, NULL, 0}; sync_call(do_tex_new, &a); return (rb_tex)a.r; }
++rb_buf rb_buf_new(void) { small_arg a = {{0}, NULL, 0}; sync_call(do_buf_new, &a); return (rb_buf)a.r; }
++
++int rb_target_height(void)
++{
++    const int h = cur && (int)cur < nth && th[cur] ? th[cur] : win_h;
++    if (!threaded) return rbt_target_height();
++    if (check) INTS(OP_HEIGHT, h);
++    return h;
++}
++
++void rb_present(void)
++{
++    if (!threaded) { rbt_present(); return; }
++    put(OP_PRESENT, 0);
++    commit();
++    w_frames++;
++    wait_for(&R.frames, w_frames - 1);   /* one frame ahead of the reader, no more */
++    st_n = 0; st_sent = 0;
++    STAT_FRAME(st_w);
++}
++
++void *rb_stream(size_t bytes, size_t *off)
++{
++    const int k = (int)(w_frames & 1);
++    size_t at = (st_n + 15) & ~(size_t)15;
++    if (!threaded) return rbt_stream(bytes, off);
++    if (at + bytes > arena[k].cap) {
++        size_t nc = arena[k].cap ? arena[k].cap : 1u << 18;
++        void *q;
++        while (nc < at + bytes) nc *= 2;
++        sync_call(do_nothing, NULL);   /* (nothing reads the old one any more) */
++        q = realloc(arena[k].p, nc);
++        if (!q) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++        arena[k].p = q; arena[k].cap = nc;
++        st_sent = 0;
++    }
++    if (!st_sent) {
++        data_arg *d = put(OP_STREAM, sizeof *d);
++        memset(d, 0, sizeof *d);
++        d->p = arena[k].p; d->bytes = arena[k].cap;
++        commit();
++        st_sent = 1;
++    }
++    st_n = at + bytes;
++    *off = at;
++    return arena[k].p + at;
++}
++
++void rb_buf_data(rb_buf b, const void *data, size_t bytes)
++{
++    block n;
++    data_arg *d;
++    if (!threaded) { rbt_buf_data(b, data, bytes); return; }
++    n = get_block(bytes);
++    if (bytes) { if (data) memcpy(n.p, data, bytes); else memset(n.p, 0, bytes); }
++    d = put(OP_BUF_DATA, sizeof *d);
++    d->b = b; d->p = n.p; d->cap = n.cap; d->bytes = bytes;
++    commit();
++}
++
++void *rb_block(size_t bytes, size_t *cap)
++{
++    const block b = get_block(bytes);
++    *cap = b.cap;
++    return b.p;
++}
++void rb_buf_give(rb_buf b, void *p, size_t cap, size_t bytes)
++{
++    data_arg *d;
++    if (!threaded) { rbt_buf_data(b, p, bytes); free(p); return; }
++    d = put(OP_BUF_DATA, sizeof *d);
++    d->b = b; d->p = p; d->cap = cap; d->bytes = bytes;
++    commit();
++}
++
++static void image(rb_tex t, int w, int h, const void *px, int mips, int abgr)
++{
++    image_arg *m;
++    void *copy = NULL;
++    if (px && w > 0 && h > 0) {
++        const size_t n = (size_t)w * (size_t)h * 4;
++        copy = malloc(n);
++        if (!copy) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++        memcpy(copy, px, n);
++    }
++    m = put(OP_TEX_IMAGE, sizeof *m);
++    m->t = t; m->w = w; m->h = h; m->mips = mips; m->abgr = abgr; m->px = copy;
++    commit();
++}
++void rb_tex_image(rb_tex t, int w, int h, const void *rgba, int mipmaps)
++{
++    if (!threaded) rbt_tex_image(t, w, h, rgba, mipmaps); else image(t, w, h, rgba, mipmaps, 0);
++}
++void rb_tex_image_abgr(rb_tex t, int w, int h, const uint32_t *pixels, int mipmaps)
++{
++    if (!threaded) rbt_tex_image_abgr(t, w, h, pixels, mipmaps); else image(t, w, h, pixels, mipmaps, 1);
++}
++
++void rb_uniforms(int slot, const void *data, size_t bytes)
++{
++    uniform_arg *u;
++    if (!threaded) { rbt_uniforms(slot, data, bytes); return; }
++    u = put(OP_UNIFORMS, sizeof *u + bytes);
++    u->slot = slot; u->bytes = bytes;
++    memcpy(u + 1, data, bytes);
++    commit();
++}
++
++void rb_frame(int w, int h)
++{
++    if (!threaded) { rbt_frame(w, h); return; }
++    win_h = h < 1 ? 1 : h;
++    INTS(OP_FRAME, w, h);
++}
++void rb_target(rb_tex t) { if (!threaded) { rbt_target(t); return; } cur = t; INTS(OP_TARGET, (int)t); }
++void rb_tex_delete(rb_tex t)
++{
++    if (!threaded) { rbt_tex_delete(t); return; }
++    if ((int)t < nth) th[t] = 0;
++    INTS(OP_TEX_DELETE, (int)t);
++}
++void rb_blit(rb_tex src, int sx0, int sy0, int sx1, int sy1, rb_tex dst, int dx0, int dy0, int dx1, int dy1, int linear)
++{
++    if (!threaded) { rbt_blit(src, sx0, sy0, sx1, sy1, dst, dx0, dy0, dx1, dy1, linear); return; }
++    INTS(OP_BLIT, (int)src, sx0, sy0, sx1, sy1, (int)dst, dx0, dy0, dx1, dy1, linear);
++}
++void rb_clear(const float rgba[4], int color, int depth)
++{
++    clear_arg *c;
++    if (!threaded) { rbt_clear(rgba, color, depth); return; }
++    c = put(OP_CLEAR, sizeof *c);
++    if (rgba) memcpy(c->rgba, rgba, sizeof c->rgba); else memset(c->rgba, 0, sizeof c->rgba);
++    c->color = color; c->depth = depth;
++    commit();
++}
++void rb_depth_bias(int on, float slope, float units)
++{
++    bias_arg *b;
++    if (!threaded) { rbt_depth_bias(on, slope, units); return; }
++    b = put(OP_DEPTH_BIAS, sizeof *b);
++    b->on = on; b->slope = slope; b->units = units;
++    commit();
++}
++void rb_gl12_indexed_present(rb_tex frame, rb_tex palette, float x0, float y0, float x1, float y1)
++{
++    indexed_arg *p;
++    if (!threaded) { rbt_gl12_indexed_present(frame, palette, x0, y0, x1, y1); return; }
++    p = put(OP_INDEXED_PRESENT, sizeof *p);
++    p->f = frame; p->p = palette; p->x0 = x0; p->y0 = y0; p->x1 = x1; p->y1 = y1;
++    commit();
++}
++void rb_vertex(int binding, rb_buf b, size_t offset)
++{
++    vertex_arg *v;
++    if (!threaded) { rbt_vertex(binding, b, offset); return; }
++    v = put(OP_VERTEX, sizeof *v);
++    v->binding = binding; v->b = b; v->off = offset;
++    commit();
++}
++void rb_samples(int samples) { if (!threaded) rbt_samples(samples); else INTS(OP_SAMPLES, samples); }
++void rb_viewport(int x, int y, int w, int h) { if (!threaded) rbt_viewport(x, y, w, h); else INTS(OP_VIEWPORT, x, y, w, h); }
++void rb_scissor(int on, int x, int y, int w, int h) { if (!threaded) rbt_scissor(on, x, y, w, h); else INTS(OP_SCISSOR, on, x, y, w, h); }
++void rb_blend(int mode) { if (!threaded) rbt_blend(mode); else INTS(OP_BLEND, mode); }
++void rb_depth_test(int on) { if (!threaded) rbt_depth_test(on); else INTS(OP_DEPTH_TEST, on); }
++void rb_depth_write(int on) { if (!threaded) rbt_depth_write(on); else INTS(OP_DEPTH_WRITE, on); }
++void rb_depth_func(int func) { if (!threaded) rbt_depth_func(func); else INTS(OP_DEPTH_FUNC, func); }
++void rb_tex_filter(rb_tex t, int min, int mag) { if (!threaded) rbt_tex_filter(t, min, mag); else INTS(OP_TEX_FILTER, (int)t, min, mag); }
++void rb_tex_wrap(rb_tex t, int s, int tw) { if (!threaded) rbt_tex_wrap(t, s, tw); else INTS(OP_TEX_WRAP, (int)t, s, tw); }
++void rb_gl12_tex_exact(rb_tex t, int exact) { if (!threaded) rbt_gl12_tex_exact(t, exact); else INTS(OP_TEX_EXACT, (int)t, exact); }
++void rb_gl12_tex_stream(rb_tex t) { if (!threaded) rbt_gl12_tex_stream(t); else INTS(OP_TEX_STREAM, (int)t); }
++void rb_buf_delete(rb_buf b) { if (!threaded) rbt_buf_delete(b); else INTS(OP_BUF_DELETE, (int)b); }
++void rb_program(int prog) { if (!threaded) rbt_program(prog); else INTS(OP_PROGRAM, prog); }
++void rb_texture(int unit, rb_tex t) { if (!threaded) rbt_texture(unit, t); else INTS(OP_TEXTURE, unit, (int)t); }
++void rb_storage(rb_buf b) { if (!threaded) rbt_storage(b); else INTS(OP_STORAGE, (int)b); }
++void rb_draw(int first, int count) { if (!threaded) rbt_draw(first, count); else INTS(OP_DRAW, first, count); }
++#else
++typedef int rb_thread_unused;   /* (ISO C has no empty file) */
++#endif
+diff --git a/src/rb_thread.h b/src/rb_thread.h
+new file mode 100644
+index 0000000..5c2fe7c
+--- /dev/null
++++ b/src/rb_thread.h
+@@ -0,0 +1,50 @@
++/*
++ * rb_thread.h - MW2_RB_THREAD: the render backend (rb_gl12.c) on a thread of its own. The backend's sources get other names
++ * for rb.h's calls (this file, included before rb.h); rb_thread.c has the calls themselves, which queue them.
++ */
++#ifndef MW2_RB_THREAD_H
++#define MW2_RB_THREAD_H
++
++#define rb_init                 rbt_init
++#define rb_quit                 rbt_quit
++#define rb_vsync                rbt_vsync
++#define rb_frame                rbt_frame
++#define rb_samples              rbt_samples
++#define rb_target_new           rbt_target_new
++#define rb_target               rbt_target
++#define rb_target_height        rbt_target_height
++#define rb_blit                 rbt_blit
++#define rb_read_rgb             rbt_read_rgb
++#define rb_finish               rbt_finish
++#define rb_present              rbt_present
++#define rb_viewport             rbt_viewport
++#define rb_scissor              rbt_scissor
++#define rb_clear                rbt_clear
++#define rb_blend                rbt_blend
++#define rb_depth_test           rbt_depth_test
++#define rb_depth_write          rbt_depth_write
++#define rb_depth_func           rbt_depth_func
++#define rb_depth_bias           rbt_depth_bias
++#define rb_tex_new              rbt_tex_new
++#define rb_tex_delete           rbt_tex_delete
++#define rb_tex_image            rbt_tex_image
++#define rb_tex_image_abgr       rbt_tex_image_abgr
++#define rb_tex_filter           rbt_tex_filter
++#define rb_tex_wrap             rbt_tex_wrap
++#define rb_gl12_tex_exact       rbt_gl12_tex_exact
++#define rb_gl12_tex_stream      rbt_gl12_tex_stream
++#define rb_gl12_indexed_available rbt_gl12_indexed_available
++#define rb_gl12_indexed_target  rbt_gl12_indexed_target
++#define rb_gl12_indexed_present rbt_gl12_indexed_present
++#define rb_buf_new              rbt_buf_new
++#define rb_buf_delete           rbt_buf_delete
++#define rb_buf_data             rbt_buf_data
++#define rb_stream               rbt_stream
++#define rb_program              rbt_program
++#define rb_uniforms             rbt_uniforms
++#define rb_texture              rbt_texture
++#define rb_vertex               rbt_vertex
++#define rb_storage              rbt_storage
++#define rb_draw                 rbt_draw
++
++#endif

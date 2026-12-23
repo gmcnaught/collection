@@ -1,0 +1,273 @@
+diff --git a/src/mech3d.c b/src/mech3d.c
+index 1f4870d..21d1547 100644
+--- a/src/mech3d.c
++++ b/src/mech3d.c
+@@ -327,6 +327,12 @@ void mech3d_free(mech3d *m)
+ 
+ #include <math.h>
+ 
++#if defined(MW2_GL12_FAST) && defined(__arm__) && defined(__ARM_FP)
++/* lrintf in one instruction: rounded as the FPU is set, which is what the library's does */
++static inline long near_int(float x) { int r; float t; __asm__("vcvtr.s32.f32 %1, %2\n\tvmov %0, %1" : "=r"(r), "=t"(t) : "t"(x)); return r; }
++#define lrintf near_int
++#endif
++
+ static int32_t rd32s(const uint8_t *p) { return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24); }
+ 
+ typedef struct {
+@@ -1374,8 +1380,10 @@ int mech3d_mount_slot(int loc)
+     return loc >= 0 && loc < 8 ? loc : -1;
+ }
+ 
++unsigned mech3d_pose_serial;
+ static void pose_parts(mech3d *m, const anim_set *anim, float t, int before_controller)
+ {
++    mech3d_pose_serial++;
+     float wrot[MECH3D_MAX_NODES][9], wpos[MECH3D_MAX_NODES][3];
+     int done[MECH3D_MAX_NODES], i, k;
+     dos_matrix fixed[MECH3D_MAX_NODES];
+@@ -1610,6 +1618,7 @@ static void build_sphere(mech3d_part *p)
+     const wtb_object *o;
+     float mn[3] = {3.4e38f, 3.4e38f, 3.4e38f}, mx[3] = {-3.4e38f, -3.4e38f, -3.4e38f}, c[3], r2 = 0;
+     int k, j;
++    mech3d_pose_serial++;
+     p->sphere_ok = 1;
+     p->hull_radius = 0;
+     if (p->model.object_count < 1) return;
+diff --git a/src/mech3d.h b/src/mech3d.h
+index 20cd373..249eb18 100644
+--- a/src/mech3d.h
++++ b/src/mech3d.h
+@@ -200,6 +200,7 @@ int mech3d_dos_pre_move_eye(const mech3d *m, const int32_t origin[3],
+  * hit is the nearest bounding-sphere entry (0x10029db0 -> 0x100107b0) along the segment o..o+d - no polygon test.
+  * Pieces hidden or blown off (under a location in gone_mask, mech3d_fly_mask) are out of the list. Returns 1 on a
+  * hit with the segment fraction in *t and the piece's location (OBJL group, 0 = none: no damage) in *loc, else 0. */
++extern unsigned mech3d_pose_serial;   /* changes whenever a unit's parts are placed or their spheres made */
+ int  mech3d_hull_hit(mech3d *m, const float o[3], const float d[3], unsigned gone_mask, float *t, int *loc);
+ void mech3d_dos_model_sphere(const wtb_object *o, int32_t sphere[4]);
+ int  mech3d_dos_hull_sphere(const mech3d *m, int part, unsigned gone_mask, float sphere[4]);
+diff --git a/src/msim.c b/src/msim.c
+index db1094d..40b2eb6 100644
+--- a/src/msim.c
++++ b/src/msim.c
+@@ -14,6 +14,19 @@
+ #include <ctype.h>
+ #include <limits.h>
+ 
++#if defined(MW2_GL12_FAST) && defined(__arm__) && defined(__ARM_FP)
++/* lrintf in one instruction: rounded as the FPU is set, which is what the library's does */
++static inline long near_int(float x) { int r; float t; __asm__("vcvtr.s32.f32 %1, %2\n\tvmov %0, %1" : "=r"(r), "=t"(t) : "t"(x)); return r; }
++#define lrintf near_int
++#endif
++/* strcasecmp(a, b) == 0; most names differ early */
++static inline int same_name(const char *a, const char *b)
++{
++    int i = 0;
++    for (; ((a[i] ^ b[i]) & ~0x20) == 0; i++) if (!a[i] || !b[i]) return strcasecmp(a, b) == 0;
++    return 0;
++}
++
+ #include "bwd.h"
+ 
+ /* The native DOS controller first runs about 168 ticks into the mission clock. */
+@@ -456,11 +469,11 @@ static int cb_targets(void *u, int table, int node, uint32_t kind, const char *t
+     if (!t) return 0;
+     if (is_player_rec(s, t) && (class_widen(s->player_class) & kind)) { n++; ok += tgt_test(s, table, kind, 2, -1); }
+     for (i = 0; i < s->actor_count && n < limit; i++)
+-        if (strcasecmp(s->actors[i].group, t) == 0 && (class_widen(s->actors[i].obj_class) & kind)) { n++; ok += tgt_test(s, table, kind, 2, i); }
++        if (same_name(s->actors[i].group, t) && (class_widen(s->actors[i].obj_class) & kind)) { n++; ok += tgt_test(s, table, kind, 2, i); }
+     for (i = 0; i < s->nav_count && n < limit; i++)
+-        if (strcasecmp(s->navs[i].name, t) == 0 && (class_widen(s->navs[i].cls) & kind)) { n++; ok += tgt_test(s, table, kind, 1, i); }
++        if (same_name(s->navs[i].name, t) && (class_widen(s->navs[i].cls) & kind)) { n++; ok += tgt_test(s, table, kind, 1, i); }
+     for (i = 0; s->world && i < s->bld_count && n < limit; i++)
+-        if (strcasecmp(s->world->parts[s->bld[i].intact].rec, t) == 0 && (class_widen((unsigned)s->bld[i].type) & kind)) { n++; ok += tgt_test(s, table, kind, 4, i); }
++        if (same_name(s->world->parts[s->bld[i].intact].rec, t) && (class_widen((unsigned)s->bld[i].type) & kind)) { n++; ok += tgt_test(s, table, kind, 4, i); }
+     *n_ok = ok;
+     return n;
+ }
+@@ -1940,11 +1953,11 @@ static int node_target_list(const msim *s, const mtbl_node *n, int *code, int ma
+     if (!t[0] || strcasecmp(t, "NULL") == 0) return 0;
+     if (is_player_rec(s, t) && (class_widen(s->player_class) & n->kind) && c < max) code[c++] = 0x20000;
+     for (i = 0; i < s->actor_count && c < max; i++)
+-        if (strcasecmp(s->actors[i].group, t) == 0 && (class_widen(s->actors[i].obj_class) & n->kind)) code[c++] = 0x20000 | (i + 1);
++        if (same_name(s->actors[i].group, t) && (class_widen(s->actors[i].obj_class) & n->kind)) code[c++] = 0x20000 | (i + 1);
+     for (i = 0; i < s->nav_count && c < max; i++)
+-        if (strcasecmp(s->navs[i].name, t) == 0 && (class_widen(s->navs[i].cls) & n->kind)) code[c++] = 0x10000 | i;
++        if (same_name(s->navs[i].name, t) && (class_widen(s->navs[i].cls) & n->kind)) code[c++] = 0x10000 | i;
+     for (i = 0; s->world && i < s->bld_count && c < max; i++)
+-        if (strcasecmp(s->world->parts[s->bld[i].intact].rec, t) == 0 && (class_widen((unsigned)s->bld[i].type) & n->kind)) code[c++] = 0x40000 | i;
++        if (same_name(s->world->parts[s->bld[i].intact].rec, t) && (class_widen((unsigned)s->bld[i].type) & n->kind)) code[c++] = 0x40000 | i;
+     return c;
+ }
+ static int node_target_done(msim *s, int table, uint32_t kind, int code)   /* 0x10013c40 */
+@@ -2473,6 +2486,7 @@ static void fires_heat(msim *s, float ticks)
+     for (q = 0; q < s->world->part_count; q++) {
+         const mech3d_part *p = &s->world->parts[q];
+         float c[3], r;
++        __builtin_prefetch(&p[4].objtype);
+         if ((p->objtype & 0xf0) != 0x10 || p->hidden) continue;
+         if (msim_dos_int) {
+             if (!p->dos_sphere[3]) continue;
+@@ -5959,12 +5973,21 @@ static void shot_units(msim *s, int owner, const float o[3], const float dv[3],
+         px = o[0] + ex * u - cx; pz = o[2] + ez * u - cz;
+         {   /* the port's coarse cull (the engine tests the whole collision list):
+              * 20 m, or as far as the unit's pieces reach */
++            /* (the reach is worked out once for each pose, not for each shot) */
++            static struct { const mech3d_part *parts; int count; int32_t x, z; unsigned serial; float reach; } kept[65];
++            const int slot = i + 1 < 64 ? i + 1 : 64;
+             float reach = 2000.0f;
+             int q;
+-            for (q = 0; q < m->part_count; q++) {
+-                const mech3d_part *pp = &m->parts[q];
+-                float qx = (float)pp->pos[0] - cx, qz = (float)pp->pos[2] - cz, rq = sqrtf(qx * qx + qz * qz) + (pp->sphere_ok ? pp->hull_radius : 1500.0f);
+-                if (rq > reach) reach = rq;
++            if (kept[slot].parts == m->parts && kept[slot].count == m->part_count && kept[slot].x == m->origin[0] &&
++                kept[slot].z == m->origin[2] && kept[slot].serial == mech3d_pose_serial) reach = kept[slot].reach;
++            else {
++                for (q = 0; q < m->part_count; q++) {
++                    const mech3d_part *pp = &m->parts[q];
++                    float qx = (float)pp->pos[0] - cx, qz = (float)pp->pos[2] - cz, rq = sqrtf(qx * qx + qz * qz) + (pp->sphere_ok ? pp->hull_radius : 1500.0f);
++                    if (rq > reach) reach = rq;
++                }
++                kept[slot].parts = m->parts; kept[slot].count = m->part_count; kept[slot].x = m->origin[0];
++                kept[slot].z = m->origin[2]; kept[slot].serial = mech3d_pose_serial; kept[slot].reach = reach;
+             }
+             if (px * px + pz * pz > reach * reach) continue;
+         }
+@@ -8905,8 +8928,7 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
+     const mech3d_part *bp = &s->world->parts[pi];
+     float cxs, cys, czs, c2, pr, ent, t0 = 0.0f, t1 = 1.0f;
+     int j, out = 0;
+-    if (bp->hidden) return 0;
+-    if (t && t->thing_of && pi < t->nparts && t->thing_of[pi] >= 0 && s->bld[t->thing_of[pi]].hp <= 0) return 0;
++    /* (the sphere first: it rejects most parts without fetching them) */
+     /* 0x10029db0: inside -> 10 cm, else (projection - radius), past the step's end -> no hit */
+     cxs = sp[0] - o[0]; cys = sp[1] - o[1]; czs = sp[2] - o[2];
+     c2 = cxs * cxs + cys * cys + czs * czs - sp[3] * sp[3];
+@@ -8919,6 +8941,8 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
+         if (ent < 0) ent = 0;
+         if (ent >= len) return 0;
+     }
++    if (bp->hidden) return 0;
++    if (t && t->thing_of && pi < t->nparts && t->thing_of[pi] >= 0 && s->bld[t->thing_of[pi]].hp <= 0) return 0;
+     if (bp->coll == 3 || bp->coll == 6 || bp->coll == 8 || bp->coll == 9) { *tt = ent / len < 1.0f ? ent / len : 1.0f; return 1; }
+     for (j = 0; j < 3 && !out; j++) {   /* the world box */
+         if (fabsf(dv[j]) < 1e-6f) { if (o[j] < bx[j] || o[j] > bx[3 + j]) out = 1; continue; }
+@@ -8941,6 +8965,72 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
+     }
+ }
+ 
++/* a carried part's world box (min, max) and sphere (centre, radius) as it is placed now: worked out once per pose, not
++ * once per shot. The key is everything part_vertex reads; msim_set_world empties the cache. NULL: no vertices */
++typedef struct {
++    const wtb_vertex *verts;
++    int count, has_rot, moving, dos, lift;
++    int32_t pos[3];
++    float yaw, rot[9];
++} bounds_key;
++static struct moving_bound { bounds_key key; float b[10]; } *g_mbound;
++static int g_mbound_n;
++/* the parts that move: world3d_paths_load alone sets `moving`, later steps only clear it, so a list made once a world holds
++ * them all (its users still look at the flag) */
++static int *g_mlist, g_mlist_n = -1, g_mlist_parts;
++static const mech3d *g_mlist_world;
++static void moving_bounds_reset(void)
++{
++    free(g_mbound); g_mbound = NULL; g_mbound_n = 0;
++    free(g_mlist); g_mlist = NULL; g_mlist_n = -1;
++}
++static int moving_list(const mech3d *w)
++{
++    int q, n = 0;
++    if (g_mlist_n >= 0 && g_mlist_world == w && g_mlist_parts == w->part_count) return g_mlist_n;
++    free(g_mlist);
++    g_mlist = malloc((size_t)(w->part_count > 0 ? w->part_count : 1) * sizeof *g_mlist);
++    if (!g_mlist) { fprintf(stderr, "out of memory\n"); exit(1); }
++    for (q = 0; q < w->part_count; q++) if (w->parts[q].moving) g_mlist[n++] = q;
++    g_mlist_world = w; g_mlist_parts = w->part_count;
++    return g_mlist_n = n;
++}
++static const float *moving_bounds(const mech3d_part *p, int q)
++{
++    struct moving_bound *e;
++    bounds_key key;
++    float r2 = 0;
++    int j, k;
++    if (p->model.object_count < 1 || p->model.objects[0].vert_count < 1) return NULL;
++    if (q >= g_mbound_n) {
++        const int n = q + 64;
++        e = realloc(g_mbound, (size_t)n * sizeof *e);
++        if (!e) return NULL;
++        memset(e + g_mbound_n, 0, (size_t)(n - g_mbound_n) * sizeof *e);
++        g_mbound = e; g_mbound_n = n;
++    }
++    e = &g_mbound[q];
++    memset(&key, 0, sizeof key);
++    key.verts = p->model.objects[0].verts; key.count = p->model.objects[0].vert_count;
++    key.has_rot = p->has_rot; key.moving = p->moving; key.dos = msim_dos_int; key.lift = p->ground_draw_lift;
++    memcpy(key.pos, p->pos, sizeof key.pos);
++    key.yaw = p->yaw;
++    memcpy(key.rot, p->rot, sizeof key.rot);
++    if (memcmp(&key, &e->key, sizeof key) == 0) return e->b;
++    if (part_box(p, e->b, e->b + 3) != 0) return NULL;
++    for (j = 0; j < 3; j++) e->b[6 + j] = (e->b[j] + e->b[3 + j]) * 0.5f;
++    for (k = 0; k < key.count; k++) {
++        const float *sp = e->b + 6;
++        float w[3], d2;
++        part_vertex(p, &p->model.objects[0].verts[k], w);
++        d2 = (w[0] - sp[0]) * (w[0] - sp[0]) + (w[1] - sp[1]) * (w[1] - sp[1]) + (w[2] - sp[2]) * (w[2] - sp[2]);
++        if (d2 > r2) r2 = d2;
++    }
++    e->b[9] = sqrtf(r2);
++    e->key = key;
++    return e->b;
++}
++
+ static int shot_objects(msim *s, const float o[3], const float dv[3], float *tb, int *part)
+ {
+     terrain_t *t = (terrain_t *)s->terrain;
+@@ -8948,22 +9038,17 @@ static int shot_objects(msim *s, const float o[3], const float dv[3], float *tb,
+     int cx0, cx1, cz0, cz1, cx, cz, found = 0;
+     if (!s->world || len <= 0) return 0;
+     if (s->paths) {   /* carried parts (path tasks): their sphere and box as they are now */
+-        int q;
+-        for (q = 0; q < s->world->part_count; q++) {
++        const int nm = moving_list(s->world);
++        int m;
++        for (m = 0; m < nm; m++) {
++            const int q = g_mlist[m];
+             const mech3d_part *p = &s->world->parts[q];
+-            float bx[6], sp[4], r2 = 0, tt;
+-            int k, j;
++            const float *bx, *sp;
++            float tt;
+             if (!p->moving || p->hidden || p->coll < 0 || p->coll > 9 || p->coll == 4 || p->coll == 5) continue;
+-            if (part_box(p, bx, bx + 3) != 0) continue;
+-            for (j = 0; j < 3; j++) sp[j] = (bx[j] + bx[3 + j]) * 0.5f;
++            if (!(bx = moving_bounds(p, q))) continue;
++            sp = bx + 6;
+             if ((sp[0] - o[0]) * (sp[0] - o[0]) + (sp[2] - o[2]) * (sp[2] - o[2]) > (len + 30000.0f) * (len + 30000.0f)) continue;
+-            for (k = 0; k < p->model.objects[0].vert_count; k++) {
+-                float w[3], d2;
+-                part_vertex(p, &p->model.objects[0].verts[k], w);
+-                d2 = (w[0] - sp[0]) * (w[0] - sp[0]) + (w[1] - sp[1]) * (w[1] - sp[1]) + (w[2] - sp[2]) * (w[2] - sp[2]);
+-                if (d2 > r2) r2 = d2;
+-            }
+-            sp[3] = sqrtf(r2);
+             if (shot_one(s, q, sp, bx, o, dv, len, &tt) && tt < *tb) { *tb = tt; *part = q; found = 1; }
+         }
+     }
+@@ -9849,11 +9934,13 @@ static void clist_order(msim *s, const mech3d *w)
+ 
+ void msim_set_world(msim *s, const mech3d *world)
+ {
++    moving_bounds_reset();
+     if (s->world != world || s->clist_seq_n != world->part_count) clist_order(s, world);
+     if (s->world != world) {
+         /* path tasks first: the carried parts are flagged `moving` and kept out of the static lists below */
+         world3d_paths_free(s->paths);
+         s->paths = s->arch && s->scene[0] ? world3d_paths_load(s->arch, s->scene, (mech3d *)world) : NULL;
++        moving_bounds_reset();
+         for (int k = 0; k < s->dos_scene_seed_count; k++) {
+             const struct msim_scene_seed *seed = &s->dos_scene_seeds[k];
+             if (seed->uses & DOS_SCENE_SPIN)

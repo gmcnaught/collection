@@ -1,0 +1,1417 @@
+diff --git a/src/glr.c b/src/glr.c
+index 3de8fea..faa9025 100644
+--- a/src/glr.c
++++ b/src/glr.c
+@@ -7,6 +7,10 @@
+ #include "dos_raster.h"
+ #include "rb.h"
+ #include "rb_shaders.h"
++#if defined(MW2_GL12_FAST) && defined(__ARM_NEON)
++#include <arm_neon.h>
++#define GLR_NEON 1
++#endif
+ 
+ #include <limits.h>
+ #include <math.h>
+@@ -125,6 +129,18 @@ struct glr {
+     glr_ti_shade ti_shade;                  /* glr_set_titanium_extra: the palette shade of its colour type 1 polygons */
+     uint8_t ti_pal[GLR_LAYERS][256][3];              /* per layer: the palette its colour kinds 1 / 2 shade in (set_layer) */
+ 
++#ifdef MW2_GL12_FAST
++    /* the actor layer, built when a view is drawn and only with the parts that can show in it (actors_for_view). The parts
++     * and slots are the caller's: glview keeps them for the frame (g_frame_layer) */
++    struct {
++        mech3d m;
++        uint8_t palette[256][3];
++        texture *const *slots;
++        int camo, clan, on, built, culled;
++        float mvp[16], view[16], far_cull;
++    } act;
++    int    cull;                            /* set_layer: leave out what act's view cannot show */
++#endif
+     float  center[3], radius;
+     prj_archive *visual_archive;
+     wtb_model *visual_models;
+@@ -363,6 +379,32 @@ static void part_sphere(const mech3d_part *part, int dos, float out[4])
+     float cy = cosf(part->yaw * 3.14159265f / 180.0f), sy = sinf(part->yaw * 3.14159265f / 180.0f);
+     int k, c;
+     out[0] = out[1] = out[2] = out[3] = 0;
++#ifdef GLR_NEON
++    if (!dos && o->vert_count > 0 && o->vert_count <= 512) {
++        float32x4_t at[512], lo = vdupq_n_f32(1e30f), hi = vdupq_n_f32(-1e30f), mid, far2 = vdupq_n_f32(0.0f);
++        float col[4][4] = {{cy, 0, sy, 0}, {0, 1, 0, 0}, {sy, 0, -cy, 0}, {(float)part->pos[0], (float)part->pos[1], -(float)part->pos[2], 0}};
++        float32x4_t c0, c1, c2, c3;
++        float32x2_t top;
++        if (part->has_rot) for (k = 0; k < 3; k++) { col[k][0] = part->rot[k]; col[k][1] = part->rot[3 + k]; col[k][2] = -part->rot[6 + k]; }
++        c0 = vld1q_f32(col[0]); c1 = vld1q_f32(col[1]); c2 = vld1q_f32(col[2]); c3 = vld1q_f32(col[3]);
++        for (k = 0; k < o->vert_count; k++) {
++            const float32x2_t xy = vcvt_f32_s32(vld1_s32(&o->verts[k].x)), z = vcvt_f32_s32(vld1_dup_s32(&o->verts[k].z));
++            const float32x4_t p = vaddq_f32(vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(c0, xy, 0), c1, xy, 1), c2, z, 0), c3);
++            at[k] = p;
++            lo = vminq_f32(lo, p); hi = vmaxq_f32(hi, p);
++        }
++        mid = vmulq_n_f32(vaddq_f32(lo, hi), 0.5f);
++        for (k = 0; k < o->vert_count; k++) {
++            const float32x4_t d = vsubq_f32(at[k], mid), d2 = vmulq_f32(d, d);
++            const float32x2_t s = vadd_f32(vpadd_f32(vget_low_f32(d2), vget_low_f32(d2)), vget_high_f32(d2));   /* x^2 + y^2 + z^2 */
++            far2 = vmaxq_f32(far2, vcombine_f32(s, s));
++        }
++        vst1q_f32(out, mid);
++        top = vget_low_f32(far2);
++        out[3] = sqrtf(vget_lane_f32(top, 0)) + 1.0f;
++        return;
++    }
++#endif
+     if (o->vert_count <= 0 || !(w = malloc((size_t)o->vert_count * sizeof *w))) return;
+     for (k = 0; k < o->vert_count; k++) {
+         const wtb_vertex *vertex = &o->verts[k];
+@@ -656,6 +698,78 @@ static void dos_cockpit_point(const dos_matrix *pose, const wtb_vertex *vertex,
+     for (int axis = 0; axis < 3; axis++) position[axis] = (float)world[axis];
+ }
+ 
++#ifdef MW2_GL12_FAST
++/* 1 when a part with this sphere (part_sphere) cannot show in act's view: beyond the view distance (vertex_stage's own test,
++ * with a centimetre to spare) or outside one of its planes. whole: the sphere is that of the model drawn. Three radii: a
++ * billboard's corners reach past its edge */
++static int part_unseen(const glr *r, const float s[4], int whole)
++{
++    const float *m = r->act.mvp, *v = r->act.view, far_cull = r->act.far_cull;
++    int k;
++    if (s[3] <= 0.0f) return 0;
++    if (far_cull > 0.0f) {
++        const float x = v[0] * s[0] + v[4] * s[1] + v[8] * s[2] + v[12], y = v[1] * s[0] + v[5] * s[1] + v[9] * s[2] + v[13];
++        const float z = v[2] * s[0] + v[6] * s[1] + v[10] * s[2] + v[14], reach = far_cull + s[3] + 1.0f;
++        if (x * x + y * y + z * z > reach * reach * 1.00001f || -z > reach) return 1;
++    }
++    for (k = 0; whole && k < 6; k++) {
++        const float sign = k & 1 ? -1.0f : 1.0f;
++        const float a = m[3] + sign * m[k >> 1], b = m[7] + sign * m[4 + (k >> 1)], c = m[11] + sign * m[8 + (k >> 1)];
++        const float d = m[15] + sign * m[12 + (k >> 1)], x = a * s[0], y = b * s[1], z = c * s[2];
++        if (x + y + z + d < -((3.0f * s[3] + 10.0f) * sqrtf(a * a + b * b + c * c) +
++                              1e-5f * (fabsf(x) + fabsf(y) + fabsf(z) + fabsf(d)))) return 1;
++    }
++    return 0;
++}
++#endif
++
++#ifdef MW2_GL12_FAST
++/* The 3D engines queue no polygon that faces away from the eye ((corner 0 - eye) . normal >= 0: 0x1002b9b0, see alpha_pass),
++ * the port draws them all and lets the depth test hide them. Which polygons have a side: not the camera's cards (type 3),
++ * the outlines (2), a flat shadow, a Titanium model. */
++static int one_sided(const glr *r, const mech3d_part *part, const wtb_model *model, const wtb_poly *q, int ti)
++{
++    const int ty = (q->color >> 12) & 15;
++    return model->extended && !r->dos && !ti && !part->shadow && ty != 2 && ty != 3;
++}
++/* corner 0's place and the normal's opposite: the stored one, else the winding's */
++static void poly_side(const wtb_object *o, const wtb_poly *q, float n[3])
++{
++    const wtb_vertex *a = &o->verts[q->idx[0]], *b = &o->verts[q->idx[1]], *c = &o->verts[q->idx[2]];
++    if (q->has_normal) { n[0] = q->normal[0]; n[1] = q->normal[1]; n[2] = q->normal[2]; return; }
++    const float e1[3] = {(float)(b->x - a->x), (float)(b->y - a->y), (float)(b->z - a->z)};
++    const float e2[3] = {(float)(c->x - a->x), (float)(c->y - a->y), (float)(c->z - a->z)};
++    n[0] = e1[1] * e2[2] - e1[2] * e2[1]; n[1] = e1[2] * e2[0] - e1[0] * e2[2]; n[2] = e1[0] * e2[1] - e1[1] * e2[0];
++}
++/* act's eye in the part's own coordinates; 0: none (a part turned inside out, a flat one) */
++static int eye_in_part(const glr *r, const mech3d_part *part, float eye[3])
++{
++    const float *v = r->act.view;
++    float d[3], R[9], det, inv;
++    int k;
++    /* the view turns and moves only: the eye is -(its rotation turned back) x its place; GL z = -game z */
++    for (k = 0; k < 3; k++) d[k] = -(v[k * 4] * v[12] + v[k * 4 + 1] * v[13] + v[k * 4 + 2] * v[14]);
++    d[2] = -d[2];
++    for (k = 0; k < 3; k++) d[k] -= (float)part->pos[k];
++    if (part->has_rot) memcpy(R, part->rot, sizeof R);
++    else {
++        const float cy = cosf(part->yaw * 3.14159265f / 180.0f), sy = sinf(part->yaw * 3.14159265f / 180.0f);
++        const float Y[9] = {cy, 0, sy, 0, 1, 0, -sy, 0, cy};
++        memcpy(R, Y, sizeof R);
++    }
++    {
++        const float c0 = R[4] * R[8] - R[5] * R[7], c1 = R[5] * R[6] - R[3] * R[8], c2 = R[3] * R[7] - R[4] * R[6];
++        det = R[0] * c0 + R[1] * c1 + R[2] * c2;
++        if (!(det > 1e-6f)) return 0;
++        inv = 1.0f / det;
++        eye[0] = inv * (c0 * d[0] + (R[2] * R[7] - R[1] * R[8]) * d[1] + (R[1] * R[5] - R[2] * R[4]) * d[2]);
++        eye[1] = inv * (c1 * d[0] + (R[0] * R[8] - R[2] * R[6]) * d[1] + (R[2] * R[3] - R[0] * R[5]) * d[2]);
++        eye[2] = inv * (c2 * d[0] + (R[1] * R[6] - R[0] * R[7]) * d[1] + (R[0] * R[4] - R[1] * R[3]) * d[2]);
++    }
++    return 1;
++}
++#endif
++
+ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256][3],
+                      texture *const slots[GLR_SLOTS], int camo, int clan, int bounds)
+ {
+@@ -663,7 +777,7 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+     const int test_lit8 = mw2_development_env("MW2_TEST_LIT_8") != NULL;   /* TEST ONLY: colour type 8 lit (the port before) */
+     glr_layer *L = &r->layer[li];
+     size_t cap = 0, n = 0, *count, *pos;
+-    float *buf = NULL, *sph = NULL, *tic = NULL, *tipn = NULL, psph[4] = {0, 0, 0, 0}, mn[3] = {1e30f, 1e30f, 1e30f}, mx[3] = {-1e30f, -1e30f, -1e30f};
++    float *buf = NULL, *sph = NULL, *tic = NULL, *tipn = NULL, psph[4] = {0, 0, 0, 0}, mn[4] = {1e30f, 1e30f, 1e30f}, mx[4] = {-1e30f, -1e30f, -1e30f};   /* (four: a NEON register) */
+     glr_tipoly *tip = NULL;
+     glr_fpoly *fp = NULL;
+     glr_dos_face *dos_faces = NULL;
+@@ -679,8 +793,20 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+     memset(acount, 0, sizeof acount);
+     memset(apos, 0, sizeof apos);
+     r->kl_n[li] = 0;
++    float (*spheres)[4] = NULL;   /* the parts' spheres, [3] < 0: not in the view */
++#ifdef MW2_GL12_FAST
++    if (r->cull && li == GLR_ACTORS && m->part_count > 0) spheres = malloc((size_t)m->part_count * sizeof *spheres);
++    for (pi = 0; spheres && pi < m->part_count; pi++) {
++        const mech3d_part *part = &m->parts[pi];
++        memset(spheres[pi], 0, sizeof spheres[pi]);
++        if (part->hidden || part->moving || part->facing || part->model.object_count <= 0) continue;
++        part_sphere(part, r->dos, spheres[pi]);
++        if (part_unseen(r, spheres[pi], glr_visual_model(r, part) == &part->model)) spheres[pi][3] = -1.0f;
++    }
++#endif
+     for (pi = 0; pi < m->part_count; pi++) {
+         const mech3d_part *part = &m->parts[pi];
++        if (spheres && spheres[pi][3] < 0.0f) continue;
+         if (part->dos_draw_point) {
+             dos_points += li == GLR_ACTORS;
+             continue;
+@@ -696,15 +822,21 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+             else if (r->dos && (o->polys[k].n == 2 || (part->dos_scene_order && o->polys[k].n == 1))) dos_points++;
+         }
+     }
++#ifdef MW2_RB_THREAD
++    size_t buf_cap, sph_cap;
++    buf = rb_block((cap ? cap : 1) * FLOATS_PER_VERTEX * sizeof *buf, &buf_cap);
++    sph = rb_block((cap ? cap : 1) * 4 * sizeof *sph, &sph_cap);
++#else
+     buf = malloc((cap ? cap : 1) * FLOATS_PER_VERTEX * sizeof *buf);
+     sph = malloc((cap ? cap : 1) * 4 * sizeof *sph);
++#endif
+     if (r->ti_slots) {
+         tic = calloc((cap ? cap : 1) * 4, sizeof *tic);
+         tipn = calloc((cap ? cap : 1) * 6, sizeof *tipn);
+     }
+     count = calloc(GLR_BATCHES, sizeof *count);
+     pos = calloc(GLR_BATCHES, sizeof *pos);
+-    if (!buf || !sph || (r->ti_slots && (!tic || !tipn)) || !count || !pos) { free(buf); free(sph); free(tic); free(tipn); free(count); free(pos); return -1; }
++    if (!buf || !sph || (r->ti_slots && (!tic || !tipn)) || !count || !pos) { free(buf); free(sph); free(tic); free(tipn); free(count); free(pos); free(spheres); return -1; }
+ #ifndef MW2_CLASSIC_MAC
+     if (r->dos && (cap || dos_points) && r->dos_gouraud != GLR_DOS_GOURAUD_INTERPOLATED)
+         dos_faces = malloc((cap / 3 + dos_points) * sizeof *dos_faces);
+@@ -721,6 +853,7 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+         }
+         for (pi = 0; pi < m->part_count; pi++) {
+             const mech3d_part *part = &m->parts[pi];
++            if (spheres && spheres[pi][3] < 0.0f) continue;
+             if (part->dos_draw_point) {
+                 if (pass == 1 && dos_faces && li == GLR_ACTORS) {
+                     glr_dos_face *point = &dos_faces[dos_count++];
+@@ -796,9 +929,34 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+              * bit 0x800) -> class 2; other objects (type 0 rocks, buildings) keep their textures */
+             int notex_cls = (li == 1 && part->objtype == 0) || (part->objtype & 0x300) || (part->objtype & 0xf0) == 0x50 ? 1
+                           : (part->objtype & 0x800) ? 2 : 0;
+-            if (pass == 1) { part_sphere(part, r->dos, psph); if (sky) psph[3] = 0; if (mw2_development_env("MW2_DEBUG_SPH")) fprintf(stderr, "sph li%d %s %x %d %.0f %.0f %.0f %.0f\n", li, part->model_name, part->objtype, part->parent_obj, (double)psph[0], (double)psph[1], (double)psph[2], (double)psph[3]); }   /* tests */
++            if (pass == 1) { if (spheres && part->model.object_count > 0) memcpy(psph, spheres[pi], sizeof psph); else part_sphere(part, r->dos, psph); if (sky) psph[3] = 0; if (mw2_development_env("MW2_DEBUG_SPH")) fprintf(stderr, "sph li%d %s %x %d %.0f %.0f %.0f %.0f\n", li, part->model_name, part->objtype, part->parent_obj, (double)psph[0], (double)psph[1], (double)psph[2], (double)psph[3]); }   /* tests */
++            const float part_cy = pass == 1 ? cosf(part->yaw * 3.14159265f / 180.0f) : 1.0f;
++            const float part_sy = pass == 1 ? sinf(part->yaw * 3.14159265f / 180.0f) : 0.0f;
++#ifdef GLR_NEON
++            /* model to GL, by columns: the third row turned over (GL z = -game z), the last column the place */
++            float place[4][4] = {{part_cy, 0, part_sy, 0}, {0, 1, 0, 0}, {part_sy, 0, -part_cy, 0},
++                                 {(float)part->pos[0], (float)world_y, -(float)part->pos[2], 0}};
++            if (part->has_rot) for (j = 0; j < 3; j++) {
++                place[j][0] = part->rot[j]; place[j][1] = part->rot[3 + j]; place[j][2] = -part->rot[6 + j];
++            }
++#endif
++#ifdef MW2_GL12_FAST
++            float part_eye[3];
++            const int sides = spheres != NULL && eye_in_part(r, part, part_eye);
++            const int upright = !part->has_rot ||   /* (not mirrored) */
++                part->rot[0] * (part->rot[4] * part->rot[8] - part->rot[5] * part->rot[7]) - part->rot[1] * (part->rot[3] * part->rot[8] - part->rot[5] * part->rot[6]) +
++                part->rot[2] * (part->rot[3] * part->rot[7] - part->rot[4] * part->rot[6]) > 0.0f;
++#endif
+             for (k = 0; k < o->poly_count; k++) {
+                 const wtb_poly *q = &o->polys[k];
++#ifdef MW2_GL12_FAST
++                if (sides && q->n >= 3 && one_sided(r, part, model, q, ti)) {
++                    const wtb_vertex *a0 = &o->verts[q->idx[0]];
++                    float side[3];
++                    poly_side(o, q, side);
++                    if (((float)a0->x - part_eye[0]) * side[0] + ((float)a0->y - part_eye[1]) * side[1] + ((float)a0->z - part_eye[2]) * side[2] <= 0.0f) continue;
++                }
++#endif
+                 /* In the normal view, the sprite pass draws the running light.
+                  * Image Enhancement draws authored point and line primitives here. */
+                 if (pass == 1 && dos_faces && ((part->dos_scene_order && q->n == 1) || q->n == 2) &&
+@@ -1107,6 +1265,18 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+                         }
+                     }
+                 }
++                float poly_sph[4];
++                memcpy(poly_sph, psph, sizeof poly_sph);
++#ifdef MW2_GL12_FAST
++                if (psph[3] > 0.0f) {   /* the radius' lowest bit: the polygon has one side, the one its winding shows (rb_gl12_world.c) */
++                    uint32_t bits;
++                    float side[3];
++                    poly_side(o, q, side);
++                    memcpy(&bits, &poly_sph[3], sizeof bits);
++                    bits = (bits & ~1u) | (upright && one_sided(r, part, model, q, ti) && face[0] * side[0] + face[1] * side[1] + face[2] * side[2] > 0.0f);
++                    memcpy(&poly_sph[3], &bits, sizeof bits);
++                }
++#endif
+                 /* Rotating collinear edges in float can create a spurious normal. */
+                 const int degenerate = face[0] == 0.0f && face[1] == 0.0f && face[2] == 0.0f;
+                 const float cockpit_cross[3] = {face[0], face[1], -face[2]};
+@@ -1267,8 +1437,9 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+                 }
+                 for (j = 1; j + 1 < q->n; j++) {
+                     int tri[3] = {0, j, j + 1};
+-                    float cy = cosf(part->yaw * 3.14159265f / 180.0f), sy = sinf(part->yaw * 3.14159265f / 180.0f);
++                    const float cy = part_cy, sy = part_sy;
+                     for (a = 0; a < 3; a++) {
++                        int placed = 0;
+                         const wtb_vertex *v = &o->verts[q->idx[tri[a]]];
+                         float *f = buf + pos[batch] * FLOATS_PER_VERTEX;
+                         float nx, ny, nz, rx, rz;
+@@ -1276,13 +1447,24 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+                         float vy = (float)wtb_vertex_y(v, r->dos) + decal_offset[1];
+                         float vz = (float)wtb_vertex_z(v, r->dos) + decal_offset[2];
+                         int c;
+-                        memcpy(sph + pos[batch] * 4, psph, sizeof psph);
++                        memcpy(sph + pos[batch] * 4, poly_sph, sizeof poly_sph);
+                         /* rotate (full matrix when posed, else yaw), place, then GL z = -game z */
+                         if ((model->extended || ti) && (v->normal[0] != 0 || v->normal[1] != 0 || v->normal[2] != 0)) {
+                             nx = v->normal[0]; ny = v->normal[1]; nz = v->normal[2];
+                         } else {
+                             nx = face[0]; ny = face[1]; nz = face[2];
+                         }
++#ifdef GLR_NEON
++                        if (!r->dos && ground_lift == 0.0f) {   /* the plain code below, four at a time and in the same order */
++                            const float32x4_t c0v = vld1q_f32(place[0]), c1v = vld1q_f32(place[1]), c2v = vld1q_f32(place[2]);
++                            const float32x4_t at = vaddq_f32(vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(c0v, vx), c1v, vy), c2v, vz), vld1q_f32(place[3]));
++                            vst1q_f32(f, at);
++                            vst1q_f32(f + 3, vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(c0v, nx), c1v, ny), c2v, nz));   /* (f[6]: set below) */
++                            vst1q_f32(mn, vminq_f32(vld1q_f32(mn), at));
++                            vst1q_f32(mx, vmaxq_f32(vld1q_f32(mx), at));
++                            placed = 1;
++                        } else
++#endif
+                         if (part->has_rot) {
+                             const float *R = part->rot;
+                             if (r->dos && part->node < 0 && !model->extended) {
+@@ -1424,7 +1606,7 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+                          * (bit 0: corner 1 - 2, always; bit 1: corner 2 - 0 when it closes the polygon; bit 2: corner 0 - 1
+                          * when it starts it), so the triangulation's diagonals are not drawn (DOS draws polygon outlines) */
+                         f[12] = (float)(a + 3 * (1 | (j + 2 == q->n ? 2 : 0) | (j == 1 ? 4 : 0)) + 32 * wire_code + (ti ? 256 : 0) + (ti_flat || ti_fx || (hi_card && ((q->color >> 12) == 0xb || ((q->color >> 12) == 0x8 && !test_lit8))) ? 512 : 0) + 2048 * dnib + (pit_o >= 0 ? 65536 * (pit_o + 1) : 0));   /* (+ 512: unlit; + 65536 x (1 + n): the DOS cockpit set's polygon n) */
+-                        for (c = 0; c < 3; c++) {
++                        if (!placed) for (c = 0; c < 3; c++) {
+                             if (f[c] < mn[c]) mn[c] = f[c];
+                             if (f[c] > mx[c]) mx[c] = f[c];
+                         }
+@@ -1496,8 +1678,8 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+         if (b < GLR_SLOTS) L->batch_acount[b] = (int)acount[b];
+     }
+     if (li == GLR_TERRAIN || li == GLR_SKY) {
+-        memcpy(r->layer_min[li], mn, sizeof mn);
+-        memcpy(r->layer_max[li], mx, sizeof mx);
++        memcpy(r->layer_min[li], mn, sizeof r->layer_min[li]);
++        memcpy(r->layer_max[li], mx, sizeof r->layer_max[li]);
+     }
+     if (bounds) {
+         for (int bg = GLR_TERRAIN; bg <= GLR_SKY; bg++) {
+@@ -1516,8 +1698,14 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+     }
+ 
+     /* (the DOS Gouraud fill also reads its polygon from vbo: the program's storage buffer) */
++#ifdef MW2_RB_THREAD
++    rb_buf_give(L->vbo, buf, buf_cap, n * FLOATS_PER_VERTEX * sizeof *buf);
++    rb_buf_give(L->sph_vbo, sph, sph_cap, n * 4 * sizeof *sph);
++    buf = sph = NULL;
++#else
+     rb_buf_data(L->vbo, buf, n * FLOATS_PER_VERTEX * sizeof *buf);
+     rb_buf_data(L->sph_vbo, sph, n * 4 * sizeof *sph);
++#endif
+     if (tic) rb_buf_data(L->tic_vbo, tic, n * 4 * sizeof *tic);
+     free(L->tic); free(L->tipn); free(L->tistat); free(L->tip); free(L->fp);
+     L->tic = tic; L->tipn = tipn; L->tistat = NULL; L->tip = tip; L->tip_n = tip_n;
+@@ -1548,7 +1736,7 @@ static int set_layer(glr *r, int li, const mech3d *m, const uint8_t palette[256]
+         for (b = 0; b < GLR_SLOTS; b++) g_billboards += (int)L->batch_count[GLR_B0 + b] / 6;
+     }
+ #endif
+-    free(buf); free(sph); free(count); free(pos); free(tic); free(tipn); free(tip); free(fp);
++    free(buf); free(sph); free(count); free(pos); free(tic); free(tipn); free(tip); free(fp); free(spheres);
+     return 0;
+ }
+ 
+@@ -1746,6 +1934,16 @@ int glr_set_mech(glr *r, const mech3d *m, const uint8_t palette[256][3],
+ int glr_set_actors(glr *r, const mech3d *m, const uint8_t palette[256][3],
+                    texture *const slots[GLR_SLOTS], int camo, int clan)
+ {
++#ifdef MW2_GL12_FAST
++    r->act.on = 0;
++    if (!r->dos && !r->ti_slots) {   /* built by the view that draws it */
++        r->act.m = *m;
++        memcpy(r->act.palette, palette, sizeof r->act.palette);
++        r->act.slots = slots; r->act.camo = camo; r->act.clan = clan;
++        r->act.on = 1; r->act.built = 0;
++        return 0;
++    }
++#endif
+     return set_layer(r, 1, m, palette, slots, camo, clan, 0);
+ }
+ 
+@@ -1867,7 +2065,14 @@ static int rendition_ground(float *out, const float eye[3], const float view[16]
+     return (int)((f - out) / FLOATS_PER_VERTEX);
+ }
+ 
+-void glr_set_bank0(glr *r, texture *const bank0[GLR_SLOTS]) { if (r) r->bank0 = bank0; }
++void glr_set_bank0(glr *r, texture *const bank0[GLR_SLOTS])
++{
++    if (!r) return;
++    r->bank0 = bank0;
++#ifdef MW2_GL12_FAST
++    r->act.on = 0;   /* a new scene: the parts kept for the last one's views are gone */
++#endif
++}
+ void glr_set_pvr_materials(glr *r, int on) { r->pvr_materials = on; }
+ 
+ void glr_set_skydome(glr *r, const wtb_object *o, texture *const slots[GLR_SLOTS])
+@@ -2947,6 +3152,24 @@ static void alpha_pass(glr *r, const glr_view *v, const float view[16], const fl
+     r->D.u_alpha = 1.0f;
+ }
+ 
++#ifdef MW2_GL12_FAST
++/* the actor layer for a view: built once, and again for another view if parts were left out for the first */
++static void actors_for_view(glr *r, const glr_view *v, const float mvp[16], const float view[16])
++{
++    const int cull = !v->wire && !v->solo && !v->tex_cache && v->ortho_w <= 0;
++    if (!r->act.on) return;
++    if (r->act.built && (!r->act.culled || (cull && r->act.far_cull == v->far_cull && memcmp(r->act.mvp, mvp, sizeof r->act.mvp) == 0 &&
++                                            memcmp(r->act.view, view, sizeof r->act.view) == 0))) return;
++    memcpy(r->act.mvp, mvp, sizeof r->act.mvp);
++    memcpy(r->act.view, view, sizeof r->act.view);
++    r->act.far_cull = v->far_cull;
++    r->cull = cull;
++    set_layer(r, GLR_ACTORS, &r->act.m, (const uint8_t (*)[3])r->act.palette, r->act.slots, r->act.camo, r->act.clan, 0);
++    r->cull = 0;
++    r->act.built = 1; r->act.culled = cull;
++}
++#endif
++
+ static void draw_view(glr *r, const glr_view *v, int x0, int y0, int w, int h, int primary)
+ {
+     for (int li = 0; li < GLR_LAYERS; li++) r->layer[li].dos_depth_bound = 0;
+@@ -3007,6 +3230,9 @@ static void draw_view(glr *r, const glr_view *v, int x0, int y0, int w, int h, i
+     }
+     look_at(view, eye, r->center, ly);
+     mat_mul(mvp, proj, view);
++#ifdef MW2_GL12_FAST
++    actors_for_view(r, v, mvp, view);
++#endif
+ 
+     ll = sqrtf(v->light[0] * v->light[0] + v->light[1] * v->light[1] + v->light[2] * v->light[2]);
+     for (s = 0; s < 3; s++) L[s] = v->light[s] / (ll > 0 ? ll : 1);
+diff --git a/src/rb_gl12.c b/src/rb_gl12.c
+index ce854a8..7bea46b 100644
+--- a/src/rb_gl12.c
++++ b/src/rb_gl12.c
+@@ -16,6 +16,9 @@
+  */
+ #include "development.h"
+ #include "rb_gl12.h"
++#if defined(MW2_GL12_FAST) && defined(__ARM_NEON)
++#include <arm_neon.h>
++#endif
+ 
+ #include <math.h>
+ #include <stdio.h>
+@@ -38,6 +41,7 @@ static int g12_trace, g12_nofog;
+ static int g_captex;
+ static gl12_buf *g_buf;
+ static int g_nbuf, g_capbuf;
++unsigned gl12_presents;
+ static uint8_t *g_st;            /* rb_stream: the frame's transient vertices */
+ static size_t g_stn, g_stcap;
+ static SDL_Window *g_win, *g_own_win;
+@@ -824,6 +828,7 @@ static gl12_var *var_get(rb_tex h, int kind, int param, int tiled)
+             v->ver = t->ver;
+             return v;
+         }
++        gl12_flush();   /* (a batch may still use its tiles) */
+         *pp = v->next; v->next = NULL; var_free(v);   /* stale */
+         break;
+     }
+@@ -875,6 +880,7 @@ void rb_buf_delete(rb_buf h)
+     gl12_buf *b = B(h);
+     if (!b) return;
+     free(b->p);
++    free(b->chunk);
+     memset(b, 0, sizeof *b);
+ }
+ void rb_buf_data(rb_buf h, const void *data, size_t bytes)
+@@ -888,7 +894,10 @@ void rb_buf_data(rb_buf h, const void *data, size_t bytes)
+     }
+     if (bytes) { if (data) memcpy(b->p, data, bytes); else memset(b->p, 0, bytes); }
+     b->n = bytes;
++    b->built = 0;
++    b->born = gl12_presents;
+ }
++gl12_buf *gl12_buf_get(rb_buf h) { return B(h); }
+ void *rb_stream(size_t bytes, size_t *off)
+ {
+     size_t at = (g_stn + 15) & ~(size_t)15;
+@@ -904,6 +913,25 @@ void *rb_stream(size_t bytes, size_t *off)
+     *off = at;
+     return g_st + at;
+ }
++#ifdef MW2_RB_THREAD
++/* rb_buf_data with a block that is ours from now on; *block, *cap: the one it replaces */
++void gl12_buf_take(rb_buf h, void **block, size_t *cap, size_t bytes);
++void gl12_buf_take(rb_buf h, void **block, size_t *cap, size_t bytes)
++{
++    gl12_buf *b = B(h);
++    void *old;
++    size_t oldcap;
++    if (!b) return;
++    old = b->p; oldcap = b->cap;
++    b->p = *block; b->cap = *cap; b->n = bytes;
++    b->built = 0;
++    b->born = gl12_presents;
++    *block = old; *cap = oldcap;
++}
++/* the frame's transient vertices: memory of rb_thread.c's */
++void gl12_stream_use(void *base, size_t bytes);
++void gl12_stream_use(void *base, size_t bytes) { g_st = base; g_stn = bytes; g_stcap = 0; }
++#endif
+ const void *gl12_stream_ptr(size_t off) { return g_st + off; }
+ const void *gl12_buf_ptr(rb_buf h, size_t *bytes)
+ {
+@@ -1260,11 +1288,122 @@ static int g_bvalid;
+ 
+ static int key_eq(const gl12_key *a, const gl12_key *b) { return memcmp(a, b, sizeof *a) == 0; }
+ 
++static gl12_small *g_bs;   /* the batch while g_bsmall: every q in it is 1 */
++static int g_bscap, g_bsmall;
++
++static uint16_t *g_bi;     /* its elements: a vertex that neighbours share is there once, and the driver works on it once */
++static int g_bin, g_bicap, g_fan0, g_fan2;   /* the last triangle's corners 0 and 2, or -1 */
++unsigned gl12_batches = 1;
++
++/* room for n vertices and as many elements */
++static void small_room(int n)
++{
++    if (g_bn + n > g_bscap) g_bs = grow(g_bs, &g_bscap, g_bn + n, sizeof *g_bs);
++    if (g_bin + n > g_bicap) g_bi = grow(g_bi, &g_bicap, g_bin + n, sizeof *g_bi);
++}
++static void small_begin(const gl12_key *k)
++{
++    if (g_bvalid && (!g_bsmall || g_bn > 24000 || (k && k != &g_bk && !key_eq(k, &g_bk)))) gl12_flush();
++    if (!g_bvalid) {   /* (a flush leaves g_bk as it was) */
++        if (k && k != &g_bk) g_bk = *k;
++        g_bvalid = 1; g_bsmall = 1; g_bin = 0; g_fan0 = g_fan2 = -1;
++    }
++}
++gl12_small *gl12_batch_tri(const gl12_key *k)
++{
++    int i;
++    small_begin(k);
++    small_room(3);
++    for (i = 0; i < 3; i++) g_bi[g_bin++] = (uint16_t)(g_bn + i);
++    g_fan0 = g_bn; g_fan2 = g_bn + 2;
++    g_bn += 3;
++    return g_bs + g_fan0;
++}
++gl12_small *gl12_batch_fan(void)
++{
++    small_room(3);
++    g_bi[g_bin] = (uint16_t)g_fan0; g_bi[g_bin + 1] = (uint16_t)g_fan2; g_bi[g_bin + 2] = (uint16_t)g_bn;
++    g_bin += 3;
++    g_fan2 = g_bn;
++    return g_bs + g_bn++;
++}
++#ifdef MW2_GL12_FAST
++static int same_small(const gl12_small *a, const gl12_small *b)
++{
++    uint32_t x[9], y[9], d = 0;
++    int i;
++    memcpy(x, a, sizeof x); memcpy(y, b, sizeof y);
++    for (i = 0; i < 9; i++) d |= x[i] ^ y[i];
++    return d == 0;
++}
++/* the triangle filled last goes on the fan of the one before it, if it does */
++static void small_join(int fan0, int fan2)
++{
++    gl12_small *t = g_bs + g_bn - 3;
++    if (fan0 < 0 || !same_small(t, g_bs + fan0) || !same_small(t + 1, g_bs + fan2)) return;
++    t[0] = t[2];
++    g_bn -= 2;
++    g_bi[g_bin - 3] = (uint16_t)fan0; g_bi[g_bin - 2] = (uint16_t)fan2; g_bi[g_bin - 1] = (uint16_t)(g_bn - 1);
++    g_fan0 = fan0; g_fan2 = g_bn - 1;
++}
++#endif
++
++#ifdef MW2_GL12_FAST
++static void to_small(gl12_small *d, const gl12_vtx *v)
++{
++    int i;
++    memcpy(d->p, v->p, sizeof d->p);
++#if defined(__ARM_NEON) && !defined(__aarch64__)
++    {
++        const uint32x4_t b = vcvtq_u32_f32(vmlaq_n_f32(vdupq_n_f32(0.5f), vminq_f32(vld1q_f32(v->c), vdupq_n_f32(1.0f)), 255.0f));
++        const uint16x4_t h = vmovn_u32(b);
++        vst1_lane_u32((uint32_t *)(void *)d->c, vreinterpret_u32_u8(vmovn_u16(vcombine_u16(h, h))), 0);
++    }
++#else
++    for (i = 0; i < 4; i++) d->c[i] = (uint8_t)(v->c[i] <= 0.0f ? 0.0f : v->c[i] >= 1.0f ? 255.0f : v->c[i] * 255.0f + 0.5f);
++#endif
++    for (i = 0; i < 2; i++) { d->t0[i] = v->t0[i]; d->t1[i] = v->t1[i]; }
++}
++#endif
++
+ void gl12_batch(const gl12_key *k, const gl12_vtx *v, int n)
+ {
++    int small = 0;
+     if (n <= 0) return;
+-    if (g_bvalid && !key_eq(k, &g_bk)) gl12_flush();
+-    if (!g_bvalid) { g_bk = *k; g_bvalid = 1; }
++#ifdef MW2_GL12_FAST
++    {
++        const int unit1 = k->fog || k->env_blend;
++        int i;
++        for (i = 0; i < n && v[i].t0[3] == 1.0f && (!unit1 || v[i].t1[3] == 1.0f); i++) {}
++        small = i == n;
++    }
++#endif
++#ifdef MW2_GL12_FAST
++    if (small && n < 24000) {
++        int i, j;
++        if (k->line_width || n % 3) {
++            small_begin(k);
++            small_room(n);
++            for (i = 0; i < n; i++) { to_small(&g_bs[g_bn + i], &v[i]); g_bi[g_bin++] = (uint16_t)(g_bn + i); }
++            g_bn += n;
++            g_fan0 = -1;
++            return;
++        }
++        for (i = 0; i < n; i += 3) {
++            int f0, f2;
++            gl12_small *d;
++            small_begin(i ? &g_bk : k);
++            f0 = g_fan0; f2 = g_fan2;
++            d = gl12_batch_tri(&g_bk);
++            for (j = 0; j < 3; j++) to_small(&d[j], &v[i + j]);
++            small_join(f0, f2);
++        }
++        return;
++    }
++    small = 0;
++#endif
++    if (g_bvalid && (small != g_bsmall || !key_eq(k, &g_bk))) gl12_flush();
++    if (!g_bvalid) { g_bk = *k; g_bvalid = 1; g_bsmall = small; }
+     g_bv = grow(g_bv, &g_bcap, g_bn + n, sizeof *g_bv);
+     memcpy(g_bv + g_bn, v, (size_t)n * sizeof *v);
+     g_bn += n;
+@@ -1297,19 +1436,58 @@ static int bind_unit0(const gl12_key *k)
+     return 1;
+ }
+ 
+-static void draw_arrays(const gl12_vtx *v, int n, int prim, int tc1)
++/* the components to send of unit 0's (which 0) or unit 1's coordinates: 2 when every q is 1 (r is always 0) */
++static int tc_size(const gl12_vtx *v, int n, int which)
+ {
+-    glVertexPointer(4, GL_FLOAT, (GLsizei)sizeof *v, v->p);
+-    glColorPointer(4, GL_FLOAT, (GLsizei)sizeof *v, v->c);
++#ifdef MW2_GL12_FAST
++    int i;
++    for (i = 0; i < n; i++) if ((which ? v[i].t1[3] : v[i].t0[3]) != 1.0f) return 4;
++    return 2;
++#else
++    (void)v; (void)n; (void)which;
++    return 4;
++#endif
++}
++
++/* tc1: unit 1's coordinates 0 not sent, 1 on unit 1, 2 on unit 0 */
++static void draw_from(const float *p, const void *c, GLenum ctype, const float *t0, const float *t1, int size0, int size1,
++                      size_t stride, const uint16_t *elements, int n, int prim, int tc1)
++{
++    const GLsizei st = (GLsizei)stride;
++#ifdef MW2_GL12_FAST
++    /* (the batch lies at one place: its arrays are named again only when something about them changes) */
++    static struct { const void *p, *c, *t0, *t1; size_t stride; int size0, size1, tc1; } was;
++    if (elements && was.p == p && was.c == c && was.t0 == t0 && was.t1 == t1 && was.stride == stride && was.size0 == size0 &&
++        was.size1 == size1 && was.tc1 == tc1) {
++        glDrawElements((GLenum)prim, n, GL_UNSIGNED_SHORT, elements);
++        return;
++    }
++    was.p = p; was.c = c; was.t0 = t0; was.t1 = t1; was.stride = stride; was.size0 = size0; was.size1 = size1; was.tc1 = tc1;
++#endif
++    glVertexPointer(4, GL_FLOAT, st, p);
++    glColorPointer(4, ctype, st, c);
+     client_active(0);
+-    glTexCoordPointer(4, GL_FLOAT, (GLsizei)sizeof *v, tc1 == 2 ? v->t1 : v->t0);
++    glTexCoordPointer(tc1 == 2 ? size1 : size0, GL_FLOAT, st, tc1 == 2 ? t1 : t0);
+     if (g12_units > 1) {
+         client_active(1);
+-        if (tc1 == 1) { if (C.carr1 != 1) { glEnableClientState(GL_TEXTURE_COORD_ARRAY); C.carr1 = 1; } glTexCoordPointer(4, GL_FLOAT, (GLsizei)sizeof *v, v->t1); }
++        if (tc1 == 1) { if (C.carr1 != 1) { glEnableClientState(GL_TEXTURE_COORD_ARRAY); C.carr1 = 1; } glTexCoordPointer(size1, GL_FLOAT, st, t1); }
+         else if (C.carr1 != 0) { glDisableClientState(GL_TEXTURE_COORD_ARRAY); C.carr1 = 0; }
+         client_active(0);
+     }
+-    glDrawArrays((GLenum)prim, 0, n);
++    if (elements) glDrawElements((GLenum)prim, n, GL_UNSIGNED_SHORT, elements);
++    else glDrawArrays((GLenum)prim, 0, n);
++}
++
++static void draw_arrays(const gl12_vtx *v, int n, int prim, int tc1)
++{
++    draw_from(v->p, v->c, GL_FLOAT, v->t0, v->t1, tc1 == 2 ? 4 : tc_size(v, n, 0), tc1 ? tc_size(v, n, 1) : 4, sizeof *v, NULL, n, prim, tc1);
++}
++
++static void draw_batch(int n, int prim, int tc1)
++{
++    const GLenum ctype = GL_UNSIGNED_BYTE;
++    if (g_bsmall) draw_from(g_bs->p, g_bs->c, ctype, g_bs->t0, g_bs->t1, 2, 2, sizeof *g_bs, g_bi, g_bin, prim, tc1);
++    else draw_arrays(g_bv, n, prim, tc1);
+ }
+ 
+ void gl12_flush(void)
+@@ -1319,6 +1497,7 @@ void gl12_flush(void)
+     int fog, dfunc, blend, prim, n = g_bn, two_pass_fog = 0;
+     if (!g_bvalid || n <= 0) { g_bvalid = 0; g_bn = 0; return; }
+     g_bvalid = 0; g_bn = 0;
++    gl12_batches++;
+     t = cur_target();
+     /* the target's viewport and scissor (the back buffer may be larger than the target: clip to it) */
+     if (!k->own_vp) {   /* (own_vp: a blit / a target's picture put back - the caller set them) */
+@@ -1341,7 +1520,7 @@ void gl12_flush(void)
+         if (C.bound[0] != (fog == GF_TABLE ? g_fogtab : g_fogramp)) bind1d(0, fog == GF_TABLE ? g_fogtab : g_fogramp);
+         tex_env(0, GL_DECAL);
+         set_blend(blend);
+-        draw_arrays(g_bv, n, prim, 2);
++        draw_batch(n, prim, 2);
+         return;
+     }
+     bind_unit0(k);
+@@ -1366,17 +1545,24 @@ void gl12_flush(void)
+         } else tex_enable(1, 0, 0);
+     } else two_pass_fog = fog != GF_NONE;
+     set_blend(blend);
+-    draw_arrays(g_bv, n, prim, g12_units > 1 && (fog || k->env_blend) ? 1 : 0);
++    draw_batch(n, prim, g12_units > 1 && (fog || k->env_blend) ? 1 : 0);
+     if (two_pass_fog) {   /* one texture unit: the fog over what was drawn, at the same depth (a blended polygon's by its
+                            * vertex alpha: approximate) */
+         int i;
+-        for (i = 0; i < n; i++) { g_bv[i].c[0] = g_bv[i].c[1] = g_bv[i].c[2] = 1.0f; if (blend == RB_BLEND_OFF) g_bv[i].c[3] = 1.0f; }
++        for (i = 0; i < n; i++) {
++            if (g_bsmall) {
++                const uint8_t one = 255;
++                g_bs[i].c[0] = g_bs[i].c[1] = g_bs[i].c[2] = one; if (blend == RB_BLEND_OFF) g_bs[i].c[3] = one;
++                continue;
++            }
++            g_bv[i].c[0] = g_bv[i].c[1] = g_bv[i].c[2] = 1.0f; if (blend == RB_BLEND_OFF) g_bv[i].c[3] = 1.0f;
++        }
+         tex_enable(0, 0, 1);
+         bind1d(0, fog == GF_TABLE ? g_fogtab : g_fogramp);
+         set_alpha(0, 0);
+         set_blend(RB_BLEND_ALPHA);
+         set_depth(C.dtest, 0, GL_EQUAL);
+-        draw_arrays(g_bv, n, prim, 2);
++        draw_batch(n, prim, 2);
+         tex_enable(0, 0, 0);
+         C.bound[0] = 0;
+     }
+@@ -1436,6 +1622,32 @@ static void tiled_draw(const gl12_key *k0, gl12_var *var, int vw, int vh, int rs
+         }
+         xs[0] = lo[0]; nx = 1 + cuts(lo[0], hi[0], vw, var, 0, rs, xs + 1, 64); xs[nx++] = hi[0];
+         ys[0] = lo[1]; ny = 1 + cuts(lo[1], hi[1], vh, var, 1, rt, ys + 1, 64); ys[ny++] = hi[1];
++#ifdef MW2_GL12_FAST
++        if (nx == 2 && ny == 2 && v[tri].t1[3] == 1.0f) {   /* (the code below for a triangle in one tile) */
++            const float mx = 0.5f * (xs[0] + xs[1]), my = 0.5f * (ys[0] + ys[1]);
++            const long px = rs ? (long)floorf(mx / (float)vw) : 0, py = rt ? (long)floorf(my / (float)vh) : 0;
++            const float lx = mx - (float)(px * vw), ly = my - (float)(py * vh);
++            const gl12_tile *g;
++            gl12_small *d;
++            gl12_key k = *k0;
++            float ox, oy;
++            for (i = 0; i + 1 < var->ntx && lx >= (float)var->t[i + 1].x0; i++) {}
++            for (j = 0; j + 1 < var->nty && ly >= (float)var->t[(j + 1) * var->ntx].y0; j++) {}
++            g = &var->t[j * var->ntx + i];
++            ox = (float)(px * vw + g->x0 - 1); oy = (float)(py * vh + g->y0 - 1);
++            k.tile_tex = (int)g->id;
++            small_begin(&k);
++            i = g_fan0; j = g_fan2;
++            d = gl12_batch_tri(&g_bk);
++            for (c = 0; c < 3; c++, d++) {
++                to_small(d, &v[tri + c]);
++                d->t0[0] = (P[c].x - ox) / (float)g->pw; d->t0[1] = (P[c].y - oy) / (float)g->ph;
++                d->t1[0] = v[tri].t1[0]; d->t1[1] = 0.0f;
++            }
++            small_join(i, j);
++            continue;
++        }
++#endif
+         for (j = 0; j + 1 < ny; j++)
+             for (i = 0; i + 1 < nx; i++) {
+                 cutv A[12], Bq[12];
+@@ -1483,6 +1695,7 @@ static void tile_bind_params(gl12_var *var, int min, int mag)
+             tile->mag == (mag == RB_LINEAR ? GL_LINEAR : GL_NEAREST) &&
+             tile->ws == GL_CLAMP_TO_EDGE && tile->wt == GL_CLAMP_TO_EDGE &&
+             (!g12_lodok || tile->base == -1)) continue;
++        gl12_flush();   /* (what is batched was meant for the tile as it was) */
+         bind2d(0, tile->id);
+         tile_params(tile, min, mag, GL_CLAMP_TO_EDGE, GL_CLAMP_TO_EDGE, -1);
+     }
+@@ -1493,7 +1706,7 @@ void gl12_tiled_tris(const gl12_key *k, rb_tex h, const gl12_vtx *v, int n)
+     gl12_tex *t = gl12_T(h);
+     gl12_var *var;
+     int kk = k->var, k2 = kk == GV_SHARP || kk == GV_SHARP_SQRTA ? (k->param < 1 ? 1 : k->param) : 1, i;
+-    gl12_vtx *w;
++    gl12_vtx *w, few[48];
+     gl12_key kt = *k;
+     if (!t || !t->rgba) return;
+     if (direct_ok(t, kk, k->param)) {   /* a power of two within the limit: drawn as it is */
+@@ -1502,15 +1715,19 @@ void gl12_tiled_tris(const gl12_key *k, rb_tex h, const gl12_vtx *v, int n)
+     }
+     var = var_get(h, kk, k->param, 1);
+     if (!var) return;
+-    w = malloc((size_t)n * sizeof *w);
++    w = n <= 48 ? few : malloc((size_t)n * sizeof *w);
+     if (!w) return;
+     for (i = 0; i < n; i++) { w[i] = v[i]; w[i].t0[0] = v[i].t0[0] * (float)(t->w * k2); w[i].t0[1] = v[i].t0[1] * (float)(t->h * k2); }
++#ifndef MW2_GL12_FAST
+     gl12_flush();
++#endif
+     tile_bind_params(var, t->min, t->mag);
+     kt.tex = 0;
+     tiled_draw(&kt, var, t->w * k2, t->h * k2, t->ws == RB_REPEAT, t->wt == RB_REPEAT, w, n, 0.0f, 0.0f);
++#ifndef MW2_GL12_FAST
+     gl12_flush();
+-    free(w);
++#endif
++    if (w != few) free(w);
+ }
+ 
+ /* ---- blits, read-back, the frame */
+@@ -1590,6 +1807,7 @@ void rb_present(void)
+     cur_target();
+     resident(g_win_tex);
+     SDL_GL_SwapWindow(g_win);
++    gl12_presents++;
+     g12_tex[g_win_tex].valid = 0;   /* (the back buffer's contents are undefined after the swap) */
+     g_dirty = 0;
+     g_stn = 0;   /* the frame's transient vertices */
+diff --git a/src/rb_gl12.h b/src/rb_gl12.h
+index 8ae0be9..6f14e7d 100644
+--- a/src/rb_gl12.h
++++ b/src/rb_gl12.h
+@@ -10,6 +10,9 @@
+ #ifndef MW2_RB_GL12_H
+ #define MW2_RB_GL12_H
+ 
++#ifdef MW2_RB_THREAD
++#include "rb_thread.h"   /* (the calls of rb.h defined here get other names) */
++#endif
+ #include "rb.h"
+ #include "rb_shaders.h"
+ #include "sdlcompat.h"
+@@ -107,10 +110,36 @@ typedef struct {
+     gl12_var *store;       /* rows bottom first (glCopyTexSubImage2D) */
+ } gl12_tex;
+ 
+-typedef struct { void *p; size_t n, cap; int live; } gl12_buf;
++#define GL12_CHUNK 8   /* triangles */
++typedef struct { float c[3], r; } gl12_chunk;   /* a sphere round GL12_CHUNK triangles; r < 0: not to be skipped */
++typedef struct {
++    void *p; size_t n, cap; int live;
++    gl12_chunk *chunk; size_t nchunk; int built;   /* MW2_GL12_FAST: bounds of this upload, once made */
++    unsigned born;                                 /* gl12_presents at the upload */
++} gl12_buf;
++extern unsigned gl12_presents;                      /* the frames shown so far */
+ 
+ /* one vertex as sent: clip position, colour, texture unit 0 and unit 1 coordinates (s, t, r, q) */
+ typedef struct { float p[4], c[4], t0[4], t1[4]; } gl12_vtx;
++/* the same where both q are 1: a driver with a thread of its own copies every vertex at the draw */
++typedef struct { float p[4], t0[2], t1[2]; uint8_t c[4]; } gl12_small;
++
++/* MW2_GL12_FAST (drivers that take two-component texture coordinates faster than four): 1 when the PowerVR fog index
++ * density / z of a triangle with these view depths may be computed at its corners, 0 when it is needed per pixel.
++ * Between depths a < b the index interpolated from the corners is too high by at most
++ * density (1 / sqrt(a) - 1 / sqrt(b))^2 <= density (b - a)^2 / (4 a^2 b). The fog is at most 256 x 2^(-index / 128), so
++ * one step of the index changes it by at most 2 ln 2 = 1.387. From index 1152 there is no fog. */
++#define GL12_FOG_STEPS 4.0f   /* the largest error taken, in steps of 256 */
++static inline int gl12_fog_at_corners(float density, const float z[3])
++{
++    float a = z[0] < z[1] ? z[0] : z[1], b = z[0] > z[1] ? z[0] : z[1], d;
++    if (z[2] < a) a = z[2];
++    if (z[2] > b) b = z[2];
++    if (!(a >= 1.0f)) return 0;   /* reaches the viewer's plane */
++    if (density >= 1152.0f * b) return 1;
++    d = b - a;
++    return 1.387f * density * d * d <= GL12_FOG_STEPS * 4.0f * a * a * b;
++}
+ 
+ /* a batch's fixed-function state (everything a triangle class sets) */
+ enum { GF_NONE, GF_TABLE, GF_RAMP };   /* unit 1 fog: the PowerVR table (s/q = density / z), a ramp (s/q = fog) */
+@@ -119,6 +148,7 @@ typedef struct {
+     int lod;                      /* -1, else the mip level (GL_TEXTURE_BASE/MAX_LEVEL; Matrox's bands) */
+     int alpha_func; float alpha_ref;   /* GL_GEQUAL / GL_GREATER / 0 (off) */
+     int fog;                      /* GF_* */
++    int fog_proj;                 /* MW2_GL12_FAST: unit 1 needs its q (such triangles get batches of their own) */
+     int stipple;                  /* 0 none, 1 the pixels (x + y) even, 2 odd */
+     int line_width;               /* GL_LINES at this width, or zero for triangles */
+     int offset_fill;              /* glPolygonOffset(1, 1) on the fill (the wireframe's insides) */
+@@ -157,8 +187,14 @@ extern int g12_maxtex, g12_units, g12_lodok, g12_exact_spans, g12_npot;
+ gl12_tex *gl12_T(rb_tex t);
+ int gl12_exact_extent(int size);
+ const void *gl12_buf_ptr(rb_buf b, size_t *bytes);   /* a bound vertex buffer's data (RB_STREAM: the frame's) */
++gl12_buf *gl12_buf_get(rb_buf b);                    /* NULL: none such */
+ const void *gl12_stream_ptr(size_t off);
+ void gl12_batch(const gl12_key *k, const gl12_vtx *v, int n);   /* triangles (or lines), drawn in order */
++/* the same for one triangle, the caller filling its three vertices; k NULL: the last call's */
++gl12_small *gl12_batch_tri(const gl12_key *k);
++/* a triangle of the last one's corner 0, its corner 2 and one new vertex: only while gl12_batches is what it was */
++gl12_small *gl12_batch_fan(void);
++extern unsigned gl12_batches;   /* counts the flushes */
+ void gl12_flush(void);
+ void gl12_fog_table(const float rgb[3], int kind);   /* the fog texture's colour and table (GF_TABLE / GF_RAMP) */
+ int  gl12_fog_size(void);                            /* its entries (the table's index range) */
+diff --git a/src/rb_gl12_world.c b/src/rb_gl12_world.c
+index ae65659..e56fe47 100644
+--- a/src/rb_gl12_world.c
++++ b/src/rb_gl12_world.c
+@@ -22,6 +22,9 @@
+ #include "dos_raster.h"
+ #include "wtb.h"
+ 
++#if defined(MW2_GL12_FAST) && defined(__ARM_NEON)
++#include <arm_neon.h>
++#endif
+ #include <math.h>
+ #include <stdio.h>
+ #include <limits.h>
+@@ -49,8 +52,19 @@ static float dos_cockpit_depth(int rank)
+ static const float *g_v0, *g_v1, *g_v2, *g_sb;   /* the bound buffers (vertex 0 at index 0), the storage buffer */
+ static size_t g_n0, g_n1, g_n2, g_nsb;           /* their sizes in vertices (floats for the storage buffer) */
+ 
++static int g_sph_known, g_sph_out;   /* the last sphere's view-distance test in this draw (a part's corners share one) */
++static float g_sph_last[4];
++
+ static void mat4v(const float *m, const float v[4], float o[4])
+ {
++#if defined(MW2_GL12_FAST) && defined(__ARM_NEON) && !defined(__aarch64__)
++    /* the same operations in the same order (the Cortex-A9's VMLA rounds the product, as the plain code does) */
++    float32x4_t s = vmulq_n_f32(vld1q_f32(m), v[0]);
++    s = vmlaq_n_f32(s, vld1q_f32(m + 4), v[1]);
++    s = vmlaq_n_f32(s, vld1q_f32(m + 8), v[2]);
++    vst1q_f32(o, vmlaq_n_f32(s, vld1q_f32(m + 12), v[3]));
++    return;
++#endif
+     int r;
+     for (r = 0; r < 4; r++) o[r] = m[r] * v[0] + m[4 + r] * v[1] + m[8 + r] * v[2] + m[12 + r] * v[3];
+ }
+@@ -159,9 +173,14 @@ static void vertex_stage(int vid, int i, wv *o, dos_polygon_depth_cache *depth)
+     }
+     o->sphere_culled = 0;
+     if (F->u_far > 0.0f && sph[3] > 0.0f) {   /* the view distance */
+-        float sc4[4] = {sph[0], sph[1], sph[2], 1.0f}, sc[4], rr = F->u_far + sph[3];
+-        mat4v(F->u_view, sc4, sc);
+-        if (sc[0] * sc[0] + sc[1] * sc[1] + sc[2] * sc[2] > rr * rr || -sc[2] - sph[3] > F->u_far) {
++        if (!g_sph_known || memcmp(g_sph_last, sph, sizeof g_sph_last) != 0) {
++            float sc4[4] = {sph[0], sph[1], sph[2], 1.0f}, sc[4], rr = F->u_far + sph[3];
++            mat4v(F->u_view, sc4, sc);
++            g_sph_out = sc[0] * sc[0] + sc[1] * sc[1] + sc[2] * sc[2] > rr * rr || -sc[2] - sph[3] > F->u_far;
++            memcpy(g_sph_last, sph, sizeof g_sph_last);
++            g_sph_known = 1;
++        }
++        if (g_sph_out) {
+             o->clip[0] = o->clip[1] = o->clip[2] = 2.0f; o->clip[3] = 1.0f;
+             o->sphere_culled = 1;
+         }
+@@ -1578,7 +1597,7 @@ static void world_tri(const wv *v0, const wv *v1, const wv *v2)
+     int i, c;
+     gl12_key k = g_k;
+     if (fl->dos_far) return;
+-#ifdef MW2_CLASSIC_MAC
++#if defined(MW2_CLASSIC_MAC) || defined(MW2_GL12_FAST)
+     /* Reject invisible triangles before CPU lighting and texture setup. The
+      * exact DOS span path works on the entire fan and needs its first corner. */
+     if ((!g12_exact_spans || F->u_dos == 0) && D->u_wire[3] <= 0.0f) {
+@@ -1810,6 +1829,11 @@ static void world_tri(const wv *v0, const wv *v1, const wv *v2)
+             const float K = F->u_fog_density / 2048.0f;
+             k.fog = GF_TABLE;
+             gl12_fog_table(F->u_fog_color, GF_TABLE);
++#ifdef MW2_GL12_FAST
++            k.fog_proj = !gl12_fog_at_corners(F->u_fog_density, fz);
++            if (!k.fog_proj) for (i = 0; i < 3; i++) o[i].t1[0] = K / fz[i];   /* (q stays 1) */
++            else
++#endif
+             for (i = 0; i < 3; i++) { o[i].t1[0] = K; o[i].t1[3] = fz[i]; }
+         }
+         if (textured && D->u_mga_lod && g12_lodok) { band_split(&k, o, fz); return; }
+@@ -1817,6 +1841,411 @@ static void world_tri(const wv *v0, const wv *v1, const wv *v2)
+     }
+ }
+ 
++#ifdef MW2_GL12_FAST
++/* the edge code's 1024 (vertex_stage's e >= 1024; above it the damage x 2048 and the cockpit piece x 65536) */
++static int is_billboard(const float *v) { return ((int)(v[12] + 0.5f) & 1024) != 0; }
++
++/* The bounds of a buffer's triangles as they are, GL12_CHUNK at a time: built when an upload is drawn a second time
++ * (the static world; the actors' buffer changes every frame). NULL: none */
++static const gl12_chunk *chunks(gl12_buf *b)
++{
++    size_t n, k, i;
++    if (!b || b->born == gl12_presents) return NULL;
++    if (b->built) return b->chunk;
++    b->built = 1;
++    n = b->n / (FPV * 4) / (3 * GL12_CHUNK);
++    free(b->chunk);
++    b->chunk = n ? malloc(n * sizeof *b->chunk) : NULL;
++    b->nchunk = b->chunk ? n : 0;
++    for (k = 0; k < b->nchunk; k++) {
++        const float *v = (const float *)b->p + k * 3 * GL12_CHUNK * FPV;
++        gl12_chunk *c = &b->chunk[k];
++        float mn[3] = {v[0], v[1], v[2]}, mx[3] = {v[0], v[1], v[2]}, r2 = 0;
++        int j, whole = 1;
++        for (i = 0; i < 3 * GL12_CHUNK; i++) {
++            const float *p = v + i * FPV;
++            for (j = 0; j < 3; j++) { if (p[j] < mn[j]) mn[j] = p[j]; if (p[j] > mx[j]) mx[j] = p[j]; }
++            if (is_billboard(p)) whole = 0;   /* a billboard: its corners are made on screen */
++        }
++        for (j = 0; j < 3; j++) c->c[j] = 0.5f * (mn[j] + mx[j]);
++        for (i = 0; i < 3 * GL12_CHUNK; i++) {
++            const float *p = v + i * FPV, d[3] = {p[0] - c->c[0], p[1] - c->c[1], p[2] - c->c[2]}, d2 = dot3(d, d);
++            if (d2 > r2) r2 = d2;
++        }
++        c->r = whole ? sqrtf(r2) * 1.001f + 1.0f : -1.0f;
++    }
++    return b->chunk;
++}
++
++/* The same for the buffer of the parts' spheres (one for each vertex): the sphere all of a chunk's vertices share; r < 0:
++ * they differ */
++static const gl12_chunk *sphere_chunks(gl12_buf *b)
++{
++    size_t n, k, i;
++    if (!b || b->born == gl12_presents) return NULL;
++    if (b->built) return b->chunk;
++    b->built = 1;
++    n = b->n / 16 / (3 * GL12_CHUNK);
++    free(b->chunk);
++    b->chunk = n ? malloc(n * sizeof *b->chunk) : NULL;
++    b->nchunk = b->chunk ? n : 0;
++    for (k = 0; k < b->nchunk; k++) {
++        const float *s = (const float *)b->p + k * 3 * GL12_CHUNK * 4;
++        for (i = 1; i < 3 * GL12_CHUNK && memcmp(s, s + i * 4, 16) == 0; i++) {}
++        memcpy(b->chunk[k].c, s, sizeof b->chunk[k].c);
++        b->chunk[k].r = i == 3 * GL12_CHUNK ? s[3] : -1.0f;
++    }
++    return b->chunk;
++}
++
++/* 1 when a sphere lies wholly outside one of the view's six planes (pl: their a, b, c, d and the normal's length; the last
++ * two planes repeat the first) */
++static int outside(const gl12_chunk *s, float pl[5][8])
++{
++    int k;
++    if (s->r < 0.0f) return 0;
++#ifdef __ARM_NEON
++    {
++        uint32x4_t any = vdupq_n_u32(0);
++        uint32x2_t h;
++        for (k = 0; k < 8; k += 4) {
++            const float32x4_t x = vmulq_n_f32(vld1q_f32(pl[0] + k), s->c[0]), y = vmulq_n_f32(vld1q_f32(pl[1] + k), s->c[1]);
++            const float32x4_t z = vmulq_n_f32(vld1q_f32(pl[2] + k), s->c[2]), d = vld1q_f32(pl[3] + k);
++            const float32x4_t dist = vaddq_f32(vaddq_f32(vaddq_f32(x, y), z), d);
++            const float32x4_t size = vaddq_f32(vaddq_f32(vaddq_f32(vabsq_f32(x), vabsq_f32(y)), vabsq_f32(z)), vabsq_f32(d));
++            const float32x4_t reach = vmlaq_n_f32(vmulq_n_f32(vld1q_f32(pl[4] + k), s->r), size, 1e-5f);
++            any = vorrq_u32(any, vcltq_f32(dist, vnegq_f32(reach)));
++        }
++        h = vorr_u32(vget_low_u32(any), vget_high_u32(any));
++        return vget_lane_u32(vpmax_u32(h, h), 0) != 0;
++    }
++#else
++    for (k = 0; k < 6; k++) {
++        const float x = pl[0][k] * s->c[0], y = pl[1][k] * s->c[1], z = pl[2][k] * s->c[2];
++        if (x + y + z + pl[3][k] < -(s->r * pl[4][k] + 1e-5f * (fabsf(x) + fabsf(y) + fabsf(z) + fabsf(pl[3][k])))) return 1;
++    }
++    return 0;
++#endif
++}
++
++/* a triangle's clip positions; 1 when it lies wholly outside one side of the view */
++static int clip_corners(const float *m, const float *v, const float *sph, float c[3][4])
++{
++    int j, k;
++#if defined(__ARM_NEON) && !defined(__aarch64__)
++    const float32x4_t m0 = vld1q_f32(m), m1 = vld1q_f32(m + 4), m2 = vld1q_f32(m + 8), m3 = vld1q_f32(m + 12);
++    uint32x4_t hi = vdupq_n_u32(~0u), lo = hi;
++    uint32x2_t h, away = vdup_n_u32(0);
++    float32x4_t at[3];
++    for (j = 0; j < 3; j++) {
++        const float *p = v + j * FPV;
++        const float32x2_t xy = vld1_f32(p), zz = vld1_dup_f32(p + 2);
++        const float32x4_t s = vaddq_f32(vmlaq_lane_f32(vmlaq_lane_f32(vmulq_lane_f32(m0, xy, 0), m1, xy, 1), m2, zz, 0), m3);
++        const float32x4_t w = vdupq_lane_f32(vget_high_f32(s), 1);
++        hi = vandq_u32(hi, vcgtq_f32(s, w));
++        lo = vandq_u32(lo, vcltq_f32(s, vnegq_f32(w)));
++        vst1q_f32(c[j], s);
++        at[j] = s;
++    }
++    if (sph) {   /* turned away (its area on the screen, by x, y and w: any w) and of one side (glr.c: the radius' lowest bit) */
++        const float32x2_t a = vget_low_f32(at[0]), b = vget_low_f32(at[1]), d = vget_low_f32(at[2]);
++        const float32x2_t t0 = vmul_f32(b, vrev64_f32(d)), t1 = vmul_f32(d, vrev64_f32(a)), t2 = vmul_f32(a, vrev64_f32(b));
++        const float32x2x2_t u = vtrn_f32(t0, t1), w = vtrn_f32(vget_high_f32(at[0]), vget_high_f32(at[1]));
++        float32x2_t area = vmul_f32(vsub_f32(u.val[0], u.val[1]), w.val[1]);
++        area = vmla_lane_f32(vpadd_f32(area, area), vsub_f32(t2, vrev64_f32(t2)), vget_high_f32(at[2]), 1);
++        away = vand_u32(vcle_f32(area, vdup_n_f32(0.0f)), vtst_u32(vld1_dup_u32((const uint32_t *)(const void *)(sph + 3)), vdup_n_u32(1)));
++    }
++    hi = vsetq_lane_u32(0, vorrq_u32(hi, lo), 3);   /* (w itself is no side) */
++    hi = vcombine_u32(vget_low_u32(hi), vorr_u32(vget_high_u32(hi), vdup_lane_u32(away, 0)));
++    h = vorr_u32(vget_low_u32(hi), vget_high_u32(hi));
++    (void)k;
++    return vget_lane_u32(vpmax_u32(h, h), 0) != 0;
++#else
++    (void)sph;
++    for (j = 0; j < 3; j++) {
++        const float p[4] = {v[j * FPV], v[j * FPV + 1], v[j * FPV + 2], 1.0f};
++        mat4v(m, p, c[j]);
++    }
++    for (k = 0; k < 3; k++)
++        if ((c[0][k] > c[0][3] && c[1][k] > c[1][3] && c[2][k] > c[2][3]) ||
++            (c[0][k] < -c[0][3] && c[1][k] < -c[1][3] && c[2][k] < -c[2][3])) return 1;
++    return 0;
++#endif
++}
++
++static int ifloor(float v) { const int i = (int)v; return i - (v < (float)i); }
++
++/* vertex_stage for a corner of the 3D looks that is no billboard and within the view distance, its clip position known:
++ * the same values, without what only the DOS look reads */
++static void stage_3d(int i, const float clip[4], wv *o)
++{
++    const rb_world_frame *F = &G.F;
++    const float *a = g_v0 + (size_t)i * FPV;
++    static const float Z[4];
++    const float *sph = g_v1 && (size_t)i < g_n1 ? g_v1 + (size_t)i * 4 : Z, *tc = g_v2 && (size_t)i < g_n2 ? g_v2 + (size_t)i * 4 : Z;
++    const float p[4] = {a[0], a[1], a[2], 1.0f};
++    float q[4];
++    int e = (int)(a[12] + 0.5f) & 65535, j;
++    for (j = 0; j < 4; j++) { o->clip[j] = clip[j]; o->sph[j] = sph[j]; }
++    o->ranked_depth = -2.0f; o->dkey = -1.0f;
++    o->cockpit_rank = NOT_COCKPIT;
++    o->bb = o->dos_far = o->sphere_culled = o->screen_dither = 0;
++    o->dnib = e / 2048; e &= 2047;
++    o->tif = 0;
++    if (e >= 512) { o->tif |= 2; e -= 512; }
++    if (e >= 256) { o->tif |= 1; e -= 256; }
++    mat4v(F->u_view, p, q);
++    for (j = 0; j < 3; j++) {
++        o->viewpos[j] = q[j]; o->world[j] = p[j]; o->normal[j] = a[3 + j]; o->color[j] = a[8 + j]; o->tic[j] = tc[j];
++    }
++    o->tivf = 1.0f;
++    if (F->u_tifog[0] > 0.5f) {
++        float vz = -q[2] > 1.0f ? -q[2] : 1.0f, d = F->u_tifog[1] > 0.0f ? 1.0f - (vz / F->u_tifog[1] < 1.0f ? vz / F->u_tifog[1] : 1.0f) : 1.0f;
++        o->tivf = 1.0f - d * F->u_tifog[3];
++    }
++    o->uv[0] = a[6]; o->uv[1] = a[7];
++    o->texsel = ifloor(a[11] + 0.5f);
++    o->ticm = (int)(tc[3] + 0.5f);
++    j = e / 32; e -= j * 32;
++    o->emask = (e / 3) | (j << 3);
++}
++
++/* 1 when a part's sphere lies beyond the view distance (vertex_stage's test), once for each sphere */
++static int beyond(const float *sph)
++{
++    const rb_world_frame *F = &G.F;
++    uint32_t a[4], b[4];   /* (compared as words: a float compare waits for the FPU's flags) */
++    if (g_sph_known) {
++        memcpy(a, sph, sizeof a); memcpy(b, g_sph_last, sizeof b);
++        if (((a[0] ^ b[0]) | (a[1] ^ b[1]) | (a[2] ^ b[2]) | ((a[3] ^ b[3]) & ~1u)) == 0) return g_sph_out;
++    }
++    if (F->u_far <= 0.0f || sph[3] <= 0.0f) return 0;
++    {
++        const float s4[4] = {sph[0], sph[1], sph[2], 1.0f}, rr = F->u_far + sph[3];
++        float sc[4];
++        mat4v(F->u_view, s4, sc);
++        g_sph_out = sc[0] * sc[0] + sc[1] * sc[1] + sc[2] * sc[2] > rr * rr || -sc[2] - sph[3] > F->u_far;
++        memcpy(g_sph_last, sph, sizeof g_sph_last);
++        g_sph_known = 1;
++    }
++    return g_sph_out;
++}
++
++#if defined(__ARM_NEON) && !defined(__aarch64__)
++#define PVR_NEON 1
++/* The PowerVR look's triangle straight from the vertex buffer to the batch: stage_3d and world_tri for the case that look
++ * draws (pvr_draw_ok), the three corners lit at once. The keys a draw needs are made once each */
++typedef struct { gl12_key k[8]; unsigned made, batch; int last, tri; } pvr_keys;   /* the last triangle sent: its key, index and batch */
++
++static int pvr_draw_ok(void)
++{
++    const rb_world_frame *F = &G.F;
++    const rb_world_draw *D = &G.D;
++    return (F->u_ati & (1 | 2 | 8 | 16)) == 16 && !D->u_shadow && !D->u_tilit && D->u_mono[3] <= 0.0f &&
++           F->u_tifog[0] <= 0.5f && !(D->u_mga_lod && g12_lodok);
++}
++
++/* 1 / sqrt, two Newton steps */
++static inline float32x4_t rsqrt4(float32x4_t x)
++{
++    float32x4_t e = vrsqrteq_f32(x);
++    e = vmulq_f32(e, vrsqrtsq_f32(vmulq_f32(x, e), e));
++    return vmulq_f32(e, vrsqrtsq_f32(vmulq_f32(x, e), e));
++}
++
++/* three vectors as x, y, z registers (their fourth lanes: 0) */
++static inline void by_axis(const float *a, float32x4_t o[3])
++{
++    const float32x4x2_t p = vtrnq_f32(vld1q_f32(a), vld1q_f32(a + FPV));
++    const float32x4x2_t q = vtrnq_f32(vld1q_f32(a + 2 * FPV), vdupq_n_f32(0.0f));
++    o[0] = vcombine_f32(vget_low_f32(p.val[0]), vget_low_f32(q.val[0]));
++    o[1] = vcombine_f32(vget_low_f32(p.val[1]), vget_low_f32(q.val[1]));
++    o[2] = vcombine_f32(vget_high_f32(p.val[0]), vget_high_f32(q.val[0]));
++}
++
++static inline float32x4_t dot4(const float32x4_t a[3], const float32x4_t b[3])
++{
++    return vmlaq_f32(vmlaq_f32(vmulq_f32(a[0], b[0]), a[1], b[1]), a[2], b[2]);
++}
++
++/* 0: not a triangle for this path */
++static int pvr_tri(pvr_keys *K, int i, float c[3][4])
++{
++    const rb_world_frame *F = &G.F;
++    const rb_world_draw *D = &G.D;
++    const float *a = g_v0 + (size_t)i * FPV, *w = F->u_view;
++    const int e = (int)(a[12] + 0.5f) & 65535, texsel = ifloor(a[11] + 0.5f), dnib = e / 2048;
++    const int textured = D->u_textured != 0 && (texsel >= 0 || ((-texsel) & F->u_notex) == 0) && g_tex_ok;
++    const int solid = textured && texsel < 0 && ((-texsel) & 8) && (F->u_ati & 4);   /* no alpha test */
++    const int fogged = F->u_fog_density > 0.0f;
++    float32x4_t pos[3], view_z, m = vdupq_n_f32(1.0f);
++    float fz[4], lit[4], base[4];
++    gl12_small *o = NULL;
++    gl12_vtx wide[3];
++    int j, proj = 0, id, faded = 0, fan = 0;
++    if (g_v2 && (size_t)i < g_n2 && g_v2[(size_t)i * 4 + 3] > 0.25f) return 0;   /* (a Titanium material) */
++    by_axis(a, pos);
++    view_z = vmlaq_n_f32(vmlaq_n_f32(vmulq_n_f32(pos[0], w[2]), pos[1], w[6]), pos[2], w[10]);
++    vst1q_f32(fz, vnegq_f32(vaddq_f32(view_z, vdupq_n_f32(w[14]))));
++    if (!(D->u_unlit || (e & 512) || (textured && D->u_tinton != 0))) {
++        const float ds = dnib > 0 ? (F->u_dsign ? 1.0f + (float)dnib / 15.0f : 1.0f - (float)dnib / 15.0f) : 1.0f;
++        float32x4_t n[3], l[3], n2, l2, inv, diff;
++        uint32x4_t any;
++        by_axis(a + 3, n);
++        n2 = dot4(n, n);
++        inv = rsqrt4(n2);
++        any = vcgtq_f32(n2, vdupq_n_f32(0.0f));
++        if (F->u_point) {
++            for (j = 0; j < 3; j++) l[j] = vsubq_f32(vdupq_n_f32(F->u_lpos[j]), pos[j]);
++            l2 = dot4(l, l);
++            inv = vmulq_f32(inv, rsqrt4(l2));
++            any = vandq_u32(any, vcgtq_f32(l2, vdupq_n_f32(0.0f)));
++        } else for (j = 0; j < 3; j++) l[j] = vdupq_n_f32(F->u_light[j]);
++        diff = vreinterpretq_f32_u32(vandq_u32(any, vreinterpretq_u32_f32(vmulq_f32(dot4(n, l), inv))));
++        diff = vmaxq_f32(vnegq_f32(diff), vdupq_n_f32(0.0f));
++        m = vminq_f32(m, vmulq_n_f32(vaddq_f32(vdupq_n_f32(F->u_ambient), diff), ds));
++    }
++    vst1q_f32(lit, m);
++    if (fogged) proj = !gl12_fog_at_corners(F->u_fog_density, fz);
++    id = textured | solid << 1 | proj << 2;
++    if (!(K->made & 1u << id)) {
++        gl12_key *k = &K->k[id];
++        *k = g_k;
++        if (textured) {
++            k->var = D->u_blend == 2 ? GV_ASQ : D->u_blend == 3 ? GV_OPAQUE : GV_PLAIN;
++            if (D->u_blend == 3) k->alpha_func = 0;
++            else if (D->u_blend != 0) { k->alpha_func = GL_GREATER; k->alpha_ref = D->u_blend == 2 ? 0.0f : 1.5f / 255.0f * D->u_alpha; }
++            else if (solid) k->alpha_func = 0;
++            else { k->alpha_func = GL_GEQUAL; k->alpha_ref = 0.5f * D->u_alpha; }
++        } else k->tex = 0;
++        if (fogged) { k->fog = GF_TABLE; k->fog_proj = proj; gl12_fog_table(F->u_fog_color, GF_TABLE); }
++        K->made |= 1u << id;
++    }
++    if (!proj) {
++        /* (the corner code of glr.c's fans: bit 0 always, bit 2 on a polygon's first triangle) */
++        const int edges = (e & 31) / 3;
++        fan = (edges & 5) == 1 && K->tri == i - 3 && K->last == id && K->batch == gl12_batches;
++        o = fan ? gl12_batch_fan() : gl12_batch_tri(K->last == id ? NULL : &K->k[id]);
++        K->tri = i; K->batch = gl12_batches;
++    } else K->tri = -9;
++    K->last = id;
++    if (textured) { memcpy(base, D->u_tint, 3 * sizeof *base); base[3] = D->u_alpha; }
++    else if (F->u_pfade > 0.0f && texsel > 0) {   /* toward the fade's palette */
++        int tw = 0, th = 0;
++        const uint8_t *pt = gl12_tex_texels(G.tex[2], &tw, &th);
++        if (pt && texsel - 1 < tw) {
++            for (j = 0; j < 3; j++) base[j] = pt[(size_t)(texsel - 1) * 4 + (size_t)j] / 255.0f;
++            base[3] = D->u_alpha;
++            faded = 1;
++        }
++    }
++    if (fan) a += 2 * FPV;
++    for (j = fan ? 2 : 0; j < 3; j++, a += FPV) {
++        float32x4_t tc = vdupq_n_f32(0.0f);   /* unit 0's s, t; unit 1's s, t */
++        float32x4_t col = textured ? vld1q_f32(base) : vsetq_lane_f32(D->u_alpha, vld1q_f32(a + 8), 3);
++        if (faded) col = vmlaq_n_f32(col, vsubq_f32(vld1q_f32(base), col), F->u_pfade);
++        col = vmulq_f32(col, vsetq_lane_f32(1.0f, vld1q_dup_f32(&lit[j]), 3));
++        if (textured) {
++            tc = vsetq_lane_f32(a[6] / g_tex_size[0], tc, 0);
++            tc = vsetq_lane_f32(a[7] / g_tex_size[1], tc, 1);
++        }
++        if (proj) {   /* the fog divided by the distance per pixel */
++            gl12_vtx *d = &wide[j];
++            const float32x2_t q1 = vset_lane_f32(1.0f, vdup_n_f32(0.0f), 1);
++            vst1q_f32(d->p, vld1q_f32(c[j]));
++            vst1q_f32(d->c, col);
++            vst1q_f32(d->t0, vcombine_f32(vget_low_f32(tc), q1));
++            d->t1[0] = F->u_fog_density / 2048.0f; d->t1[1] = d->t1[2] = 0.0f; d->t1[3] = fz[j];
++            continue;
++        }
++        if (fogged) tc = vsetq_lane_f32(F->u_fog_density / 2048.0f / fz[j], tc, 2);
++        vst1q_f32(o->p, vld1q_f32(c[j]));
++        vst1q_f32(o->t0, tc);   /* (and t1, which follows it) */
++        {
++            const uint32x4_t b = vcvtq_u32_f32(vmlaq_n_f32(vdupq_n_f32(0.5f), vminq_f32(col, vdupq_n_f32(1.0f)), 255.0f));
++            const uint16x4_t h = vmovn_u32(b);
++            vst1_lane_u32((uint32_t *)(void *)o->c, vreinterpret_u32_u8(vmovn_u16(vcombine_u16(h, h))), 0);
++        }
++        o++;
++    }
++    if (proj) gl12_batch(&K->k[id], wide, 3);
++    return 1;
++}
++#endif
++
++/* The 3D looks' draw: bounds first, then the corners' clip positions, and the rest of the vertex stage only for a triangle
++ * that is not wholly outside one side of the view (such a triangle draws nothing; world_tri rejects it the same way) */
++static void draw_visible(int first, int count)
++{
++    gl12_buf *buf = G.vb[0] != RB_STREAM ? gl12_buf_get(G.vb[0]) : NULL;
++    const gl12_chunk *ch = G.voff[0] % (FPV * 4) == 0 ? chunks(buf) : NULL;
++    const size_t base = G.voff[0] / (FPV * 4) + (size_t)first;
++    const float *m = G.F.u_mvp;
++    gl12_buf *sbuf = ch && g_v1 && G.vb[1] != RB_STREAM && G.voff[1] % 16 == 0 && G.voff[1] / 16 == G.voff[0] / (FPV * 4) ? gl12_buf_get(G.vb[1]) : NULL;
++    const gl12_chunk *sc = sphere_chunks(sbuf);
++    dos_polygon_depth_cache depth = {0};
++    float pl[5][8];
++    size_t known = (size_t)-1;
++    int i, j, k, out = 0, plain = 0, near = 0;   /* the chunk: not in view; no billboards; within the view distance */
++#ifdef PVR_NEON
++    const int pvr = pvr_draw_ok();
++    pvr_keys keys;
++    keys.made = 0; keys.last = -1; keys.tri = -9; keys.batch = 0;
++#endif
++    if (ch) for (k = 0; k < 8; k++) {
++        const float s = k & 1 ? -1.0f : 1.0f;
++        for (j = 0; j < 4; j++) pl[j][k] = m[j * 4 + 3] + s * m[j * 4 + (k % 6 >> 1)];
++        pl[4][k] = sqrtf(pl[0][k] * pl[0][k] + pl[1][k] * pl[1][k] + pl[2][k] * pl[2][k]);
++    }
++    for (i = 0; i + 2 < count; i += 3) {
++        wv t[3];
++        if (ch) {
++            const size_t a = (base + (size_t)i) / (3 * GL12_CHUNK), b = (base + (size_t)i + 2) / (3 * GL12_CHUNK);
++            if (a == b && a < buf->nchunk) {
++                if (a != known) {
++                    known = a;
++                    plain = ch[a].r >= 0.0f;
++                    near = 0;
++                    out = outside(&ch[a], pl);
++                    if (!out && sc && a < sbuf->nchunk && sc[a].r >= 0.0f) {
++                        const float s[4] = {sc[a].c[0], sc[a].c[1], sc[a].c[2], sc[a].r};
++                        out = beyond(s);
++                        near = !out;
++                    }
++                }
++                if (out) continue;
++            } else { known = (size_t)-1; plain = near = 0; }
++        }
++        if (!near && g_v1 && (size_t)i + 2 < g_n1) {
++            const float *s = g_v1 + (size_t)i * 4;
++            if (beyond(s) && beyond(s + 4) && beyond(s + 8)) continue;
++        }
++        if (g_v0 && (size_t)i + 2 < g_n0) {
++            const float *v = g_v0 + (size_t)i * FPV;
++            if (plain || (!is_billboard(v) && !is_billboard(v + FPV) && !is_billboard(v + 2 * FPV))) {
++                float c[3][4];
++                if (clip_corners(m, v, g_v1 && (size_t)i + 2 < g_n1 ? g_v1 + (size_t)i * 4 : NULL, c)) continue;
++                if (near || !g_v1 ||(size_t)i + 2 >= g_n1 || (!beyond(g_v1 + (size_t)i * 4) && !beyond(g_v1 + (size_t)i * 4 + 4) && !beyond(g_v1 + (size_t)i * 4 + 8))) {
++#ifdef PVR_NEON
++                    if (pvr && pvr_tri(&keys, i, c)) continue;
++                    keys.last = -1;
++#endif
++                    for (j = 0; j < 3; j++) stage_3d(i + j, c[j], &t[j]);
++                    world_tri(&t[0], &t[1], &t[2]);
++                    continue;
++                }
++            }
++        }
++#ifdef PVR_NEON
++        keys.last = -1;
++#endif
++        for (j = 0; j < 3; j++) vertex_stage(G.D.u_first + i + j, i + j, &t[j], &depth);
++        if (t[0].sphere_culled && t[1].sphere_culled && t[2].sphere_culled) continue;
++        world_tri(&t[0], &t[1], &t[2]);
++    }
++}
++#endif
++
+ void gl12_world_draw(int first, int count)
+ {
+     static wv *vs;
+@@ -1826,6 +2255,7 @@ void gl12_world_draw(int first, int count)
+     int i;
+     gl12_tex *t0;
+     dos_polygon_depth_cache depth = {0};
++    g_sph_known = 0;
+     if (count > cap) {
+         wv *q = realloc(vs, (size_t)count * sizeof *q);
+         if (!q) return;
+@@ -1869,6 +2299,9 @@ void gl12_world_draw(int first, int count)
+     key_init(&g_pkey);
+     g_pkey.tex = G.tex[1];
+     g_pkey.var = !g12_exact_spans && G.F.u_dos_smooth ? GV_DOSSMOOTH : GV_DOSPAIR;
++#ifdef MW2_GL12_FAST
++    if (!G.F.u_dos && G.prog != RB_PROG_WORLD_DOS && G.D.u_wire[3] <= 0.0f) { draw_visible(first, count); return; }
++#endif
+     for (i = 0; i < count; i++) vertex_stage(G.D.u_first + i, i, &vs[i], &depth);
+     g_vs = vs; g_vfirst = G.D.u_first; g_vcount = count; g_lastpoly = -1;
+     g_tex_span_begin = g_tex_span_end = 0;
+@@ -1896,10 +2329,11 @@ void gl12_hud_draw(int first, int count)
+     gl12_key k;
+     gl12_tex *t = gl12_T(G.tex[0]);
+     int i, n = count - count % 3, textured, flash = H->u_flash[3] > 0.0f;
+-    float fa = H->u_flash[3] > 1.0f ? 1.0f : H->u_flash[3];
++    float fa = H->u_flash[3] > 1.0f ? 1.0f : H->u_flash[3], t1;
++    gl12_vtx few[12];
+     if (!b || G.voff[0] + (size_t)(first + n) * 16 > bytes || n <= 0) return;
+     v = (const float *)(b + G.voff[0]) + (size_t)first * 4;
+-    o = malloc((size_t)n * sizeof *o);
++    o = n <= 12 ? few : malloc((size_t)n * sizeof *o);
+     if (!o) return;
+     key_init(&k);
+     textured = H->u_textured != 0 && t && t->rgba;
+@@ -1911,13 +2345,14 @@ void gl12_hud_draw(int first, int count)
+     }
+     k.alpha_func = GL_GEQUAL; k.alpha_ref = 0.01f;
+     if (flash && g12_units > 1) { k.env_blend = 1; memcpy(k.flash, H->u_flash, sizeof k.flash); }
++    t1 = (floorf(fa * 255.0f + 0.5f) + 0.5f) / 256.0f;
+     for (i = 0; i < n; i++) {
+-        memset(&o[i], 0, sizeof o[i]);
++        o[i].t0[2] = o[i].t1[1] = o[i].t1[2] = 0.0f;
+         o[i].p[0] = v[i * 4]; o[i].p[1] = v[i * 4 + 1]; o[i].p[2] = 0.5f; o[i].p[3] = 1.0f;
+         memcpy(o[i].c, H->u_tint, sizeof o[i].c);
+         if (flash && g12_units == 1) { o[i].c[0] *= 1.0f - fa; o[i].c[1] *= 1.0f - fa; o[i].c[2] *= 1.0f - fa; }
+         o[i].t0[0] = v[i * 4 + 2]; o[i].t0[1] = v[i * 4 + 3]; o[i].t0[3] = 1.0f;
+-        o[i].t1[0] = (floorf(fa * 255.0f + 0.5f) + 0.5f) / 256.0f; o[i].t1[3] = 1.0f;
++        o[i].t1[0] = t1; o[i].t1[3] = 1.0f;
+     }
+     if (textured) gl12_tiled_tris(&k, G.tex[0], o, n);
+     else gl12_batch(&k, o, n);
+@@ -1927,5 +2362,5 @@ void gl12_hud_draw(int first, int count)
+         if (textured) { k.var = k.var == GV_SQRTA || k.var == GV_SHARP_SQRTA ? GV_WHITE : GV_WHITE; k.param = 0; gl12_tiled_tris(&k, G.tex[0], o, n); }
+         else gl12_batch(&k, o, n);
+     }
+-    free(o);
++    if (o != few) free(o);
+ }

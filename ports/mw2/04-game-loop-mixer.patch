@@ -1,0 +1,232 @@
+diff --git a/src/development.h b/src/development.h
+index f0b665f..e63efa0 100644
+--- a/src/development.h
++++ b/src/development.h
+@@ -20,4 +20,17 @@ static inline char *mw2_development_env(const char *name)
+ #endif
+ }
+ 
++#if defined(MW2_GL12_FAST) && !defined(MW2_RELEASE) && defined(__GNUC__)
++/* A frame asks for some seventy of them, a millisecond on a slow CPU: each place in the code keeps its answer until the
++ * environment changes. (Names that vary at one place: mw2_development_env_any.) */
++__attribute__((weak)) unsigned mw2_env_changes = 1;
++static inline char *mw2_development_env_any(const char *name) { return mw2_development_env(name); }
++#define mw2_development_env(name) (__extension__({ static char *env_; static unsigned at_; \
++    if (at_ != mw2_env_changes) { env_ = (mw2_development_env)("" name); at_ = mw2_env_changes; } env_; }))
++#define setenv(name, value, over) (mw2_env_changes++, (setenv)(name, value, over))
++#define unsetenv(name) (mw2_env_changes++, (unsetenv)(name))
++#else
++#define mw2_development_env_any mw2_development_env
++#endif
++
+ #endif
+diff --git a/src/sfx.c b/src/sfx.c
+index 9e96877..645ef3b 100644
+--- a/src/sfx.c
++++ b/src/sfx.c
+@@ -329,6 +329,53 @@ int sfx_decode(prj_archive *a, int index, unsigned char **out)
+     return sfx_decode_record(a, index, out, NULL);
+ }
+ 
++#if defined(MW2_GL12_FAST) && defined(__ARM_NEON) && !defined(__aarch64__)
++#include <arm_neon.h>
++/* o[i] = tanhf(o[i] * 0.6f), within 1e-4: the continued fraction to x^7, cut off where it reaches 1 */
++static void soft_limit(float *o, int n)
++{
++    const float32x4_t one = vdupq_n_f32(1.0f), edge = vdupq_n_f32(4.9f);
++    int i = 0;
++    for (; i + 4 <= n; i += 4) {
++        const float32x4_t x = vmaxq_f32(vminq_f32(vmulq_n_f32(vld1q_f32(o + i), 0.6f), edge), vnegq_f32(edge)), x2 = vmulq_f32(x, x);
++        const float32x4_t a = vmulq_f32(x, vmlaq_f32(vdupq_n_f32(135135.0f), x2, vmlaq_f32(vdupq_n_f32(17325.0f), x2, vaddq_f32(vdupq_n_f32(378.0f), x2))));
++        const float32x4_t b = vmlaq_f32(vdupq_n_f32(135135.0f), x2, vmlaq_f32(vdupq_n_f32(62370.0f), x2, vmlaq_n_f32(vdupq_n_f32(3150.0f), x2, 28.0f)));
++        float32x4_t r = vrecpeq_f32(b);
++        r = vmulq_f32(r, vrecpsq_f32(b, r));
++        r = vmulq_f32(r, vrecpsq_f32(b, r));
++        vst1q_f32(o + i, vmaxq_f32(vminq_f32(vmulq_f32(a, r), one), vnegq_f32(one)));
++    }
++    for (; i < n; i++) o[i] = tanhf(o[i] * 0.6f);
++}
++/* The 3D mixer's inner loop away from a sound's edges: frames whose source samples need no fade, no end and no wrap. Returns
++ * how many it mixed. The place in the sound is counted in 2^-32 samples */
++static int mix_middle(voice *v, float *o, int frames)
++{
++    const double ramp = 28.0, n = v->c->len;
++    const double from = v->loop ? 0.0 : ramp, to = v->loop ? n - 2.0 : n - ramp - 2.0;
++    const unsigned char *data = v->c->data;
++    const float l = v->l / 128.0f, r = v->r / 128.0f;
++    uint64_t at, step;
++    int f;
++    if (v->pos < from || v->pos >= to || v->step <= 0.0 || v->step > 64.0) return 0;
++    if ((to - v->pos) / v->step < frames) frames = (int)((to - v->pos) / v->step);
++    at = (uint64_t)(v->pos * 4294967296.0);
++    step = (uint64_t)(v->step * 4294967296.0);
++    for (f = 0; f < frames; f++, o += 2, at += step) {
++        const uint32_t i = (uint32_t)(at >> 32);
++        const int a = data[i] - 128, d = data[i + 1] - data[i];
++        const float s = (float)a + (float)d * ((float)((uint32_t)at >> 8) * (1.0f / 16777216.0f));
++        o[0] += s * l;
++        o[1] += s * r;
++    }
++    v->pos += v->step * frames;
++    return frames;
++}
++#define MIX_MIDDLE 1
++#else
++static void soft_limit(float *o, int n) { for (int i = 0; i < n; i++) o[i] = tanhf(o[i] * 0.6f); }
++#endif
++
+ static int mix_voices(sfx *s, float *o, int frames)
+ {
+     int speech_hold = 0, active = 0;
+@@ -351,6 +398,14 @@ static int mix_voices(sfx *s, float *o, int frames)
+         if (pending_feed && vc->dos_buffer * vc->c->dos_chunk < fed)
+             fed = vc->dos_buffer * vc->c->dos_chunk;
+         for (int f = vc->is_voice == SFX_SPEECH ? speech_hold : 0; f < frames; f++) {
++#ifdef MIX_MIDDLE
++            if (!s->dos && !pending_feed) {
++                const int done = mix_middle(vc, o + f * 2, frames - f);
++                s->mixed_frames += done;
++                f += done;
++                if (f >= frames) break;
++            }
++#endif
+             int i, n = vc->c->len;
+             if (vc->pos < 0) { vc->pos += vc->step; continue; }   /* not started yet: the sound's travel time */
+             i = (int)vc->pos;
+@@ -473,7 +528,7 @@ static void mix(void *user, Uint8 *stream, int len)
+     if (s->dos) mix_dos(s, out, frames);
+     else {
+         mix_voices(s, out, frames);
+-        for (int f = 0; f < frames * 2; f++) out[f] = tanhf(out[f] * 0.6f);
++        soft_limit(out, frames * 2);
+     }
+ }
+ 
+@@ -503,6 +558,11 @@ sfx *sfx_create(prj_archive *a, int dos)
+     s->dos = dos;
+     SDL_zero(want);
+     want.freq = SFX_OUTPUT_RATE; want.format = SDL_AUDIO_F32; want.channels = 2;
++#ifdef MW2_GL12_FAST
++    /* The Pinedra core plays 48 kHz: at another rate SDL converts every block, five times the mixer's own work. (The DOS look
++     * counts its DMA buffers in 44.1 kHz frames.) */
++    if (!dos) want.freq = 48000;
++#endif
+     if (!SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES)) SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");   /* SDL2's samples = 1024 */
+     s->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, stream_cb, s);
+     if (!s->stream) { free(s); return NULL; }
+diff --git a/tools/glview.c b/tools/glview.c
+index 3794eef..178e02e 100644
+--- a/tools/glview.c
++++ b/tools/glview.c
+@@ -766,11 +766,43 @@ static sfx      *g_sfx;
+  * FLAC/MP3/WAV) are a virtual disc (cdaudio) mixed in as the music stream. */
+ static cdaudio  *g_cd;
+ static int       g_cd_track;
++/* the disc's 44.1 kHz at the mixer's rate: a cubic through the four frames around each output frame */
++static size_t cd_resampled(cdaudio *cd, float *out, size_t frames, int rate)
++{
++    static float in[4 + 1024 + 8][2];   /* [0..3]: the last call's last frames */
++    static double at;                    /* the next output frame's place after in[1], 0 <= at < 1 */
++    static const cdaudio *of;
++    const double step = (double)CDA_SAMPLE_RATE / rate;
++    size_t need, got, done = 0;
++    if (of != cd) { memset(in, 0, sizeof in); at = 0; of = cd; }
++    while (done < frames) {
++        size_t n = frames - done, k;
++        if ((double)n * step > 1000.0) n = (size_t)(1000.0 / step);
++        need = (size_t)(at + (double)n * step);   /* the frames the window moves on by */
++        got = cdaudio_render(cd, in[4], need);
++        if (got == 0 && need > 0 && done == 0) { memset(in, 0, 4 * sizeof *in); return 0; }   /* the track is over */
++        if (got < need) memset(in[4 + got], 0, (need - got) * sizeof *in);
++        for (k = 0; k < n; k++) {
++            const double p = at + (double)k * step;
++            const size_t i = (size_t)p;
++            const float f = (float)(p - (double)i);
++            for (int c = 0; c < 2; c++) {
++                const float a = in[i][c], b = in[i + 1][c], d = in[i + 2][c], e = in[i + 3][c];
++                out[(done + k) * 2 + (size_t)c] = b + 0.5f * f * (d - a + f * (2.0f * a - 5.0f * b + 4.0f * d - e + f * (3.0f * (b - d) + e - a)));
++            }
++        }
++        at += (double)n * step - (double)need;
++        memmove(in, in[need], 4 * sizeof *in);
++        done += n;
++    }
++    return frames;
++}
+ static void cd_music_cb(void *u, float *out, int frames)
+ {
+     size_t got = 0;
+     (void)u;
+-    if (g_cd) got = cdaudio_render(g_cd, out, (size_t)frames);
++    if (g_cd) got = sfx_rate(g_sfx) == CDA_SAMPLE_RATE ? cdaudio_render(g_cd, out, (size_t)frames)
++                                                       : cd_resampled(g_cd, out, (size_t)frames, sfx_rate(g_sfx));
+     if (got < (size_t)frames) memset(out + got * 2, 0, ((size_t)frames - got) * 2 * sizeof(float));
+     if (mw2_development_env("MW2_MUSIC_PROBE")) {   /* tests: the level reaching the mixer, after ~1.5 s */
+         static long total;
+@@ -9648,7 +9680,7 @@ static const bool *test_ks(void)
+ /* "t:a:b:c,..." entries whose time has come, once each (up to 32 per variable): calls fn with the numbers after t */
+ static void test_timed(const char *var, int *done, void (*fn)(const char *rest))
+ {
+-    const char *q = mw2_development_env(var);
++    const char *q = mw2_development_env_any(var);
+     int idx = 0;
+     while (q && *q && idx < 32) {
+         float t = (float)atof(q);
+@@ -13142,7 +13174,11 @@ int main(int argc, char **argv)
+ #endif
+                     int q, nm = 0;
+                     mech3d_part *grown;
+-                    for (q = 0; q < g_sim.world->part_count; q++) nm += g_sim.world->parts[q].moving && !g_sim.world->parts[q].hidden;
++                    for (q = 0; q < g_sim.world->part_count; q++) {
++                        const mech3d_part *ahead = &g_sim.world->parts[q + 4];
++                        __builtin_prefetch(&ahead->moving); __builtin_prefetch(&ahead->hidden);
++                        nm += g_sim.world->parts[q].moving && !g_sim.world->parts[q].hidden;
++                    }
+                     if (nm && (grown = realloc(all.parts, (size_t)(total + nm) * sizeof *all.parts))) {
+                         all.parts = grown; total += nm;
+                         for (q = 0; q < g_sim.world->part_count; q++)
+@@ -13717,16 +13753,30 @@ int main(int argc, char **argv)
+                 const mech3d *wm = g_sim.world;
+                 int q2;
+                 for (q2 = 0; q2 < n; q2++) { spr[q2].colour = 0; spr[q2].dos_point = 0; }
++                /* (the parts whose object has no such polygon: most, and their polygons need not be read again) */
++                static struct { const wtb_object *o; const wtb_poly *polys; int polygons; } *no_point;
++                static const mech3d_part *no_point_of;
++                static int no_point_n;
++                if (wm && (wm->parts != no_point_of || wm->part_count != no_point_n)) {
++                    free(no_point);
++                    no_point = calloc((size_t)wm->part_count + 1, sizeof *no_point);
++                    no_point_of = wm->parts; no_point_n = no_point ? wm->part_count : 0;
++                }
+                 for (q2 = 0; wm && q2 < wm->part_count && n < GLR_MAX_SPRITES; q2++) {
+                     const mech3d_part *pp = &wm->parts[q2];
+                     const wtb_object *o = pp->model.object_count > 0 ? &pp->model.objects[0] : NULL;
+                     int pk, has_pt = 0;
+                     float pr = 0, range = 0;
++                    __builtin_prefetch(&pp[4].model);
++                    if (no_point && o && no_point[q2].o == o) continue;
+                     if (!o || pp->hidden || o->vert_count < 1) continue;
+                     int beacon = pp->moving && o->vert_count == 4 && o->poly_count == 4 && strcmp(pp->model_name, "S_1DUMMY") == 0;
+                     float centre[3] = {(float)pp->pos[0], (float)pp->pos[1], (float)pp->pos[2]};
+                     for (pk = 0; pk < o->poly_count && !has_pt; pk++) has_pt = o->polys[pk].n == 1;
+-                    if (!has_pt && !beacon) continue;
++                    if (!has_pt && !beacon) {
++                        if (no_point && o->vert_count != 4) no_point[q2].o = o;   /* (a beacon has four) */
++                        continue;
++                    }
+                     if (beacon) {
+                         /* Some beacon meshes are offset metres from the node that carries them. */
+                         float corner[4][3];
+diff --git a/tools/inputmap.h b/tools/inputmap.h
+index 290ac0d..d918103 100644
+--- a/tools/inputmap.h
++++ b/tools/inputmap.h
+@@ -695,7 +695,7 @@ static int im_held(const inputmap *m, const char *control, const bool *ks)
+ {
+     for (int i = 0; i < m->nrules; i++) {
+         const im_rule *rule = &m->rules[i];
+-        if (strcmp(rule->name, control) == 0 && im_digital_rule_held(rule, ks)) return 1;
++        if (rule->name[0] == control[0] && strcmp(rule->name, control) == 0 && im_digital_rule_held(rule, ks)) return 1;
+     }
+     return 0;
+ }
