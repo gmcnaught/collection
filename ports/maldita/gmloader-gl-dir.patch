@@ -1,0 +1,35 @@
+diff --git a/gmloader/main.cpp b/gmloader/main.cpp
+index 9bf614c..538f870 100755
+--- a/gmloader/main.cpp
++++ b/gmloader/main.cpp
+@@ -819,7 +819,12 @@ int main(int argc, char *argv[])
+         char *bin_dir = dirname(argv0_buf);
+         char lib_path[4096];
+         char mesa_dir[4096];
+-        snprintf(mesa_dir, sizeof(mesa_dir), "%s/mesa", bin_dir);
++        // GMLOADER_GL_DIR: a folder with Mesa's libraries that several programs share
++        const char *gl_dir = getenv("GMLOADER_GL_DIR");
++        if (gl_dir && *gl_dir)
++            snprintf(mesa_dir, sizeof(mesa_dir), "%s", gl_dir);
++        else
++            snprintf(mesa_dir, sizeof(mesa_dir), "%s/mesa", bin_dir);
+ 
+         // Standalone Mesa 21.3 (no GLVND, no X11/Wayland/GBM, softpipe/no-LLVM).
+         // EGL_PLATFORM=surfaceless: use the Mesa surfaceless headless backend.
+@@ -848,11 +853,14 @@ int main(int argc, char *argv[])
+                 warning("DBG: bin_dir/%s %s\n", preload_libs[i], h ? "ok" : "fail");
+             }
+         }
+-        snprintf(lib_path, sizeof(lib_path), "%s/libGLES_sw.so", bin_dir);
++        if (gl_dir && *gl_dir)
++            snprintf(lib_path, sizeof(lib_path), "%s/libGLESv2.so.2", gl_dir);
++        else
++            snprintf(lib_path, sizeof(lib_path), "%s/libGLES_sw.so", bin_dir);
+         warning("DBG: dlopen libGLES_sw.so at %s\n", lib_path);
+         g_gles_handle = dlopen(lib_path, RTLD_LAZY | RTLD_GLOBAL);
+         if (!g_gles_handle) {
+-            fatal_error("Cannot load libGLES_sw.so: %s\n", dlerror());
++            fatal_error("Cannot load %s: %s\n", lib_path, dlerror());
+             return -1;
+         }
+         warning("Loaded bundled GLES library: %s\n", lib_path);

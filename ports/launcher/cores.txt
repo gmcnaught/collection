@@ -6,7 +6,7 @@
 # Script "main": the game's own MiSTer main starts it (gibletto's ports: his setup's MiSTer.ini section
 # names it), the daemon starts nothing; their core names are his shortcuts' setnames.
 # A fourth field: the game's own core file, below /media/fat without .rbf (a game on Pinedra GPU's core with the
-# OpenGL ES 2 profile, pinedra/config/Pinedra ES2): its shortcuts load that core, and no GPU clock trial runs on it.
+# OpenGL ES 2 profile, pinedra/es2core/Pinedra ES2): its shortcuts load that core, and no GPU clock trial runs on it.
 # The Pinedra SPEC VR2 core is such a core too, shared by its games in a folder of its own (pinedra/vr2core,
 # shared.txt).
 Pinedra Collection|config|run
@@ -48,6 +48,7 @@ p_Homeworld|homeworld|run
 p_MDK|mdk|run
 p_Dark Forces|darkforces|run
 p_Pilotwings 64|pilotwings64|run
+p_Maldita Castilla|maldita|run|pinedra/es2core/Pinedra ES2
 p_Crazy Taxi|crazytaxi|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Giga Wing 2|gigawing2|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Zero Gunner 2|zerogunner2|run|pinedra/vr2core/Pinedra SPEC VR2

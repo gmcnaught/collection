@@ -47,6 +47,7 @@ This release has:
   their GitHub)
 - Abuse (Abuse 1.0.9, ported by Turbochop)
 - Cave Story (NXEngine-evo)
+- Maldita Castilla (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
 - Tyrian (OpenTyrian)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
   Collection installs from his GitHub)
@@ -61,8 +62,9 @@ This release has:
 
 Pinedra Collection downloads the Quake, Doom, Heretic and Duke Nukem 3D
 shareware episodes and the Quake III Arena demo for you ("Get the demo"), and
-Cave Story and Tyrian, which are freeware, whole ("Get the game"). "Get the
-game" also downloads Abuse, GLExcess, Voodoo Lights and Super Geometry Dust.
+Cave Story, Tyrian and Maldita Castilla, which are freeware, whole ("Get the
+game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights and Super
+Geometry Dust.
 More games are coming in later releases.
 
 This is a beta: please report anything that breaks (see "When something goes
@@ -304,6 +306,12 @@ board's own start screens; it needs the BIOS, which is in MAME's cfield.zip or
 in naomi.zip. To leave, open the OSD and choose
 Quit to Pinedra Collection. hust's port:
 https://archive.org/details/chaosfield-mister
+
+Maldita Castilla is Locomalito's freeware game of 2012, with music by
+Gryzor87: "Get the game" downloads it (64 MB). The left stick or the D-pad
+moves, A attacks, B jumps, and Start opens the game's menu. To leave, open the
+OSD and choose Quit to Pinedra Collection. The game's site:
+https://www.locomalito.com
 
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a
 `.deh` file of the same name if it comes with one), or a folder with one

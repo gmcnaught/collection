@@ -399,6 +399,14 @@ static const rule TY[] = {
     R(NULL, NULL, "", 0, 0, PAK_ANY, "tyrian1.lvl", ""),
 };
 
+/* Maldita Castilla: the game's Android build and its data, of the release Get the game takes them from (their sizes:
+ * another version's are not taken) */
+static const long long MALDITA_APK[] = { 2219310, 0 }, MALDITA_DROID[] = { 49439338, 0 };
+static const rule MALDITA[] = {
+    RS(MALDITA_APK, "", "mygame.apk", "", 1, 1, PAK_ANY, NULL, NULL),
+    RS(MALDITA_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
+};
+
 #define G(id, rules, gog, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, gog, NULL }
 #define GS(id, rules, setup, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, 1, setup }
 /* GOG's setup files as they were installed here (a newer version's number differs): Quake II: Quad
@@ -527,6 +535,8 @@ static const game_rules GAMES[] = {
       "game's folder Homeworld1Classic/Data"),
     G("tyrian", TY, 0, "Tyrian 2.1 is freeware: Get the game downloads it. Tyrian 2000 (GOG) works too.",
       "the folder with tyrian1.lvl (the freeware's tyrian21, or Tyrian 2000's)"),
+    G("maldita", MALDITA, -1, "Maldita Castilla is freeware: Get the game downloads it.",
+      "mygame.apk and game.droid from the game's MiSTer release (v0.4.2, its folder games/gmloader)"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",

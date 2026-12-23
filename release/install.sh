@@ -62,7 +62,7 @@ STARTUP=$FAT/linux/user-startup.sh
 LOG=$PND/install.log
 GAMES="quakespasm quake2 ioquake3 OpenLara eduke32 prboom-plus nxengine-evo glexcess dsda-doom
        SuperGeometryDust-pinedra voodoo-lights homeworld mdk darkforces-mister pilotwings64 crzytaxi crazytaxi-dc gw2 zg2 chaosfield-vr2
-       chaosfield-naomi-vr2 chaosfield-test-vr2 pinedra-config"
+       chaosfield-naomi-vr2 chaosfield-test-vr2 gmloader pinedra-config"
 
 say() {
     echo "$*"

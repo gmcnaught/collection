@@ -20,6 +20,7 @@ folder. The patches are changes to those projects and are under the same licence
 | Duke Nukem 3D | EDuke32 | voidpoint.io/terminx/eduke32 | GPL 2, and the Build engine's licence (BUILDLIC.TXT, Ken Silverman: free copies only) |
 | Tomb Raider | OpenLara | github.com/XProger/OpenLara | BSD 2-Clause |
 | Abuse | Abuse 1.0.9 | github.com/metinc/abuse | Mixed per upstream COPYING, including GPL 2 or later, WTFPL and public domain code. toml11 under MIT. |
+| Maldita Castilla | gmloader-next | github.com/gmcnaught/gmloader-next | GPL 2 |
 | Cave Story | NXEngine-evo | github.com/nxengine/nxengine-evo | GPL 3 |
 | GLExcess | GLExcess 1.0, with freeglut 2.8.1's shapes | glexcess.com | GPL 2; freeglut: X11 licence |
 | Voodoo Lights | Sérgio Duarte's screensaver of 1997, its sources as released | discmaster.textfiles.com (the CD "The Best of Down Under Games") | as stated there |
@@ -53,6 +54,10 @@ The Pinedra SPEC VR2 core, which Crazy Taxi's two versions, Giga Wing 2, Zero Gu
 repository releases it (github.com/pinedra-collection/pinedra-gpu-spec-vr2, the core file pinned by SHA-256 in
 `ports/vr2core`), under that repository's terms.
 
+Pinedra GPU's core with the OpenGL ES 2 profile, which Maldita Castilla runs on, comes with its driver as a release
+of its own (pinned by SHA-256 in `ports/es2core`): the core under GPL 3, the driver under LGPL 3, Mesa 21.3.9 around it
+mostly under MIT. Source: github.com/catallo/pinedra-gpu.
+
 ## Pinedra Collection's own components
 
 | Component | Licence |
@@ -77,7 +82,8 @@ texts are in the bundle's `licenses/`. The bundle's libGL.so.1 is a link stub of
 - **Shareware and freeware game data**, from the hosts the catalogue names (id Software's archives on
   a mirror, the Internet Archive, the games' own sites), each checked by SHA-256 and kept with its own
   licence file: the shareware episodes of Quake, Doom, Heretic and Duke Nukem 3D, the Quake III Arena
-  demo, Cave Story (freeware), GLExcess's textures and soundtrack.
+  demo, Cave Story (freeware), Maldita Castilla (freeware, Locomalito's, CC BY-NC-ND 4.0), GLExcess's textures and
+  soundtrack.
 - **The EAWPats instrument set** for MIDI music (Doom's games, Duke Nukem 3D), from Gentoo's mirrors, the
   first time a MIDI game or tune plays. EAWPats is free to use and pass on but not to sell; some of its
   instruments are derived from Gravis patches, whose own terms are unclear. Pinedra does not host it.

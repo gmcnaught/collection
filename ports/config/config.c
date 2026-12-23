@@ -265,6 +265,11 @@ static const game GAMES[] = {
     { "chaosfield", "Chaos Field", "chaosfield", "run", "chaosfield-vr2", "hust's port for the SPEC VR2 core",
       { "data/main.bin", "gdl-0025.chd" }, { "Arcade (NAOMI)", "Arcade (NAOMI)" }, "",
       "gdl-0025.chd and cfield.zip, as MAME names them", NULL, NULL },
+    /* Locomalito's Maldita Castilla (2012, freeware) through gmloader-next (ports/maldita), on Pinedra GPU's core with
+     * the OpenGL ES 2 profile (CORE_FILES): the game's Android build, mygame.apk and game.droid, which Get the game
+     * takes from the game's MiSTer release (install.c); its saves beside them */
+    { "maldita", "Maldita Castilla", "maldita", "run", "gmloader", "gmloader-next",
+      { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -289,12 +294,12 @@ static const struct { const char *id, *core; } CORE_NAMES[] = {
 };
 /* ---- the games on Pinedra GPU's other core ------------------------------------------------------
  * A game written for OpenGL ES 2 (or desktop OpenGL 2.1 through Mesa) runs on the core
- * with the OpenGL ES 2 profile, config/Pinedra ES2.rbf, a core of its own beside the shared one: its
+ * with the OpenGL ES 2 profile, es2core/Pinedra ES2.rbf, a core of its own beside the shared one: its
  * programmable shaders do not fit into the same FPGA. Its shortcut loads that core under the game's
  * name, as the others load the shared one (the daemon starts the game by the name alike, cores.txt's
  * fourth field naming the core). One clock, 100 MHz; a game whose core is missing is not in MiSTer's
  * menu */
-#define ES2_CORE "config/Pinedra ES2"   /* below root, without .rbf */
+#define ES2_CORE "es2core/Pinedra ES2"  /* below root, without .rbf */
 /* The Pinedra SPEC VR2 core (0.44.0) takes the command words of the Dreamcast's and NAOMI's graphics chip, for
  * games of those machines whose own program runs on the ARM. It lies in a folder its games share
  * (ports/launcher/shared.txt), so it comes with the first of them and not before */
@@ -307,6 +312,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "chaosfield", VR2_CORE },
     { "ikaruga", VR2_CORE },            /* (these two with their own MiSTer main: main_vr2) */
     { "underdefeat", VR2_CORE },
+    { "maldita", ES2_CORE },
 #ifdef PND_OVERLAY
 #include "overlay/config_core_files.inc"
 #endif
@@ -3265,7 +3271,7 @@ static int fps_default(int g)
 static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
-                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld" };
+                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3605,6 +3611,9 @@ static int res_ok(int g, int k)
                || !strcmp(RES[k], "1280x720");
     if (!strcmp(GAMES[g].id, "abuse"))
         return !strcmp(RES[k], "640x480");
+    /* Maldita Castilla: drawn at 320 x 240 (its world is 288 x 216) whatever the setting, enlarged by the core */
+    if (!strcmp(GAMES[g].id, "maldita"))
+        return !strcmp(RES[k], "640x480");
     /* Tyrian: its 320 x 200 picture enlarged in whole steps, centred: twice in 640 x 480, three times in
      * 960 x 720 and 1280 x 720 */
     if (!strcmp(GAMES[g].id, "tyrian"))
@@ -3663,7 +3672,8 @@ static void size_scan(int g)
  * Auto download. Tyrian: Ship inertia. None where the switch does nothing: Duke Nukem 3D and Tomb Raider have no
  * mipmapped texture as they come (their textures take the same memory with every value), and a game
  * that stores its textures in 16 bits anyway. Tomb Raider: Mipmaps (0.7.11). Every other game:
- * Textures, a switch for every game that is not 16 bits anyway */
+ * Textures, a switch for every game that is not 16 bits anyway, but for the games on a core of their own
+ * (CORE_FILES): the ES2 profile's driver has no PND_TEX16 */
 static int set_own(int g)
 {
     static const char *none[] = { "duke3d", "cavestory", "abuse", "mdk", "darkforces", "pilotwings64" };
@@ -3680,6 +3690,8 @@ static int set_own(int g)
     for (size_t i = 0; i < sizeof none / sizeof none[0]; i++)
         if (!strcmp(id, none[i]))
             return -1;
+    if (core_file_of(g))
+        return -1;
     return SET_TEX;
 }
 
@@ -3966,13 +3978,21 @@ static int invert_row(int g)
  * run.sh reads; Ikaruga's and Under Defeat's is their own OSD's (bios_path) */
 static int bios_row(int g) { return !strcmp(GAMES[g].id, "chaosfield"); }
 
+/* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla (GameMaker). Faster
+ * without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh sets both */
+static int paced_game(int g)
+{
+    return !strcmp(GAMES[g].id, "maldita");
+}
+
 static int nset(int g)
 {
     int rows[MAX_ROWS];
     if (pw_game(g))
         return pw_rows(g, rows);
     return main_game(g) ? (main_set(g) >= 0) + main_rows(g, rows) : ext_game(g) ? ext_rows(g, rows)
-           : vr2_game(g) ? (vr2_set(g) >= 0) + 1 + bios_row(g) : NCOMMON + 1 + (set_own(g) >= 0) + addon_row(g) + invert_row(g);
+           : vr2_game(g) ? (vr2_set(g) >= 0) + 1 + bios_row(g) : NCOMMON - 2 * paced_game(g) + 1 + (set_own(g) >= 0)
+             + addon_row(g) + invert_row(g);
 }
 static int set_at(int g, int r)
 {
@@ -4002,6 +4022,8 @@ static int set_at(int g, int r)
     if (r == 1)                         /* Analog video, under Resolution (0.28.0) */
         return SET_SCAN;
     r -= r > 1;
+    if (paced_game(g) && r > 0)         /* no Vertical sync, no Frame rate */
+        r = r == 1 ? SET_FPS : r + 2;
     if (r < NCOMMON)
         return r;
     if (set_own(g) >= 0 && r == NCOMMON)
@@ -4356,6 +4378,8 @@ static int save_game(int g)
     }
     if (gsz[g].game || ext_game(g))
         v[0] = -1;
+    if (paced_game(g))
+        v[SET_VSYNC] = v[SET_HZ] = -1;
     for (int s = NCOMMON; s < NSET; s++)
         if (s != set_own(g) && !(s == SET_240P && v[s] == 1) && !(s == SET_SCAN && v[s] > 0) &&
             !(s == SET_INVERT && invert_row(g)))
@@ -8309,6 +8333,11 @@ static const struct { const char *id, *text; } DESCS[] = {
                    "source, plays it from your own copy of the game: the classic game in the Homeworld Remastered "
                    "Collection, or a CD version at 1.05. The gamepad moves the cursor and the camera, and a mouse "
                    "and keyboard work too. The cutscenes between the missions play from the game's Movies folder." },
+    { "maldita", "Locomalito's arcade platformer of 2012: Don Ramiro and his three companions fight through the cursed "
+                 "lands of Tolomera, from its forests to the castle, with sword, knives, axes and sickles, and the "
+                 "bosses of Spanish legend at the end of each stage. Music by Gryzor87. The left stick or D-pad moves, "
+                 "A attacks, B jumps, Start opens the game's menu. Freeware: Get the game downloads it. "
+                 "gmcnaught's port, through gmloader-next: github.com/gmcnaught/gmloader-next" },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "
@@ -8856,7 +8885,8 @@ static void game_buttons(int g, float x, float y, float w, float a, float dt)
     if (gmode == 1) {
         char help[420], sz[32];
         if (gbtn == 1)
-            snprintf(help, sizeof help, "Resolution, vsync, FPS counter and frame rate for this game.");
+            snprintf(help, sizeof help, "%s for this game.", paced_game(g) ? "Resolution, analog video and FPS counter"
+                     : "Resolution, vsync, FPS counter and frame rate");
         else if (gbtn == 2 && ia_dir(GAMES[g].dir))
             snprintf(help, sizeof help, "Downloads %s %s from archive.org and updates %s with it (saves and settings "
                      "stay).", GAMES[g].port, gl_of(g) ? gl_of(g)->a.tag : "?", gs[g].hver);

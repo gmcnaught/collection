@@ -4,3 +4,4 @@
 # pinedra_engine.py brings it with each of them.
 timidity doom duke3d hexen
 vr2core crazytaxi gigawing2 zerogunner2 chaosfield ikaruga underdefeat
+es2core maldita

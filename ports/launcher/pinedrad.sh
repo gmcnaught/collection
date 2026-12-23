@@ -321,7 +321,7 @@ lookup() {
     return 1
 }
 # a game's own core file (cores.txt's fourth field, below /media/fat without .rbf: a game on Pinedra GPU's core
-# with the OpenGL ES 2 profile, pinedra/config/Pinedra ES2), empty for the shared one
+# with the OpenGL ES 2 profile, pinedra/es2core/Pinedra ES2), empty for the shared one
 own_core() {
     local n d s c
     while IFS='|' read -r n d s c; do
@@ -794,7 +794,7 @@ game_scan() {
 
 # A core's interface level (Pinedra GPU's doc/CORE.md, section 6, "Levels"). A core of Pinedra's says two
 # things about itself at 0x10: its tag (the variant: "PNDR" the GL core, "PES2" the OpenGL ES 2
-# profile's, pinedra/config/Pinedra ES2) and its level, which each variant counts from 1 and which is its
+# profile's, pinedra/es2core/Pinedra ES2) and its level, which each variant counts from 1 and which is its
 # driver's alone. What the daemon uses is shared by every variant: the control block's words, the OSD's
 # lines, the framework. How far those go is the interface level, counted as the GL core counts its
 # levels, and it is the only number the daemon asks a core for: never the word at 0x14 by itself.
@@ -946,7 +946,7 @@ up() { local u; read -r u _ < /proc/uptime; echo "$u"; }
 since() { awk -v a="$1" -v b="$(up)" 'BEGIN { printf "%.1f", b - a }'; }
 keeps_bit() { case "$(stat -f -c %t "$PND" 2> /dev/null)" in 2011bab0 | 4d44) return 1 ;; esac; return 0; }
 if keeps_bit; then
-    _pnd_x="quakespasm quake2 ioquake3 OpenLara eduke32 prboom-plus pinedra-config innoextract lha 7zr cdrip mdk darkforces-mister pilotwings64 crzytaxi crazytaxi-dc gw2 zg2 chaosfield-vr2 chaosfield-naomi-vr2 chaosfield-test-vr2"
+    _pnd_x="quakespasm quake2 ioquake3 OpenLara eduke32 prboom-plus pinedra-config innoextract lha 7zr cdrip mdk darkforces-mister pilotwings64 crzytaxi crazytaxi-dc gw2 zg2 chaosfield-vr2 chaosfield-naomi-vr2 chaosfield-test-vr2 gmloader"
     [ -f "$PND/overlay/executables" ] && _pnd_x="$_pnd_x $(cat "$PND/overlay/executables")"
     _pnd_f=
     for _pnd_n in $_pnd_x; do _pnd_f="$_pnd_f -o -name $_pnd_n"; done
