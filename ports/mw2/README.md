@@ -54,12 +54,17 @@ walking and firing, simulation steps of 1/60 s:
 
 There is little to spare: without vertical sync a frame takes about 16 ms on average in the first two.
 
-**These are of a development build arranged by a compiler profile.** `build.sh` alone makes a plain `-O2` build, which
-was not timed with these patches; with an earlier state of them the profile took about 10 % off a frame. The profile
-(36 `.gcda` files, 49 KB packed) is not here, because binaries stay out of this repository. To make and use one:
+These are of a development build (`MW2_DEV=1`). The release build has the same patches and the same profile and was not
+timed.
+
+**The compiler profile.** GCC arranges the program by counts of what ran on a MiSTer in three missions (YELLSCN1, GREESCN1,
+SILVSCN1). With an earlier state of the patches that took about 10 % off a frame, in CYANSCN1 too. Its 36 `.gcda` files
+are binaries, so `build.sh` downloads them from a
+[release](https://github.com/gmcnaught/collection/releases/tag/mw2-profile-1) and checks the SHA-256.
+`MW2_PROFILE=none` builds without them. After larger changes to the patches it is worth making again:
 
     MW2_DEV=1 MW2_PROFILE=generate ./build.sh WORKDIR mw2   # run missions with it: it writes /tmp/mw2prof
-    MW2_PROFILE=DIR ./build.sh WORKDIR mw2                  # DIR: a copy of that folder
+    MW2_PROFILE=DIR ./build.sh WORKDIR mw2                  # DIR: a copy of that folder, to try it
 
 ## Checks
 

@@ -13,9 +13,10 @@
 #   03-render-thread       the renderer and the driver on the second core
 #   04-game-loop-mixer     a NEON mixer at 48 kHz, test switches read once
 #
-# MW2_PROFILE=DIR   the .gcda files of a profiling run on a MiSTer, to arrange the program by (README.md). Without
-#                   it a plain -O2 build. MW2_PROFILE=generate: the program for that run, which writes them to
-#                   /tmp/mw2prof on the MiSTer when it ends
+# The program is arranged by a compiler profile from a MiSTer (README.md), a download pinned by its SHA-256.
+#
+# MW2_PROFILE=DIR   another profile's .gcda files; none: a plain -O2 build; generate: the program that makes a
+#                   profile, which it writes to /tmp/mw2prof on the MiSTer when it ends
 # MW2_DEV=1         upstream's development build, with the autopilot and the timing switches (MW2_AUTOPILOT, ...)
 #
 # Out: WORKDIR/mw2-mister/ with run.sh, VERSION, mw2, the settings text's font and the licences. The game's data
@@ -25,6 +26,8 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
 W=$(cd "$1" && pwd)
 PIN=d5483b1f22d4e4f5f9fa23492c5770d564bab360
+PROF=mw2-profile-1 PROF_SHA256=340054055aaa91d9cf0948f0cdd07de7fae536ef3ef68f2d1dd1024007536440
+PROF_URL=https://github.com/gmcnaught/collection/releases/download/$PROF/$PROF.tar.gz
 [ -f "$W/runtime/lib/libGL.so.1" ] || { echo "no runtime in $W: the top-level build.sh puts it there (./build.sh WORKDIR TITLE)"; exit 1; }
 
 if [ ! -d "$W/mw2-port/.git" ]; then
@@ -42,10 +45,20 @@ git -C "$W/mw2-port" archive "$PIN" Makefile LICENSE THIRD_PARTY.md assets src t
 for p in "$HERE"/*.patch; do
     (cd "$D/src" && GIT_CEILING_DIRECTORIES="$D" git apply --no-index "$p")
 done
+if [ -z "${MW2_PROFILE:-}" ]; then
+    if [ ! -f "$W/$PROF.tar.gz" ]; then
+        curl -fsSL -m 600 -o "$W/$PROF.tar.gz.part" "$PROF_URL"
+        mv "$W/$PROF.tar.gz.part" "$W/$PROF.tar.gz"
+    fi
+    echo "$PROF_SHA256  $W/$PROF.tar.gz" | sha256sum -c --quiet ||
+        { echo "build.sh: $PROF.tar.gz is not the file the recipe pins"; exit 1; }
+    tar xzf "$W/$PROF.tar.gz" -C "$D"
+    MW2_PROFILE=$D/$PROF
+fi
 PROFILE=
-if [ "${MW2_PROFILE:-}" = generate ]; then
+if [ "$MW2_PROFILE" = generate ]; then
     PROFILE="-flto=4 -fprofile-generate=/tmp/mw2prof -fprofile-update=atomic"
-elif [ -n "${MW2_PROFILE:-}" ]; then
+elif [ "$MW2_PROFILE" != none ]; then
     cp "$MW2_PROFILE"/*.gcda "$D/prof/"
     PROFILE="-flto=4 -fprofile-use=/prof -fprofile-correction -Wno-missing-profile -Wno-coverage-mismatch"
 fi
