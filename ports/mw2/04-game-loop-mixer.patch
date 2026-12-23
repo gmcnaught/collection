@@ -21,7 +21,7 @@ index f0b665f..e63efa0 100644
 +
  #endif
 diff --git a/src/sfx.c b/src/sfx.c
-index 9e96877..645ef3b 100644
+index 9e96877..2a84364 100644
 --- a/src/sfx.c
 +++ b/src/sfx.c
 @@ -329,6 +329,53 @@ int sfx_decode(prj_archive *a, int index, unsigned char **out)
@@ -114,6 +114,37 @@ index 9e96877..645ef3b 100644
      if (!SDL_GetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES)) SDL_SetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES, "1024");   /* SDL2's samples = 1024 */
      s->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, stream_cb, s);
      if (!s->stream) { free(s); return NULL; }
+@@ -511,6 +571,18 @@ sfx *sfx_create(prj_archive *a, int dos)
+     return s;
+ }
+ 
++void sfx_device(sfx *s, int on)
++{
++    SDL_AudioSpec want;
++    if (!s || on == (s->stream != NULL)) return;
++    if (!on) { SDL_DestroyAudioStream(s->stream); s->stream = NULL; return; }
++    SDL_zero(want);
++    want.freq = s->rate; want.format = SDL_AUDIO_F32; want.channels = 2;
++    s->stream = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &want, stream_cb, s);
++    if (!s->stream) { fprintf(stderr, "sfx: no sound any more: %s\n", SDL_GetError()); return; }
++    SDL_ResumeAudioStreamDevice(s->stream);
++}
++
+ void sfx_destroy(sfx *s)
+ {
+     int i;
+diff --git a/src/sfx.h b/src/sfx.h
+index 8b5aa2f..978a654 100644
+--- a/src/sfx.h
++++ b/src/sfx.h
+@@ -16,6 +16,7 @@ typedef struct sfx_s sfx;
+ /* Opens an SDL audio device (SDL_INIT_AUDIO must be initialised). NULL if unavailable. */
+ sfx *sfx_create(prj_archive *a, int dos);
+ void sfx_destroy(sfx *s);
++void sfx_device(sfx *s, int on);   /* 0 closes the sound device (for another program), 1 opens it again; the rest stays */
+ /* Play SNDS record index (1-based PRJ index) at the requested engine level.
+  * Pan ranges from -1 (left) to 1 (right). The DOS mixer scales the level by
+  * the Effects slider before clamping to 127, then queues the world feed. */
 diff --git a/tools/glview.c b/tools/glview.c
 index 3794eef..178e02e 100644
 --- a/tools/glview.c

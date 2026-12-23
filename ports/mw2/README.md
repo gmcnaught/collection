@@ -36,6 +36,10 @@ Upstream at commit `d5483b1f`. On the MiSTer's ARM it ran at 9 frames a second i
 - `03-render-thread.patch` (`MW2_RB_THREAD`): the renderer and the driver on a thread of their own on the second core,
   at most one frame behind. It sets `PND_THREAD=0` unless that is set. `MW2_RB_THREAD=0` turns it off.
 - `04-game-loop-mixer.patch`: a NEON mixer at the core's 48 kHz, test switches read once, cheaper scans of the world.
+- `05-one-program-at-a-time.patch` (`MW2_ONE_DEVICE`): upstream's menus start a mission as a second program and stay open
+  behind it. On Pinedra the last program that opens the core has it: the menus were ended after the first mission, and
+  their silence was mixed into its sound. Now they close the screen and the sound for a mission and open them again. When
+  the core is taken away in a mission, both end with status 75.
 
 The simulation's state is the same as the unpatched build's in the five cases compared. The pictures differ in 3 to 24
 pixels by more than 4 of 255, and in 179 in the view from outside, where the lit backs of flying debris no longer show.
@@ -54,8 +58,9 @@ walking and firing, simulation steps of 1/60 s:
 
 There is little to spare: without vertical sync a frame takes about 16 ms on average in the first two.
 
-These are of a development build (`MW2_DEV=1`). The release build has the same patches and the same profile and was not
-timed.
+These are of a development build (`MW2_DEV=1`). The release build, played from the menus with a virtual keyboard (two starts
+of a Trial of Grievance, walking and a few shots, little fighting, driver 0.5.81), had 99.4 % and 98.7 % of its frames on time,
+the longest 71 and 77 ms.
 
 **The compiler profile.** GCC arranges the program by counts of what ran on a MiSTer in three missions (YELLSCN1, GREESCN1,
 SILVSCN1). With an earlier state of the patches that took about 10 % off a frame, in CYANSCN1 too. Its 36 `.gcda` files
@@ -71,11 +76,13 @@ are binaries, so `build.sh` downloads them from a
 `tests/run.sh` compiles two functions out of the patches and checks them on any computer: the bound of the fog at the
 corners, and the CD music's change from 44.1 to 48 kHz.
 
-## Not done, not tried
+## Tried, not tried, not done
 
-- On a MiSTer: this folder's `run.sh`, the release build, the menus, the start of a mission from them, sound by ear, CD
-  music, the controller, leaving and starting a mission again, Quit to Pinedra Collection, fights longer than 8 s, and
-  sizes other than 640 x 480.
+- Tried on a MiSTer (core 1.6.3 at 100 MHz, driver 0.5.81), with a virtual keyboard and mouse: `run.sh` and the release build, the
+  start animation on and off, skipping the intro, the main menu, Trials of Grievance, a mission from there, leaving it with
+  Ctrl+Q, a second one, and the core taken away in a mission.
+- Not tried: sound by ear, CD music, a controller, the campaign's screens and training, saved pilots, Quit to Pinedra Collection
+  from the OSD itself, long or heavy fights, sizes other than 640 x 480.
 - In Pinedra Collection: the game in the tables of `ports/config/`, its install rules and their test, `cores.txt`, the
   catalogue, the player's guide, `NOTICE.md` and the two lists of programs (`CONTRIBUTING.md`, "A new title").
 

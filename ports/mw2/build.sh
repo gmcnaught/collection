@@ -12,6 +12,7 @@
 #   02-simulation-bounds   the bounds of moving parts made once a pose
 #   03-render-thread       the renderer and the driver on the second core
 #   04-game-loop-mixer     a NEON mixer at 48 kHz, test switches read once
+#   05-one-program-at-a-time   the menus give the screen and the sound back for a mission
 #
 # The program is arranged by a compiler profile from a MiSTer (README.md), a download pinned by its SHA-256.
 #
@@ -73,7 +74,8 @@ export PKG_CONFIG_LIBDIR=/w/runtime/sdl2/lib/pkgconfig
 if ! make -j"$JOBS" mw2 SDL=2 RB=gl12 UNAME_S=Linux ${RELEASE:+MW2_RELEASE=1 debug_flags=-g%} \
     CC=arm-linux-gnueabihf-gcc CXX=arm-linux-gnueabihf-g++ AR=arm-linux-gnueabihf-ar \
     CFLAGS="-std=c99 -D_DEFAULT_SOURCE -O2 $PROFILE -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -ffp-contract=off \
-        -fsigned-char -DMW2_RB_GL12 -DMW2_NO_SC55 -DMW2_GL12_FAST -DMW2_RB_THREAD" \
+        -fsigned-char -DMW2_RB_GL12 -DMW2_NO_SC55 -DMW2_GL12_FAST -DMW2_RB_THREAD \
+        -DMW2_ONE_DEVICE" \
     LDFLAGS="-L/w/runtime/lib -Wl,-rpath-link,/w/runtime/lib" > build.log 2>&1
 then grep -nE "error|undefined|Error " build.log | head -40; exit 1; fi
 arm-linux-gnueabihf-readelf -d mw2 | grep NEEDED
