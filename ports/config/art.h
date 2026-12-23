@@ -43,5 +43,8 @@ void art_scaled_make(const char *cache, const char *id, uint64_t hash, const uin
 /* the address of the title screen libretro-thumbnails has for a game whose own files may give no picture,
  * NULL none (its picture: ID@thumb from that file, downloaded as ID.png into a folder) */
 const char *art_thumb(const char *id);
+/* 1 for a game whose title screen goes before the picture from its own files, which stays for a MiSTer that
+ * cannot download it */
+int art_thumb_first(const char *id);
 
 #endif

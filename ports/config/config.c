@@ -4768,13 +4768,16 @@ static int eng_run(char *const argv[], const char *out, const char *watch);
  * settings/art/thumb and made into the picture as the others are. Only for a game whose data is there. The
  * download (fetch) comes after every game's own picture, so a slow network holds up none of them, and only with
  * Check for updates On (gl_off: then Pinedra Collection asks GitHub nothing); without the network, none (asked
- * again at the next start). Its own files win as soon as they give one (art_get2 first) */
-static int art_thumb_get(int g, const char *cache, uint8_t *px, int fetch)
+ * again at the next start). Its own files win as soon as they give one (art_pick), but for a game whose title
+ * screen goes first (art_thumb_first, 0.49.1): there the own files' picture shows until the title screen is
+ * downloaded, and stays on a MiSTer without the network.
+ * art_thumb_file: the downloaded file is there (1), fetched where it is not (FETCH) */
+static int art_thumb_file(int g, const char *cache, int fetch)
 {
     const char *url = art_thumb(GAMES[g].id);
     if (!url || gs[g].data < 0)
         return 0;
-    char dir[1200], file[1300], tmp[1400], id[64];
+    char dir[1200], file[1300], tmp[1400];
     snprintf(dir, sizeof dir, "%s/thumb", cache);
     snprintf(file, sizeof file, "%s/%s.png", dir, GAMES[g].id);
     if (access(file, F_OK) != 0) {
@@ -4798,23 +4801,50 @@ static int art_thumb_get(int g, const char *cache, uint8_t *px, int fetch)
         printf("%s: its title picture downloaded\n", GAMES[g].dir);
         fflush(stdout);
     }
+    return 1;
+}
+
+static int art_thumb_get(int g, const char *cache, uint8_t *px, int fetch)
+{
+    char dir[1200], id[64];
+    if (!art_thumb_file(g, cache, fetch))
+        return 0;
+    snprintf(dir, sizeof dir, "%s/thumb", cache);
     snprintf(id, sizeof id, "%s@thumb", GAMES[g].id);
     return art_get(cache, dir, id, px);
 }
 
-/* the kept picture a game's tile comes from: its own (art_get2's) or else its title picture's (art_thumb_get's); its
- * hash (art_kept), 0 none */
+/* a game's picture into PX from what is on the card: 1 its own files' (art_get2), 0 its title picture's (the file
+ * downloaded before), -1 none. Its own first, the title picture first for a game of art_thumb_first */
+static int art_pick(int g, const char *cache, const char *dir, const char *pkg, uint8_t *px)
+{
+    int first = art_thumb_first(GAMES[g].id);
+    if (first && art_thumb_get(g, cache, px, 0))
+        return 0;
+    if (art_get2(cache, dir, pkg, GAMES[g].id, px))
+        return 1;
+    if (!first && art_thumb_get(g, cache, px, 0))
+        return 0;
+    return -1;
+}
+
+/* the kept picture a game's tile comes from: its own (art_get2's) or its title picture's (art_thumb_get's), in
+ * art_pick's order; its hash (art_kept), 0 none. OWN: 1 its own alone, 0 its title picture's alone, -1 either */
 static uint64_t art_source(int g, const char *cache, const char *dir, const char *pkg, int own)
 {
     uint64_t h = 0;
     char tdir[1200], tid[64];
-    if (own != 0 && art_kept(cache, dir, pkg, GAMES[g].id, &h))
-        return h;
-    if (own != 1 && art_thumb(GAMES[g].id) && gs[g].data >= 0) {
-        snprintf(tdir, sizeof tdir, "%s/thumb", cache);
-        snprintf(tid, sizeof tid, "%s@thumb", GAMES[g].id);
-        if (art_kept(cache, tdir, NULL, tid, &h))
-            return h;
+    int first = art_thumb_first(GAMES[g].id);
+    for (int k = 0; k < 2; k++) {
+        if ((k == 0) != first) {
+            if (own != 0 && art_kept(cache, dir, pkg, GAMES[g].id, &h))
+                return h;
+        } else if (own != 1 && art_thumb(GAMES[g].id) && gs[g].data >= 0) {
+            snprintf(tdir, sizeof tdir, "%s/thumb", cache);
+            snprintf(tid, sizeof tid, "%s@thumb", GAMES[g].id);
+            if (art_kept(cache, tdir, NULL, tid, &h))
+                return h;
+        }
     }
     return 0;
 }
@@ -4889,9 +4919,14 @@ static void *art_thread(void *arg)
             snprintf(pkg, sizeof pkg, "%s/%s", root, GAMES[g].dir);
             uint8_t *px = malloc((size_t)ART_W * ART_H * 4), *lv = NULL;
             clock_gettime(CLOCK_MONOTONIC, &tp);
-            int own = px ? art_get2(cache, dir, pkg, GAMES[g].id, px) : 0;
-            if (px && !own && !art_thumb_get(g, cache, px, 0)) {
-                nfetch += fetch[g] = art_thumb(GAMES[g].id) != NULL;
+            int own = px ? art_pick(g, cache, dir, pkg, px) : -1;
+            /* a title picture to download: for a game without a picture, and for one whose title picture goes
+             * first while its own files' is what it has and the file is not there yet (a file there that gives
+             * no picture is not asked for again) */
+            if (px && own != 0 && art_thumb(GAMES[g].id) &&
+                (own < 0 || (art_thumb_first(GAMES[g].id) && !art_thumb_file(g, cache, 0))))
+                nfetch += fetch[g] = 1;
+            if (px && own < 0) {
                 free(px);
                 px = NULL;
             }
@@ -4920,7 +4955,16 @@ static void *art_thread(void *arg)
          * drawing thread resets only a game whose picture is ready or none */
         for (int g = 0; g < NGAMES && nfetch; g++) {
             int exp = AR_NONE;
-            if (!fetch[g] || !atomic_compare_exchange_strong(&ar_state[g], &exp, AR_WORKING))
+            if (!fetch[g])
+                continue;
+            /* its own files' picture is shown and its title picture goes first: the file alone (it was not there
+             * above), then the picture is made again from it, as after a change of the game's files */
+            if (art_thumb_first(GAMES[g].id) && atomic_load(&ar_state[g]) == AR_READY) {
+                if (art_thumb_file(g, cache, 1))
+                    atomic_store(&ar_redo[g], 1);
+                continue;
+            }
+            if (!atomic_compare_exchange_strong(&ar_state[g], &exp, AR_WORKING))
                 continue;
             uint8_t *px = malloc((size_t)ART_W * ART_H * 4), *lv = NULL;
             if (px && art_thumb_get(g, cache, px, 1)) {
@@ -8650,7 +8694,7 @@ static void meta_tiles(const char *cache)
         uint8_t *px = malloc((size_t)ART_W * ART_H * 4);
         game_dir(g, dir, sizeof dir);
         snprintf(pkg, sizeof pkg, "%s/%s", root, GAMES[g].dir);
-        if (px && (art_get2(cache, dir, pkg, GAMES[g].id, px) || art_thumb_get(g, cache, px, 0)) && art_png(p, px)) {
+        if (px && art_pick(g, cache, dir, pkg, px) >= 0 && art_png(p, px)) {
             FILE *f = fopen(s, "w");
             if (f) {
                 fprintf(f, "%s\n", want);

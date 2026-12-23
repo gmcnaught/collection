@@ -8,7 +8,11 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
 ## What it does
 
 - **Games.** The games' pictures in a grid, each made from the game's own files on the card (a title
-  screen, a menu background, a logo); nothing of a game comes with Pinedra. A game that cannot start yet
+  screen, a menu background, a logo); nothing of a game comes with Pinedra. A game whose own files give
+  no picture shows its title screen from libretro-thumbnails, downloaded once while Check for updates is
+  On (`art_thumb`). For MDK and Dark Forces that title screen goes first (0.49.1, `art_thumb_first`):
+  their own files give a credits screen and a loading screen, which show until the title screen is
+  there, and on a MiSTer that cannot download it. A game that cannot start yet
   shows its state (NO DATA, DEMO, INSTALL, NEEDS GAME, MISSING). A game's page has Launch (or Install
   game files, Get the demo, Get the game), its settings, a description, its data, size and drive.
 - **Install game files** from the player's own copy, put into `/media/fat/pinedra/install/` in any
