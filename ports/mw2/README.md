@@ -152,9 +152,10 @@ corners, and the CD music's change from 44.1 to 48 kHz.
   Lab, the star's configuration, the training menu with a mission from it, and the archive.
 - The release package with a data folder made by `prepare.sh`: the core's start animation, a mission and back, the CD's music
   read from the image during it, the processor's clock set for the game and put back, a start with each of the files missing.
-- Not tried: the install in Pinedra Collection's window and a start by its daemon, sound by ear, a controller, Clan Jade
-  Falcon's hall, changes to a 'Mech in the Mech Lab, Quit to Pinedra Collection from the OSD itself, an image with a file a
-  track.
+- The release package played by hand for about 20 minutes with a keyboard and a mouse: sound by ear, Clan Jade Falcon's hall
+  and its history texts, 480p and 640x480, and MiSTer's menu core loaded while the game ran (status 75, nothing left running).
+- Not tried: the install in Pinedra Collection's window and a start by its daemon, a controller, changes to a 'Mech in the
+  Mech Lab, Quit to Pinedra Collection from the OSD itself, an image with a file a track.
 
 ## Licences
 
