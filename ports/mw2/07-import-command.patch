@@ -1,0 +1,36 @@
+diff --git a/tools/mw2shell.c b/tools/mw2shell.c
+index 0722298..e04c452 100644
+--- a/tools/mw2shell.c
++++ b/tools/mw2shell.c
+@@ -6923,6 +6923,21 @@ static int setup_from_disc(portcfg *cfg, const char *exe_dir, const char *path,
+     return 0;
+ }
+ 
++/* mw2 --import IMAGE FOLDER: the game folder (cd/ and install/) made from the DOS CD's image in a new folder below
++ * FOLDER, whose path is printed. No window; the player's settings are not touched */
++static int import_disc(const char *image, const char *folder)
++{
++    disc_import disc;
++    const char *error = NULL;
++    char game[PORTCFG_PATH];
++    int result = disc_import_open(&disc, image, &error);
++    if (result == 0) result = disc_import_game(&disc, folder, game, &error);
++    cdaudio_close(disc.audio);
++    if (result != 0) { fprintf(stderr, "%s\n", error); return 1; }
++    puts(game);
++    return 0;
++}
++
+ static int ask_game_source(portcfg *cfg, const char *exe_dir)
+ {
+     static const SDL_MessageBoxButtonData buttons[] = {
+@@ -6964,6 +6979,9 @@ int main(int argc, char **argv)
+     int screen = mw2_development_env("MW2_SHELL_SCREEN") ? atoi(mw2_development_env("MW2_SHELL_SCREEN")) : 8, clan = mw2_development_env("MW2_SHELL_CLAN") ? atoi(mw2_development_env("MW2_SHELL_CLAN")) : 2, running = 1, mx = -1, my = -1;
+ #ifdef MW2_ONE_BINARY
+     if (argc >= 2 && strcmp(argv[1], "--sim") == 0) return glview_main(argc - 1, argv + 1);   /* the simulation */
++#ifndef MW2_CLASSIC_MAC
++    if (argc == 4 && strcmp(argv[1], "--import") == 0) return import_disc(argv[2], argv[3]);
++#endif
+     snprintf(g_exe_path, sizeof g_exe_path, "%s", argv[0]);
+     if (!strchr(argv[0], '/')) { const char *bp = SDL_GetBasePath(); snprintf(g_exe_path, sizeof g_exe_path, "%s%s", bp ? bp : "./", argv[0]); }
+ #ifdef _WIN32

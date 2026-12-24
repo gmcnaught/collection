@@ -1,9 +1,9 @@
 diff --git a/src/rb_vr2.c b/src/rb_vr2.c
 new file mode 100644
-index 0000000..510a482
+index 0000000..42f7eb2
 --- /dev/null
 +++ b/src/rb_vr2.c
-@@ -0,0 +1,1445 @@
+@@ -0,0 +1,1512 @@
 +/*
 + * rb_vr2.c - the render backend for a PowerVR2: Pinedra GPU SPEC VR2, an FPGA core for MiSTer that takes the Dreamcast
 + * graphics chip's own input (RB=vr2). It stands in rb_gl12.c's place: rb_gl12_world.c, unchanged, makes the triangles of
@@ -32,9 +32,12 @@ index 0000000..510a482
 +#include "dev.h"
 +
 +#include <math.h>
++#include <pthread.h>
++#include <signal.h>
 +#include <stdio.h>
 +#include <stdlib.h>
 +#include <string.h>
++#include <time.h>
 +#include <unistd.h>
 +
 +/* ---- the state rb_gl12_world.c reads */
@@ -89,6 +92,7 @@ index 0000000..510a482
 +static uint32_t frames;           /* sent; each one's fence value */
 +#ifndef MW2_RELEASE
 +static FILE *g_log;               /* MW2_VR2_LOG: a line a frame */
++static double cpu_ms(clockid_t c) { struct timespec t; clock_gettime(c, &t); return (double)t.tv_sec * 1e3 + (double)t.tv_nsec / 1e6; }
 +#endif
 +
 +/* the frame being recorded */
@@ -1168,6 +1172,66 @@ index 0000000..510a482
 +    return b->p;
 +}
 +
++/* ---- a core that is loaded and has stopped: its screen counts on, a frame it has is not done for 3 s. The device layer waits
++ * 30 s for it and ends with 75, which says that another core was loaded: nothing is shown to the player then. This ends the
++ * program with 6 and a last line for the player, as the runtime of the core's own ports does (its tools/vr2/port_kit) */
++#define EXIT_CORE_STOPPED 6
++static pthread_t g_watch;
++static int g_watching, g_watch_end, g_stop_test;
++static uint32_t g_stop_at;
++static pthread_mutex_t g_watch_mx = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t g_watch_cv = PTHREAD_COND_INITIALIZER;
++static void *watch_core(void *arg)
++{
++    uint32_t fence = 0, screen = 0;
++    int still = 0;
++    (void)arg;
++    pthread_mutex_lock(&g_watch_mx);
++    while (!g_watch_end) {
++        struct timespec t;
++        uint32_t f, s = 0, sent;
++        clock_gettime(CLOCK_REALTIME, &t);
++        t.tv_sec++;
++        pthread_cond_timedwait(&g_watch_cv, &g_watch_mx, &t);
++        if (g_watch_end) break;
++        sent = __atomic_load_n(&frames, __ATOMIC_RELAXED);
++        if (__atomic_load_n(&R.stream_k, __ATOMIC_RELAXED)) sent--;   /* (this one waits for the program) */
++        f = dev_fence_read(D_);
++        if (g_stop_test && (int32_t)(f - g_stop_at) > 0) f = g_stop_at;
++        if (dev_display(D_, &s) && s != screen && f == fence && (int32_t)(sent - f) > 0 && !dev_core_gone()) still++;
++        else still = 0;
++        fence = f; screen = s;
++        if (still < 3) continue;
++        fprintf(stderr, "rb: the core has had frame %u of %u for 3 s\nThe graphics core stopped. Start the game again.\n", f + 1, sent);
++        _exit(EXIT_CORE_STOPPED);
++    }
++    pthread_mutex_unlock(&g_watch_mx);
++    return NULL;
++}
++static void watch_start(void)
++{
++    const char *e = mw2_development_env("MW2_VR2_STOP_TEST");   /* the core taken as stopped from this many frames on */
++    sigset_t all, old;
++    if (g_watching || g_emulate) return;
++    g_stop_test = e && atoi(e) > 0;
++    if (g_stop_test) g_stop_at = frames + (uint32_t)atoi(e);
++    g_watch_end = 0;
++    sigfillset(&all);
++    pthread_sigmask(SIG_BLOCK, &all, &old);
++    g_watching = pthread_create(&g_watch, NULL, watch_core, NULL) == 0;
++    pthread_sigmask(SIG_SETMASK, &old, NULL);
++}
++static void watch_stop(void)
++{
++    if (!g_watching) return;
++    pthread_mutex_lock(&g_watch_mx);
++    g_watch_end = 1;
++    pthread_cond_signal(&g_watch_cv);
++    pthread_mutex_unlock(&g_watch_mx);
++    pthread_join(g_watch, NULL);
++    g_watching = 0;
++}
++
 +/* ---- start and end */
 +const char *rb_backend_name(void) { return "PowerVR2"; }
 +int rb_backend(void) { return RB_GPU_OPENGL; }
@@ -1209,6 +1273,7 @@ index 0000000..510a482
 +    memset(&G, 0, sizeof G);
 +    G.dwrite = 1; G.dfunc = RB_LESS;
 +    memset(&R, 0, sizeof R);
++    watch_start();
 +    if (MW2_DEVELOPMENT_LOGS) { printf("gpu: PowerVR2 (Pinedra GPU SPEC VR2%s)\n", g_emulate ? ", none here: a frame into a file" : ""); fflush(stdout); }
 +    return 0;
 +}
@@ -1218,6 +1283,7 @@ index 0000000..510a482
 +    if (!D_) return;
 +    gl12_flush();
 +    if (!g_emulate) dev_fence_wait(D_, frames);
++    watch_stop();
 +    for (i = 1; i < g12_ntex; i++) free(g12_tex[i].rgba);
 +    for (i = 1; i < g_nbuf; i++) { free(g_buf[i].p); free(g_buf[i].chunk); }
 +    g12_ntex = g_nbuf = 1;
@@ -1372,10 +1438,11 @@ index 0000000..510a482
 +#endif
 +        if (g_vsync) screen_wait();                                    /* and one a refresh */
 +#ifndef MW2_RELEASE
-+        if (g_log) {   /* ms: the frame; this thread's work in it; waited for the core, before and at the end; for the screen */
++        if (g_log) {   /* ms: the frame; this thread, waits for the game's with it; waited for the core, before and at the end; for the screen;
++                       * triangles, KB, textures made so far; CPU time so far: this thread's, the program's */
 +            static double wait_last;
 +            const double t2 = dev_now_us(), before = w0 - wait_last;
-+            fprintf(g_log, "%u,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u\n", k, (t2 - last) / 1e3, (t0 - last - before) / 1e3, before / 1e3, (t1 - t0) / 1e3, (t2 - t1) / 1e3, R.tris, R.off / 1024);
++            fprintf(g_log, "%u,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u,%u,%.2f,%.2f\n", k, (t2 - last) / 1e3, (t0 - last - before) / 1e3, before / 1e3, (t1 - t0) / 1e3, (t2 - t1) / 1e3, R.tris, R.off / 1024, g_uploads, cpu_ms(CLOCK_THREAD_CPUTIME_ID), cpu_ms(CLOCK_PROCESS_CPUTIME_ID));
 +            last = t2; wait_last = dev_wait_us;
 +        }
 +#endif
@@ -1467,7 +1534,7 @@ index 0000000..3e620da
 +
 +#endif
 diff --git a/tools/mw2shell.c b/tools/mw2shell.c
-index 0722298..a9fe1ee 100644
+index e04c452..c79f0de 100644
 --- a/tools/mw2shell.c
 +++ b/tools/mw2shell.c
 @@ -62,6 +62,12 @@
@@ -1483,7 +1550,24 @@ index 0722298..a9fe1ee 100644
  #include "vidfx.h"
  
  #define W 640
-@@ -672,6 +678,70 @@ static int hole_pieces(unsigned mask, SDL_Rect *pc)
+@@ -95,7 +101,15 @@ static bool shell_poll(SDL_Event *e)
+             }
+         }
+     }
+-    if (!SDL_PollEvent(e)) return false;
++    {   /* a request to end stands until the program has ended: a movie and some of the screens take it as a key that closes them */
++        static Uint64 asked;
++        if (!SDL_PollEvent(e)) {
++            if (!asked || SDL_GetTicks() - asked < 100) return false;
++            memset(e, 0, sizeof *e);
++            e->type = SDL_EVENT_QUIT;
++        }
++        if (e->type == SDL_EVENT_QUIT) { asked = SDL_GetTicks(); if (!asked) asked = 1; }
++    }
+     if (g_rd) SDL_ConvertEventToRenderCoordinates(g_rd, e);
+     if (e->type == SDL_EVENT_MOUSE_WHEEL) {
+         wheel_acc += e->wheel.y;
+@@ -672,6 +686,70 @@ static int hole_pieces(unsigned mask, SDL_Rect *pc)
      return n;
  }
  static SDL_Window *g_win;
@@ -1554,7 +1638,15 @@ index 0722298..a9fe1ee 100644
  /* the shell's mouse pointer: DATABASE item 0x19 (entry 24, a 29 x 25 SHP; MW2SHELL GetDBItem(0x19) -> the MouseState's
   * cursor shape, drawn by the shell itself with its top-left on the pointer) in the screens' fixed grey ramp (palette
   * entries 1-14: 0xff down to 0x11 in steps of 0x11 in every shell picture). The port had shown the system's arrow */
-@@ -1773,7 +1843,7 @@ static void shell_open_after_sim(void)
+@@ -1658,6 +1736,7 @@ static void sim_returned(int rc)
+ #endif
+     if (code == 42) { if (MW2_DEVELOPMENT_LOGS) printf("launch: fled to Windows\n"); SDL_Quit(); exit(0); }
+ #ifdef MW2_ONE_DEVICE
++    if (code == 6) exit(6);   /* the core stopped in the mission; its last line says so */
+     if (code == 75) { SDL_Quit(); exit(75); }   /* the core was taken away in the mission: the screen is another program's now */
+ #endif
+ }
+@@ -1773,7 +1852,7 @@ static void shell_open_after_sim(void)
  {
      g_win = SDL_CreateWindow("MechWarrior 2", W * 2, H * 2, g_win_flags);
      g_rd = g_win ? SDL_CreateRenderer(g_win, NULL) : NULL;
@@ -1563,7 +1655,7 @@ index 0722298..a9fe1ee 100644
      if (!g_tx) { fprintf(stderr, "mw2: the menus can't open the screen again after the mission: %s\n", SDL_GetError()); exit(1); }
      SDL_StopTextInput(g_win);
      SDL_SetRenderVSync(g_rd, 1);
-@@ -7164,7 +7234,7 @@ int main(int argc, char **argv)
+@@ -7182,7 +7261,7 @@ int main(int argc, char **argv)
          if (rd) SDL_SetRenderVSync(rd, 1);
  #endif
          if (MW2_DEVELOPMENT_LOGS) fprintf(stderr, "mw2: menus drawn with SDL's %s renderer\n", rd ? SDL_GetRendererName(rd) : "(no)");

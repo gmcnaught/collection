@@ -47,7 +47,7 @@ index 20cd373..249eb18 100644
  void mech3d_dos_model_sphere(const wtb_object *o, int32_t sphere[4]);
  int  mech3d_dos_hull_sphere(const mech3d *m, int part, unsigned gone_mask, float sphere[4]);
 diff --git a/src/msim.c b/src/msim.c
-index db1094d..40b2eb6 100644
+index db1094d..6aca3c6 100644
 --- a/src/msim.c
 +++ b/src/msim.c
 @@ -14,6 +14,19 @@
@@ -108,7 +108,66 @@ index db1094d..40b2eb6 100644
          if ((p->objtype & 0xf0) != 0x10 || p->hidden) continue;
          if (msim_dos_int) {
              if (!p->dos_sphere[3]) continue;
-@@ -5959,12 +5973,21 @@ static void shot_units(msim *s, int owner, const float o[3], const float dv[3],
+@@ -4869,6 +4883,36 @@ static float seg_tri(const float o[3], const float d[3], const float a[3], const
+     return (t >= 0 && t <= 1) ? t : -1;
+ }
+ 
++/* part_vertex for all of an object's vertices, the sine and cosine worked out once; the same operations in the same order,
++ * so the same values. The list lasts until the next call */
++static const float (*part_vertices(const mech3d_part *p, const wtb_object *ob))[3]
++{
++    static float (*w)[3];
++    static int room;
++    float y = (float)p->pos[1];
++    int k;
++    if (ob->vert_count > room) {
++        free(w);
++        room = ob->vert_count + 64;
++        w = malloc((size_t)room * sizeof *w);
++        if (!w) { fprintf(stderr, "out of memory\n"); exit(1); }
++    }
++    if (p->has_rot) {
++        for (k = 0; k < ob->vert_count; k++) part_vertex(p, &ob->verts[k], w[k]);
++    } else {
++        const float c = cosf(p->yaw * 3.14159265f / 180.0f), sn = sinf(p->yaw * 3.14159265f / 180.0f);
++        const float x = (float)p->pos[0], z = (float)p->pos[2];
++        if (msim_dos_int && !p->moving) y -= p->ground_draw_lift;
++        for (k = 0; k < ob->vert_count; k++) {
++            const wtb_vertex *v = &ob->verts[k];
++            w[k][0] = c * v->x + sn * v->z + x;
++            w[k][1] = (float)v->y + y;
++            w[k][2] = -sn * v->x + c * v->z + z;
++        }
++    }
++    return (const float (*)[3])w;
++}
++
+ /* nearest part of `m` hit by the segment; returns its OBJL group (0 if none hit) and t */
+ static int seg_mech(const mech3d *m, const float o[3], const float d[3], float *tbest)
+ {
+@@ -4877,17 +4921,16 @@ static int seg_mech(const mech3d *m, const float o[3], const float d[3], float *
+     for (i = 0; i < m->part_count; i++) {
+         const mech3d_part *p = &m->parts[i];
+         const wtb_object *ob;
++        const float (*w)[3];
+         if (p->model.object_count < 1) continue;
+         ob = &p->model.objects[0];
++        w = part_vertices(p, ob);
+         for (k = 0; k < ob->poly_count; k++) {
+             const wtb_poly *q = &ob->polys[k];
+-            float A[3], B[3], C[3], t;
++            float t;
+             if (q->n < 3) continue;
+-            part_vertex(p, &ob->verts[q->idx[0]], A);
+             for (j = 1; j + 1 < q->n; j++) {
+-                part_vertex(p, &ob->verts[q->idx[j]], B);
+-                part_vertex(p, &ob->verts[q->idx[j + 1]], C);
+-                t = seg_tri(o, d, A, B, C);
++                t = seg_tri(o, d, w[q->idx[0]], w[q->idx[j]], w[q->idx[j + 1]]);
+                 if (t >= 0 && t < *tbest) { *tbest = t; group = p->group > 0 ? p->group : 3; }
+             }
+         }
+@@ -5959,12 +6002,21 @@ static void shot_units(msim *s, int owner, const float o[3], const float dv[3],
          px = o[0] + ex * u - cx; pz = o[2] + ez * u - cz;
          {   /* the port's coarse cull (the engine tests the whole collision list):
               * 20 m, or as far as the unit's pieces reach */
@@ -134,7 +193,7 @@ index db1094d..40b2eb6 100644
              }
              if (px * px + pz * pz > reach * reach) continue;
          }
-@@ -8905,8 +8928,7 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
+@@ -8905,8 +8957,7 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
      const mech3d_part *bp = &s->world->parts[pi];
      float cxs, cys, czs, c2, pr, ent, t0 = 0.0f, t1 = 1.0f;
      int j, out = 0;
@@ -144,7 +203,7 @@ index db1094d..40b2eb6 100644
      /* 0x10029db0: inside -> 10 cm, else (projection - radius), past the step's end -> no hit */
      cxs = sp[0] - o[0]; cys = sp[1] - o[1]; czs = sp[2] - o[2];
      c2 = cxs * cxs + cys * cys + czs * czs - sp[3] * sp[3];
-@@ -8919,6 +8941,8 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
+@@ -8919,6 +8970,8 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
          if (ent < 0) ent = 0;
          if (ent >= len) return 0;
      }
@@ -153,7 +212,7 @@ index db1094d..40b2eb6 100644
      if (bp->coll == 3 || bp->coll == 6 || bp->coll == 8 || bp->coll == 9) { *tt = ent / len < 1.0f ? ent / len : 1.0f; return 1; }
      for (j = 0; j < 3 && !out; j++) {   /* the world box */
          if (fabsf(dv[j]) < 1e-6f) { if (o[j] < bx[j] || o[j] > bx[3 + j]) out = 1; continue; }
-@@ -8941,6 +8965,72 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
+@@ -8941,6 +8994,72 @@ static int shot_one(msim *s, int pi, const float *sp, const float *bx, const flo
      }
  }
  
@@ -226,7 +285,7 @@ index db1094d..40b2eb6 100644
  static int shot_objects(msim *s, const float o[3], const float dv[3], float *tb, int *part)
  {
      terrain_t *t = (terrain_t *)s->terrain;
-@@ -8948,22 +9038,17 @@ static int shot_objects(msim *s, const float o[3], const float dv[3], float *tb,
+@@ -8948,22 +9067,17 @@ static int shot_objects(msim *s, const float o[3], const float dv[3], float *tb,
      int cx0, cx1, cz0, cz1, cx, cz, found = 0;
      if (!s->world || len <= 0) return 0;
      if (s->paths) {   /* carried parts (path tasks): their sphere and box as they are now */
@@ -257,7 +316,7 @@ index db1094d..40b2eb6 100644
              if (shot_one(s, q, sp, bx, o, dv, len, &tt) && tt < *tb) { *tb = tt; *part = q; found = 1; }
          }
      }
-@@ -9849,11 +9934,13 @@ static void clist_order(msim *s, const mech3d *w)
+@@ -9849,11 +9963,13 @@ static void clist_order(msim *s, const mech3d *w)
  
  void msim_set_world(msim *s, const mech3d *world)
  {

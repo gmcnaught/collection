@@ -1,7 +1,7 @@
 #!/bin/bash
-# build.sh - MechWarrior 2 (Activision, 1995) through BatMahn's MW2-Port for the MiSTer, drawing with the
-# Pinedra GPU through the ports' runtime. Builds in the pinedra-arm docker image, after the runtime has been
-# put into the same WORKDIR (the top-level build.sh does both):
+# build.sh - MechWarrior 2 (Activision, 1995) through BatMahn's MW2-Port for the MiSTer, drawing with the Pinedra SPEC
+# VR2 core (ports/vr2core). Builds in the pinedra-arm docker image, after the runtime, whose SDL 2 it uses, has been put
+# into the same WORKDIR (the top-level build.sh does both):
 #
 #     ports/mw2/build.sh WORKDIR
 #
@@ -13,17 +13,19 @@
 #   03-render-thread       the renderer and the driver on the second core
 #   04-game-loop-mixer     a NEON mixer at 48 kHz, test switches read once
 #   05-one-program-at-a-time   the menus give the screen and the sound back for a mission
-#   06-powervr2            a renderer for the Pinedra SPEC VR2 core (MW2_GPU=vr2)
+#   06-powervr2            a renderer for the Pinedra SPEC VR2 core
+#   07-import-command      the game's files taken out of the CD's image without a window (prepare.sh)
 #
 # The program is arranged by a compiler profile from a MiSTer (README.md), a download pinned by its SHA-256.
 #
 # MW2_PROFILE=DIR   another profile's .gcda files; none: a plain -O2 build; generate: the program that makes a
 #                   profile, which it writes to /tmp/mw2prof on the MiSTer when it ends
-# MW2_GPU=vr2       for the SPEC VR2 core, without OpenGL (README.md: the runtime it needs). Its access to
-#                   the core is the device layer of that core's repository, two files pinned by their SHA-256
+# MW2_GPU=gl12      the build for the Pinedra core, through the OpenGL driver. The one for the SPEC VR2 core has no
+#                   OpenGL (README.md: the runtime it needs): its access to the core is the device layer of that
+#                   core's repository, two files pinned by their SHA-256
 # MW2_DEV=1         upstream's development build, with the autopilot and the timing switches (MW2_AUTOPILOT, ...)
 #
-# Out: WORKDIR/mw2-mister/ with run.sh, VERSION, mw2, the settings text's font and the licences. The game's data
+# Out: WORKDIR/mw2-mister/ with run.sh, prepare.sh, VERSION, mw2, the settings text's font and the licences. The game's data
 # goes into its data folder on the device.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -59,7 +61,7 @@ if [ -z "${MW2_PROFILE:-}" ]; then
     tar xzf "$W/$PROF.tar.gz" -C "$D"
     MW2_PROFILE=$D/$PROF
 fi
-GPU=${MW2_GPU:-gl12}
+GPU=${MW2_GPU:-vr2}
 if [ "$GPU" = vr2 ]; then
     RAW=https://raw.githubusercontent.com/pinedra-collection/pinedra-gpu-spec-vr2/6441b51d30d99d7e205154453de73832d386a2b6/driver/src
     mkdir -p "$W/vr2dev" "$D/src/src/vr2"
@@ -105,7 +107,7 @@ echo "highest glibc symbol: $v (the MiSTer has 2.31)"
 O=$W/mw2-mister
 rm -rf "$O"
 mkdir -p "$O/assets/fonts"
-install -m 755 "$D/src/mw2" "$HERE/run.sh" "$O/"
+install -m 755 "$D/src/mw2" "$HERE/run.sh" "$HERE/prepare.sh" "$O/"
 [ "$GPU" != vr2 ] || echo 640x480 > "$O/SIZE"       # (the only size of that core's picture: run.sh)
 install -m 644 "$HERE/VERSION" "$D/src/LICENSE" "$D/src/THIRD_PARTY.md" "$O/"
 install -m 644 "$D/src/third_party/mt32emu/COPYING.LESSER.txt" "$O/LICENSE.mt32emu"
