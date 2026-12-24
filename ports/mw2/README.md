@@ -102,8 +102,9 @@ CPU time a frame, all threads, vertical sync on:
 | YELLSCN1 | 13.4 ms | 8.9 ms | 9.7 ms |
 | SILVSCN1 | 17.1 ms | 12.5 ms | 13.7 ms |
 
-The core doesn't draw into textures: the damaged satellite map and the view's shrinking and growing at a mission's end
-(both drawn through one) are missing. The picture is 640 x 480, the PowerVR look the only one tried.
+The core doesn't draw into textures. In the PowerVR look at 640 x 480 that leaves out one thing: the shrinking and growing
+view of the "dorcs" cheat (the programmers' page). The damaged satellite map needs it too, but only the DOS look has that.
+The picture is 640 x 480, the PowerVR look the only one tried.
 
 ## Checks
 
