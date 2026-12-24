@@ -1,0 +1,1388 @@
+diff --git a/src/rb_vr2.c b/src/rb_vr2.c
+new file mode 100644
+index 0000000..6a13f05
+--- /dev/null
++++ b/src/rb_vr2.c
+@@ -0,0 +1,1382 @@
++/*
++ * rb_vr2.c - the render backend for a PowerVR2: Pinedra GPU SPEC VR2, an FPGA core for MiSTer that takes the Dreamcast
++ * graphics chip's own input (RB=vr2). It stands in rb_gl12.c's place: rb_gl12_world.c, unchanged, makes the triangles of
++ * the world and the HUD and hands them over (rb_gl12.h); here they become the tile accelerator's (TA) parameters, written
++ * straight into the core's memory in the order the game draws.
++ *
++ * What the chip has in place of OpenGL's:
++ *  - Lists. Opaque, punch-through (alpha-tested) and translucent polygons, which the chip draws in that order whatever
++ *    order they come in. Translucent ones are blended in the order sent (ISP_FEED_CFG bit 0), as OpenGL does.
++ *  - Depth. 1/w, bigger is nearer, and no clearing in the middle of a frame. A view drawn over an earlier one (the target
++ *    camera) has its 1/w scaled by a power of two that puts all of it in front; perspective is not touched by that. What is
++ *    drawn without a depth test lies behind the world when it comes before it (the sky), and in front of it after (the HUD).
++ *  - Fog. The PowerVR edition's table fog is the chip's own: a table over 1/w, looked up at the corners. A triangle too
++ *    deep for that is cut at fixed depths. Fog the table can't give (scaled 1/w, another colour, the Titanium look's) goes
++ *    into the corners' colours: base x (1 - f) + offset colour f.
++ *  - Clipping. The near plane and the scissor are cut here, the chip has neither.
++ *  - Textures: 16 bits a texel, twiddled, sides of 8 to 1024 in powers of two; the picture they came from is kept (T->rgba).
++ * Not here: drawing into a texture (rb_target_new gives none), the DOS look's stipples.
++ *
++ * The core's memory and ring are reached through its repository's device layer (driver/src/dev.c), fetched by the build.
++ */
++#include "rb_gl12.h"
++#include "development.h"
++#include "dev.h"
++
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <unistd.h>
++
++/* ---- the state rb_gl12_world.c reads */
++gl12_state G;
++gl12_tex *g12_tex;
++int g12_ntex;
++int g12_maxtex = 1024, g12_units = 2, g12_lodok, g12_exact_spans, g12_npot;
++unsigned gl12_presents, gl12_batches = 1;
++
++static int g_captex;
++static gl12_buf *g_buf;
++static int g_nbuf, g_capbuf;
++static uint8_t *g_st;            /* rb_stream: the frame's transient vertices */
++static size_t g_stn, g_stcap;
++static rb_tex g_win_tex;         /* stands for the window's picture */
++static int g_win_w = 640, g_win_h = 480;
++
++static void *grow(void *p, int *cap, int need, size_t elem)
++{
++    int nc = *cap ? *cap : 64;
++    void *q;
++    if (need <= *cap) return p;
++    while (nc < need) nc *= 2;
++    q = realloc(p, (size_t)nc * elem);
++    if (!q) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++    memset((uint8_t *)q + (size_t)*cap * elem, 0, (size_t)(nc - *cap) * elem);
++    *cap = nc;
++    return q;
++}
++gl12_tex *gl12_T(rb_tex t) { return t > 0 && (int)t < g12_ntex && g12_tex[t].live ? &g12_tex[t] : NULL; }
++static gl12_buf *B(rb_buf b) { return b > 0 && (int)b < g_nbuf && g_buf[b].live ? &g_buf[b] : NULL; }
++static int pot(int v) { int p = 1; while (p < v) p <<= 1; return p; }
++int gl12_exact_extent(int size) { const int p = pot(size); return p <= g12_maxtex ? p : size; }
++
++/* ---- the core's memory (doc/CORE.md section 5: the driver's texture heap, laid out by the program that has the core) */
++#define V_TA      0x36000000u     /* the TA's parameters: a buffer for each frame in flight */
++#define V_TA_SIZE 0x00400000u
++#define V_REGS    0x38000000u     /* a frame's registers (0x2000), its descriptor (+0x2000), its fill word (+0x2040), the */
++#define V_REGS_SIZE 0x8000u       /* render's registers (+0x4000) */
++#define V_VRAM    0x39000000u     /* the chip's texture memory, 16 MB (as a NAOMI board's) */
++#define VRAM_SIZE 0x01000000u
++#define VRAM_FIRST 4096u          /* below it: the background planes and the region array's first tile */
++#define IN_FLIGHT 3u
++#define OP_VR2_TA_FRAME 0x09u
++#define FIELD_VRAM16 8u
++
++static pnd_dev *D_;
++static int g_emulate;             /* no core: the frame goes into a file for the core's software model */
++static const char *g_dump;
++static int g_vsync = 1, g_streaming = 1;
++static uint32_t g_refresh;
++static uint32_t frames;           /* sent; each one's fence value */
++#ifndef MW2_RELEASE
++static FILE *g_log;               /* MW2_VR2_LOG: a line a frame */
++#endif
++
++/* the frame being recorded */
++enum { L_OPAQUE = 0, L_TRANS = 2, L_PUNCH = 4 };
++static struct {
++    int open;
++    unsigned slot;                /* its TA buffer */
++    uint8_t *ta, *own;            /* where parameters go (own: a copy here, where the core's memory can't be written directly) */
++    uint32_t off, filled;
++    int list;                     /* the open list, -1: none */
++    uint32_t hdr[4];
++    uint32_t stream_k;            /* the frame the core reads along with already, 0: none */
++    float bg[4];
++    int fog_on;                   /* the table is set for: */
++    float fog_density, fog_rgb[3];
++    /* the depth layers, as exponents of two on 1/w */
++    int zexp, over, step;         /* the world's scale; what is drawn without a depth test goes there, in small steps */
++    int over_trans, over_used, world_used;
++    unsigned states, tris, verts, dropped;
++} R;
++static uint32_t slot_fence[IN_FLIGHT];
++
++/* ---- texture memory: blocks in address order, first fit */
++typedef struct { uint32_t off, size, frame; int state; } vblock;   /* state: 0 free, 1 used, 2 free once `frame` is drawn */
++static vblock *g_vb;
++static int g_nvb, g_capvb;
++enum { VK_PLAIN, VK_ASQ, VK_SQRTA, VK_COUNT };
++typedef struct {
++    uint32_t ver, off, used;      /* off 0: not in the core's memory; used: the frame that drew with it last */
++    uint32_t tcw, size;           /* TCW; TSP's size bits */
++    float su, sv;                 /* the picture's part of the texture */
++    int alpha;                    /* 0 none, 1 on or off, 2 in between */
++    int mip;
++} vtex;
++typedef struct { vtex v[VK_COUNT][2]; } vtexs;   /* [1]: scaled to a power of two (repeated), [0]: padded */
++static vtexs *g_vt;
++static int g_capvt;
++static size_t g_vram_live, g_vram_peak;
++static unsigned g_uploads, g_evicted, g_novram;
++
++static int done_with(uint32_t frame) { return (int32_t)(dev_fence_read(D_) - frame) >= 0; }
++
++static void vb_insert(int at, vblock b)
++{
++    g_vb = grow(g_vb, &g_capvb, g_nvb + 1, sizeof *g_vb);
++    memmove(g_vb + at + 1, g_vb + at, (size_t)(g_nvb - at) * sizeof *g_vb);
++    g_vb[at] = b;
++    g_nvb++;
++}
++static void vb_collect(void)   /* blocks the core has done with are free, neighbours joined */
++{
++    int i, n = 0;
++    for (i = 0; i < g_nvb; i++) {
++        vblock b = g_vb[i];
++        if (b.state == 2 && done_with(b.frame)) b.state = 0;
++        if (n && b.state == 0 && g_vb[n - 1].state == 0) g_vb[n - 1].size += b.size;
++        else g_vb[n++] = b;
++    }
++    g_nvb = n;
++}
++static uint32_t vb_take(uint32_t size)
++{
++    int i;
++    for (i = 0; i < g_nvb; i++) {
++        if (g_vb[i].state != 0 || g_vb[i].size < size) continue;
++        if (g_vb[i].size > size) {
++            vblock rest = {g_vb[i].off + size, g_vb[i].size - size, 0, 0};
++            vb_insert(i + 1, rest);
++            g_vb[i].size = size;
++        }
++        g_vb[i].state = 1;
++        g_vram_live += size;
++        if (g_vram_live > g_vram_peak) g_vram_peak = g_vram_live;
++        return g_vb[i].off;
++    }
++    return 0;
++}
++static void vtex_drop(vtex *v)
++{
++    int i;
++    if (!v->off) return;
++    for (i = 0; i < g_nvb; i++) if (g_vb[i].off == v->off) {
++        g_vb[i].state = 2; g_vb[i].frame = v->used;
++        g_vram_live -= g_vb[i].size;
++        break;
++    }
++    v->off = 0;
++}
++static uint32_t vram_alloc(uint32_t size)
++{
++    uint32_t off;
++    size = (size + 63) & ~63u;
++    if ((off = vb_take(size))) return off;
++    vb_collect();
++    while (!(off = vb_take(size))) {
++        /* the texture longest not drawn with goes; the frame being recorded keeps its own */
++        const uint32_t now = R.open ? (R.stream_k ? R.stream_k : frames + 1) : frames + 1;
++        vtex *old = NULL;
++        int i, k;
++        for (i = 1; i < g12_ntex && i < g_capvt; i++)
++            for (k = 0; k < VK_COUNT * 2; k++) {
++                vtex *v = &g_vt[i].v[k >> 1][k & 1];
++                if (v->off && v->used != now && (!old || (int32_t)(v->used - old->used) < 0)) old = v;
++            }
++        if (!old) {
++            for (i = 0; i < g_nvb; i++) if (g_vb[i].state == 2 && (int32_t)(g_vb[i].frame - frames) <= 0) break;
++            if (i == g_nvb) { g_novram++; return 0; }
++            dev_fence_wait(D_, g_vb[i].frame);
++        } else { vtex_drop(old); g_evicted++; }
++        vb_collect();
++    }
++    return off;
++}
++
++/* ---- textures in the chip's form */
++static uint16_t g_spread[1024];   /* a number's bits at the even places */
++static uint16_t to16(const uint8_t *p, int fmt, unsigned d)   /* d: what is added before the bits are dropped, 127 to round */
++{
++    const unsigned r = p[0], g = p[1], b = p[2], a = p[3];
++    if (fmt == 1) return (uint16_t)(((r * 31 + d) / 255) << 11 | ((g * 63 + d) / 255) << 5 | (b * 31 + d) / 255);
++    if (fmt == 0) return (uint16_t)((a >= 128 ? 0x8000 : 0) | ((r * 31 + d) / 255) << 10 | ((g * 31 + d) / 255) << 5 | (b * 31 + d) / 255);
++    return (uint16_t)(((a * 15 + 127) / 255) << 12 | ((r * 15 + d) / 255) << 8 | ((g * 15 + d) / 255) << 4 | (b * 15 + d) / 255);
++}
++static void twiddle(uint16_t *out, const uint8_t *px, int w, int h, int fmt, int dither)
++{
++    static const uint8_t bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
++    const int m = w < h ? w : h;
++    int x, y;
++    for (y = 0; y < h; y++) {
++        uint16_t *row = out + (size_t)(y / m) * (size_t)m * (size_t)m;
++        const unsigned iy = g_spread[y & (m - 1)];
++        for (x = 0; x < w; x++, px += 4)
++            row[(size_t)(x / m) * (size_t)m * (size_t)m + (iy | (unsigned)g_spread[x & (m - 1)] << 1)] = to16(px, fmt, dither ? bayer[y & 3][x & 3] * 16u + 7u : 127u);
++    }
++}
++/* the picture on a W x H canvas: scaled (each texel the mean of what it covers, or the bilinear value), or padded with its
++ * last column and row */
++static uint8_t *canvas(const uint8_t *s, int w, int h, int W, int H, int scaled)
++{
++    uint8_t *o = malloc((size_t)W * (size_t)H * 4);
++    int x, y, c;
++    if (!o) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++    for (y = 0; y < H; y++)
++        for (x = 0; x < W; x++) {
++            uint8_t *d = o + ((size_t)y * (size_t)W + (size_t)x) * 4;
++            if (!scaled) {
++                memcpy(d, s + ((size_t)(y < h ? y : h - 1) * (size_t)w + (size_t)(x < w ? x : w - 1)) * 4, 4);
++                continue;
++            }
++            {
++                float fx = ((float)x + 0.5f) * (float)w / (float)W - 0.5f, fy = ((float)y + 0.5f) * (float)h / (float)H - 0.5f;
++                const int x0 = (int)floorf(fx), y0 = (int)floorf(fy);
++                fx -= (float)x0; fy -= (float)y0;
++                for (c = 0; c < 4; c++) {
++                    #define TX(i, j) (float)s[((size_t)(((j) + h) % h) * (size_t)w + (size_t)(((i) + w) % w)) * 4 + (size_t)c]
++                    const float a = TX(x0, y0) * (1 - fx) + TX(x0 + 1, y0) * fx, b = TX(x0, y0 + 1) * (1 - fx) + TX(x0 + 1, y0 + 1) * fx;
++                    #undef TX
++                    d[c] = (uint8_t)(a * (1 - fy) + b * fy + 0.5f);
++                }
++            }
++        }
++    return o;
++}
++static int log2of(int v) { int n = 0; while (1 << n < v) n++; return n; }
++
++/* scaled: to a power of two, for one that repeats; hud: flat colours and glyphs, not dithered */
++static vtex *texture(rb_tex h, int var, int scaled, int hud)
++{
++    gl12_tex *t = gl12_T(h);
++    const int kind = var == GV_ASQ ? VK_ASQ : var == GV_SQRTA || var == GV_SHARP_SQRTA ? VK_SQRTA : VK_PLAIN;
++    int W, H, i, n, fmt, mip, alpha = 0, base = 0;
++    uint8_t *px, *own = NULL;
++    uint16_t *out;
++    uint32_t bytes, off;
++    vtex *v;
++    if (!t || !t->rgba) return NULL;
++    W = pot(t->w); H = pot(t->h);
++    if (W == t->w && H == t->h) scaled = 0;
++    if (W < 8) W = 8;
++    if (H < 8) H = 8;
++    if (W > 1024) { W = 1024; scaled = 1; }
++    if (H > 1024) { H = 1024; scaled = 1; }
++    g_vt = grow(g_vt, &g_capvt, (int)h + 1, sizeof *g_vt);
++    v = &g_vt[h].v[kind][scaled];
++    /* (the chip has smaller levels for square textures only) */
++    mip = t->mips && W == H && W == t->w && H == t->h && t->min != RB_LINEAR && t->min != RB_NEAREST;
++    if (v->off && v->ver == t->ver && v->mip == mip) {
++        v->used = R.stream_k ? R.stream_k : frames + 1;
++        return v;
++    }
++    vtex_drop(v);
++    if (scaled) { px = own = canvas(t->rgba, t->w, t->h, W, H, 1); v->su = v->sv = 1.0f; }
++    else if (W != t->w || H != t->h) {
++        /* a small one that repeats: copies of it side by side; else its edge continued */
++        const int rx = t->ws == RB_REPEAT && t->w < 8 && pot(t->w) == t->w, ry = t->wt == RB_REPEAT && t->h < 8 && pot(t->h) == t->h;
++        px = own = canvas(t->rgba, t->w, t->h, W, H, 0);
++        if (rx || ry) {
++            int x, y;
++            for (y = 0; y < H; y++) for (x = 0; x < W; x++) {
++                const int sx = rx ? x % t->w : x < t->w ? x : t->w - 1, sy = ry ? y % t->h : y < t->h ? y : t->h - 1;
++                memcpy(own + ((size_t)y * (size_t)W + (size_t)x) * 4, t->rgba + ((size_t)sy * (size_t)t->w + (size_t)sx) * 4, 4);
++            }
++        }
++        v->su = (float)t->w / (float)W; v->sv = (float)t->h / (float)H;
++        if (t->exact) { v->su = (float)pot(t->w) / (float)W; v->sv = (float)pot(t->h) / (float)H; }   /* (its coordinates are padded already) */
++    } else { px = t->rgba; v->su = v->sv = 1.0f; }
++    n = W * H;
++    if (kind != VK_PLAIN) {
++        if (!own) { own = malloc((size_t)n * 4); if (!own) return NULL; memcpy(own, px, (size_t)n * 4); px = own; }
++        for (i = 0; i < n; i++) {
++            const int a = own[i * 4 + 3];
++            if (kind == VK_ASQ) { const int q = (a * a + 127) / 255; own[i * 4 + 3] = (uint8_t)(a && !q ? 1 : q); }
++            else own[i * 4 + 3] = (uint8_t)(sqrtf((float)a / 255.0f) * 255.0f + 0.5f);
++        }
++    }
++    for (i = 0; i < n; i++) {
++        const int a = px[i * 4 + 3];
++        if (a == 255) continue;
++        alpha |= 1;
++        if (a) { alpha = 2; break; }
++    }
++    fmt = alpha == 0 ? 1 : alpha == 1 ? 0 : 2;
++    if (mip) for (i = 1, base = 3; i < W; i *= 2) base += i * i;
++    bytes = (uint32_t)(base + n) * 2;
++    off = vram_alloc(bytes);
++    out = off ? calloc((bytes + 7) / 8, 8) : NULL;
++    if (!out) { free(own); return NULL; }
++    twiddle(out + base, px, W, H, fmt, !hud);
++    if (mip) {   /* each level the mean of four of the last one's texels (alpha on or off: by their number) */
++        int s = W;
++        uint8_t *cur = malloc((size_t)n * 4);
++        if (cur) {
++            memcpy(cur, px, (size_t)n * 4);
++            while (s > 1) {
++                const int q = s / 2;
++                int x, y, c;
++                for (y = 0; y < q; y++) for (x = 0; x < q; x++) for (c = 0; c < 4; c++) {
++                    const uint8_t *p = cur + ((size_t)(2 * y) * (size_t)s + (size_t)(2 * x)) * 4 + c;
++                    cur[((size_t)y * (size_t)q + (size_t)x) * 4 + (size_t)c] = (uint8_t)((p[0] + p[4] + p[s * 4] + p[s * 4 + 4] + 2) / 4);
++                }
++                s = q;
++                base -= s * s;
++                twiddle(out + base, cur, s, s, fmt, !hud);
++            }
++            free(cur);
++        }
++    }
++    dev_write(D_, V_VRAM + off, out, (bytes + 7) & ~7u);
++    free(out);
++    free(own);
++    v->off = off; v->ver = t->ver; v->mip = mip; v->alpha = alpha;
++    v->used = R.stream_k ? R.stream_k : frames + 1;
++    v->tcw = (uint32_t)mip << 31 | (uint32_t)fmt << 27 | off >> 3;
++    v->size = (uint32_t)(log2of(W) - 3) << 3 | (uint32_t)(log2of(H) - 3);
++    g_uploads++;
++    return v;
++}
++
++/* ---- the TA's parameters */
++static inline void put32(const uint32_t w[8])
++{
++    uint8_t *d = R.ta + R.off;
++#if defined(__ARM_NEON)
++    vst1q_u32((uint32_t *)(void *)d, vld1q_u32(w));
++    vst1q_u32((uint32_t *)(void *)(d + 16), vld1q_u32(w + 4));
++#else
++    memcpy(d, w, 32);
++#endif
++    R.off += 32;
++}
++
++static float exp2i(int e) { return ldexpf(1.0f, e < -126 ? -126 : e > 126 ? 126 : e); }
++
++static void frame_open(void)
++{
++    if (R.open) return;
++    R.slot = (frames + 1) % IN_FLIGHT;
++    dev_fence_wait(D_, slot_fence[R.slot]);
++    R.ta = dev_direct(D_, V_TA + R.slot * V_TA_SIZE);
++    if (!R.ta) {
++        if (!R.own && !(R.own = malloc(V_TA_SIZE))) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++        R.ta = R.own;
++    }
++    R.open = 1; R.off = R.filled = 0; R.list = -1; R.stream_k = 0;
++    memset(R.hdr, 0, sizeof R.hdr);
++    R.fog_on = 0;
++    R.bg[0] = R.bg[1] = R.bg[2] = 0; R.bg[3] = 1;
++    R.zexp = 0; R.over = 4; R.step = 0; R.over_trans = R.over_used = R.world_used = 0;
++    R.states = R.tris = R.verts = R.dropped = 0;
++}
++
++/* the fog's share at density / z (rb_gl12.c's table without its steps) */
++static float fog_share(float index) { return index <= 0.0f ? 1.0f : index >= 1152.0f ? 0.0f : exp2f(index * (-1.0f / 128.0f)); }
++
++/* the chip's registers for the frame (offsets from 0x5F8000) */
++static void registers(uint32_t *r, uint32_t k)
++{
++    const uint32_t plane = 0x40u * (k % IN_FLIGHT);   /* the background polygon's place in the 32-bit view */
++    int i;
++    memset(r, 0, 0x2000);
++    r[0x020 / 4] = 0;                       /* PARAM_BASE */
++    r[0x02C / 4] = 0x400;                   /* REGION_BASE */
++    r[0x074 / 4] = 0x100 | 0x80;            /* FPU_SHAD_SCALE (no volumes) */
++    r[0x07C / 4] = 1u << 21;                /* FPU_PARAM_CFG: a region array of six words a tile */
++    { const float d = 0x1p-100f; memcpy(&r[0x088 / 4], &d, 4); }
++    r[0x08C / 4] = plane / 4 << 3 | 1u << 24;
++    r[0x098 / 4] = 1;                       /* ISP_FEED_CFG: translucent polygons in the order sent */
++    r[0x11C / 4] = 0x80;                    /* PT_ALPHA_REF */
++    if (R.fog_on) {
++        /* the density register has 8 bits of mantissa: the table is made for the value it can hold, over 1/w up to where
++         * the fog ends (index 1152) at the table's end (256) */
++        int e;
++        const float want = R.fog_density / 4.5f, m = frexpf(want, &e);   /* m: 0.5 .. 1 */
++        const int mant = (int)(m * 256.0f) > 255 ? 255 : (int)(m * 256.0f);
++        const float have = ldexpf((float)mant / 128.0f, e - 1);
++        r[0x0B0 / 4] = (uint32_t)(R.fog_rgb[0] * 255.0f + 0.5f) << 16 | (uint32_t)(R.fog_rgb[1] * 255.0f + 0.5f) << 8 | (uint32_t)(R.fog_rgb[2] * 255.0f + 0.5f);
++        r[0x0B8 / 4] = (uint32_t)mant << 8 | ((uint32_t)(e - 1) & 255);
++        for (i = 0; i < 128; i++) {
++            const float a = ldexpf(1.0f + (float)(i & 15) / 16.0f, i >> 4), b = ldexpf(1.0f + (float)((i & 15) + 1) / 16.0f, i >> 4);
++            const float s = fog_share(a * R.fog_density / have), t = fog_share(b * R.fog_density / have);
++            r[0x200 / 4 + i] = (uint32_t)(s * 255.0f + 0.5f) << 8 | (uint32_t)(t * 255.0f + 0.5f);
++        }
++        r[0x200 / 4] |= 0xFF00;             /* (nearer to 0 than the table begins) */
++    }
++}
++/* a word of the chip's 32-bit view of its memory, where the background polygon and the region array lie */
++static void put_view32(uint32_t a, uint32_t w)
++{
++    *(volatile uint32_t *)dev_ptr(D_, V_VRAM + ((a & 3) | (a & 0x3FFFFC) << 1 | (a & 0x400000 ? 4 : 0))) = w;
++}
++static uint32_t argb8(const float c[4])
++{
++    uint32_t o = 0;
++    int i;
++    static const int at[4] = {16, 8, 0, 24};
++    for (i = 0; i < 4; i++) o |= (uint32_t)((c[i] <= 0 ? 0 : c[i] >= 1 ? 1 : c[i]) * 255.0f + 0.5f) << at[i];
++    return o;
++}
++static uint32_t block_of(uint32_t k) { return V_REGS + (k % IN_FLIGHT) * V_REGS_SIZE; }
++
++static void descriptor(uint32_t k, uint32_t bytes, int stream)
++{
++    const uint32_t blk = block_of(k);
++    const uint32_t d[16] = {V_TA + R.slot * V_TA_SIZE, bytes, blk, V_VRAM, stream ? blk + 0x2040 : 0, blk + 0x4000, FIELD_VRAM16};
++    dev_write(D_, blk + 0x2000, d, sizeof d);
++}
++static void set_fb(uint32_t *ring, uint32_t fb) { ring[0] = (uint32_t)OP_SET_FB << 24; ring[1] = fb; ring[2] = 640u | 480u << 16; ring[3] = 640 * 4; }
++
++/* the core starts on the parameters while the rest of the frame is made: from the first fogged polygon on, when all that
++ * the front end needs of the registers is known */
++static void stream_begin(void)
++{
++    static uint32_t regs[0x800];
++    const uint32_t k = frames + 1, zero[2] = {0, 0};
++    uint32_t ring[6];
++    if (R.stream_k || !g_streaming || R.ta == R.own) return;
++    if (k > IN_FLIGHT) dev_fence_wait(D_, k - IN_FLIGHT);
++    registers(regs, k);
++    dev_write(D_, block_of(k), regs, sizeof regs);
++    dev_write(D_, block_of(k) + 0x2040, zero, sizeof zero);
++    descriptor(k, 0, 1);
++    set_fb(ring, pnd_fb(k % 3));
++    ring[4] = OP_VR2_TA_FRAME << 24; ring[5] = block_of(k) + 0x2000;
++    dev_submit(D_, ring, 6);
++    R.stream_k = k;
++    frames = k;
++    slot_fence[R.slot] = k;
++}
++static void fill_word(uint32_t value)
++{
++    if (!g_emulate) dev_direct_sync(D_);
++    *(volatile uint32_t *)dev_ptr(D_, block_of(R.stream_k) + 0x2040) = value;
++}
++
++/* the recorded frame to the core: shown, or only drawn (hidden: into the fourth framebuffer, to be read back). The frame stays
++ * recorded */
++static uint32_t frame_send(int hidden)
++{
++    static uint32_t regs[0x800];
++    static const uint32_t end[8];
++    static const float at[3][2] = {{-256, 0}, {896, 0}, {-256, 480}};
++    const float depth = 0x1p-100f;
++    const uint32_t k = R.stream_k ? R.stream_k : frames + 1, plane = 0x40u * (k % IN_FLIGHT), fb = hidden ? PND_FB3 : pnd_fb(k % 3);
++    uint32_t ring[16], n = 0, w;
++    int i;
++    frame_open();
++    if (R.list >= 0) { put32(end); R.list = -1; memset(R.hdr, 0, sizeof R.hdr); }
++    if (!R.stream_k && k > IN_FLIGHT) dev_fence_wait(D_, k - IN_FLIGHT);
++    registers(regs, k);
++    put_view32(plane, 7u << 29); put_view32(plane + 4, 1u << 29); put_view32(plane + 8, 0);
++    for (i = 0; i < 3; i++) {
++        memcpy(&w, &at[i][0], 4); put_view32(plane + 12 + 16 * (uint32_t)i, w);
++        memcpy(&w, &at[i][1], 4); put_view32(plane + 16 + 16 * (uint32_t)i, w);
++        memcpy(&w, &depth, 4); put_view32(plane + 20 + 16 * (uint32_t)i, w);
++        put_view32(plane + 24 + 16 * (uint32_t)i, argb8(R.bg) | 0xFF000000u);
++    }
++    dev_write(D_, block_of(k) + 0x4000, regs, sizeof regs);
++    if (R.stream_k) fill_word(0x80000000u | R.off);
++    else {
++        if (R.ta == R.own) dev_write(D_, V_TA + R.slot * V_TA_SIZE, R.own, R.off);
++        else dev_direct_done(D_);
++        dev_write(D_, block_of(k), regs, sizeof regs);
++        descriptor(k, R.off, 0);
++    }
++    set_fb(ring, fb); n = 4;
++    if (!R.stream_k) { ring[n++] = OP_VR2_TA_FRAME << 24; ring[n++] = block_of(k) + 0x2000; }
++    ring[n++] = (uint32_t)OP_FRAME_END << 24 | (hidden ? 2u << 16 : 0);
++    ring[n++] = (uint32_t)OP_FENCE << 24; ring[n++] = PND_FENCE; ring[n++] = k;
++    dev_submit(D_, ring, n);
++    frames = k;
++    slot_fence[R.slot] = k;
++    R.stream_k = 0;
++    if (g_emulate) dev_fence_emulate(D_, k);
++    return k;
++}
++
++/* the frame as the software model takes it (the core's repository, tools/vr2/tadump.py, version 1) */
++static void frame_dump(const char *name)
++{
++    const uint32_t k = frame_send(1), h[8] = {0x44525650, 1, k, R.off, 0x2000, VRAM_SIZE, 0, 0};
++    FILE *f = fopen(name, "wb");
++    if (!f) { perror(name); return; }
++    fwrite(h, 4, 8, f);
++    fwrite((const void *)dev_ptr(D_, V_TA + R.slot * V_TA_SIZE), 1, R.off, f);
++    fwrite((const void *)dev_ptr(D_, block_of(k)), 1, 0x2000, f);
++    fwrite((const void *)dev_ptr(D_, V_VRAM), 1, VRAM_SIZE, f);
++    fclose(f);
++    fprintf(stderr, "vr2: frame %u -> %s: %u KB of parameters, %u triangles, %u corners, %u polygon headers, %u dropped; textures %.1f MB (%.1f at the peak), %u uploads, %u put out, %u without room\n",
++            k, name, R.off / 1024, R.tris, R.verts, R.states, R.dropped, (double)g_vram_live / 1048576.0, (double)g_vram_peak / 1048576.0, g_uploads, g_evicted, g_novram);
++}
++
++/* ---- a batch of triangles of one state (rb_gl12.c's: shared corners once, the fans' neighbours joined) */
++static gl12_small *g_bs;
++static uint16_t *g_bi;
++static int g_bn, g_bin, g_bscap, g_bicap, g_fan0, g_fan2, g_bvalid;
++static gl12_key g_bk;
++static float g_fogrgb[3] = {-1, -1, -1}, g_fogdens = -1;
++#define BATCH 900   /* corners: what the first-level cache holds of them and of what they become */
++
++static int key_eq(const gl12_key *a, const gl12_key *b) { return memcmp(a, b, sizeof *a) == 0; }
++static void small_room(int n)
++{
++    if (g_bn + n > g_bscap) g_bs = grow(g_bs, &g_bscap, g_bn + n, sizeof *g_bs);
++    if (g_bin + n > g_bicap) g_bi = grow(g_bi, &g_bicap, g_bin + n, sizeof *g_bi);
++}
++static void small_begin(const gl12_key *k)
++{
++    if (g_bvalid && (g_bn > BATCH || (k && k != &g_bk && !key_eq(k, &g_bk)))) gl12_flush();
++    if (!g_bvalid) {
++        if (k && k != &g_bk) g_bk = *k;
++        g_bvalid = 1; g_bin = 0; g_fan0 = g_fan2 = -1;
++    }
++}
++gl12_small *gl12_batch_tri(const gl12_key *k)
++{
++    int i;
++    small_begin(k);
++    small_room(3);
++    for (i = 0; i < 3; i++) g_bi[g_bin++] = (uint16_t)(g_bn + i);
++    g_fan0 = g_bn; g_fan2 = g_bn + 2;
++    g_bn += 3;
++    return g_bs + g_fan0;
++}
++gl12_small *gl12_batch_fan(void)
++{
++    small_room(3);
++    g_bi[g_bin] = (uint16_t)g_fan0; g_bi[g_bin + 1] = (uint16_t)g_fan2; g_bi[g_bin + 2] = (uint16_t)g_bn;
++    g_bin += 3;
++    g_fan2 = g_bn;
++    return g_bs + g_bn++;
++}
++void gl12_batch(const gl12_key *k, const gl12_vtx *v, int n)
++{
++    int i, j, c;
++    for (i = 0; i < n; i += j) {
++        gl12_small *d;
++        int f0, f2;
++        const int m = k->line_width ? 2 : 3;
++        if (i + m > n) return;
++        small_begin(i ? &g_bk : k);
++        f0 = g_fan0; f2 = g_fan2;
++        if (m == 3) d = gl12_batch_tri(&g_bk);
++        else { small_room(2); g_bi[g_bin++] = (uint16_t)g_bn; g_bi[g_bin++] = (uint16_t)(g_bn + 1); d = g_bs + g_bn; g_bn += 2; }
++        for (j = 0; j < m; j++) {
++            const gl12_vtx *s = &v[i + j];
++            memcpy(d[j].p, s->p, sizeof d[j].p);
++            for (c = 0; c < 4; c++) d[j].c[c] = (uint8_t)(s->c[c] <= 0.0f ? 0.0f : s->c[c] >= 1.0f ? 255.0f : s->c[c] * 255.0f + 0.5f);
++            for (c = 0; c < 2; c++) {
++                d[j].t0[c] = s->t0[3] == 1.0f || s->t0[3] == 0.0f ? s->t0[c] : s->t0[c] / s->t0[3];
++                d[j].t1[c] = s->t1[3] == 1.0f || s->t1[3] == 0.0f ? s->t1[c] : s->t1[c] / s->t1[3];
++            }
++        }
++        if (m == 3 && f0 >= 0 && memcmp(d, g_bs + f0, sizeof *d) == 0 && memcmp(d + 1, g_bs + f2, sizeof *d) == 0) {
++            d[0] = d[2];
++            g_bn -= 2;
++            g_bi[g_bin - 3] = (uint16_t)f0; g_bi[g_bin - 2] = (uint16_t)f2; g_bi[g_bin - 1] = (uint16_t)(g_bn - 1);
++            g_fan0 = f0; g_fan2 = g_bn - 1;
++        }
++    }
++}
++
++/* ---- from a batch to the lists */
++typedef struct { uint32_t pcw; float x, y, z, u, v; uint32_t base, offs; } tav;   /* a vertex parameter */
++typedef struct { float p[4], u, v, c[4], o[4]; } cutv;                            /* a corner while it is cut */
++
++static struct {   /* what turns a corner into a parameter, for the batch */
++    float x0, xs, y0, ys, z;      /* window x = x0 + xs * ndc x; the 1/w's scale */
++    float su, sv;
++    int textured, offset;
++    int fog;                      /* 0: none or the chip's, 1: into the colours from density / w, 2: from t1 (a ramp) */
++    int cut_fog;                  /* cut at the fog's depths */
++    int flash;
++    float flash_rgb[3];
++    int sides;                    /* the scissor cuts: its sides in clip space */
++    float side[4];                /* ndc x low, high, y low, high */
++} S;
++
++static uint32_t pack(const uint8_t c[4]) { return (uint32_t)c[3] << 24 | (uint32_t)c[0] << 16 | (uint32_t)c[1] << 8 | c[2]; }
++
++/* fog and flash as colours: base x (1 - f) + rgb f (untextured: all in the base colour) */
++static void mix_in(tav *o, const uint8_t c[4], float f, const float rgb[3])
++{
++    uint32_t base = (uint32_t)c[3] << 24, offs = 0;
++    int i;
++    f = f < 0 ? 0 : f > 1 ? 1 : f;
++    for (i = 0; i < 3; i++) {
++        const float a = (float)c[i] * (1.0f - f), b = rgb[i] * 255.0f * f;
++        if (S.textured) { base |= (uint32_t)(a + 0.5f) << (16 - 8 * i); offs |= (uint32_t)(b + 0.5f) << (16 - 8 * i); }
++        else base |= (uint32_t)(a + b + 0.5f) << (16 - 8 * i);
++    }
++    o->base = base; o->offs = offs;
++}
++static void corner(tav *o, const gl12_small *s)
++{
++    const float w = 1.0f / s->p[3];
++    o->pcw = 7u << 29;
++    o->x = S.x0 + s->p[0] * w * S.xs;
++    o->y = S.y0 + s->p[1] * w * S.ys;
++    o->z = w * S.z;
++    o->u = s->t0[0] * S.su;
++    o->v = s->t0[1] * S.sv;
++    o->base = pack(s->c);
++    o->offs = 0;
++    if (S.fog) mix_in(o, s->c, S.fog == 1 ? fog_share(g_fogdens * w) : (s->t1[0] * 256.0f - 0.5f) / 255.0f, g_fogrgb);
++    else if (S.flash) mix_in(o, s->c, (s->t1[0] * 256.0f - 0.5f) / 255.0f, S.flash_rgb);
++}
++
++static int room(uint32_t params)
++{
++    if (R.off + 32 * (params + 8) <= V_TA_SIZE) return 1;
++    R.dropped++;
++    return 0;
++}
++static void send(const tav *v, int last)
++{
++#if defined(__ARM_NEON)
++    uint8_t *d = R.ta + R.off;
++    uint32x4_t a = vld1q_u32(&v->pcw);
++    if (last) a = vsetq_lane_u32(7u << 29 | 1u << 28, a, 0);
++    vst1q_u32((uint32_t *)(void *)d, a);
++    vst1q_u32((uint32_t *)(void *)(d + 16), vld1q_u32((const uint32_t *)(const void *)&v->u));
++    R.off += 32;
++#else
++    uint32_t w[8];
++    memcpy(w, v, 32);
++    if (last) w[0] |= 1u << 28;
++    put32(w);
++#endif
++}
++
++/* a convex polygon in clip space cut by a x + b y + c z + d w + e >= 0 */
++static int cut(const cutv *in, int n, cutv *out, const float pl[5])
++{
++    float d[16];
++    int i, k, m = 0;
++    for (i = 0; i < n; i++) d[i] = in[i].p[0] * pl[0] + in[i].p[1] * pl[1] + in[i].p[2] * pl[2] + in[i].p[3] * pl[3] + pl[4];
++    for (i = 0; i < n; i++) {
++        const int j = (i + 1) % n;
++        if (d[i] >= 0) out[m++] = in[i];
++        if ((d[i] >= 0) != (d[j] >= 0)) {
++            const int l = d[i] < d[j] ? i : j, h = l == i ? j : i;   /* (a fixed order: shared edges are cut alike) */
++            const float t = -d[l] / (d[h] - d[l]);
++            const float *a = (const float *)&in[l], *b = (const float *)&in[h];
++            float *o = (float *)&out[m++];
++            for (k = 0; k < (int)(sizeof(cutv) / sizeof(float)); k++) o[k] = a[k] + (b[k] - a[k]) * t;
++        }
++    }
++    return m;
++}
++static void send_polygon(const cutv *p, int n)
++{
++    tav t[16];
++    int i, c;
++    if (n < 3 || !room((uint32_t)n * 2)) return;
++    for (i = 0; i < n; i++) {
++        gl12_small s;
++        memcpy(s.p, p[i].p, sizeof s.p);
++        s.t0[0] = p[i].u; s.t0[1] = p[i].v; s.t1[0] = p[i].o[0]; s.t1[1] = 0;
++        for (c = 0; c < 4; c++) s.c[c] = (uint8_t)(p[i].c[c] + 0.5f);
++        corner(&t[i], &s);
++    }
++    for (i = 1; i + 1 < n; i += 3) {   /* (the fan's triangles three at a time: a strip 1 2 0 3 4) */
++        const int m = n - 1 - i < 3 ? n - 1 - i : 3;
++        send(&t[i], 0); send(&t[i + 1], 0); send(&t[0], m == 1);
++        if (m > 1) send(&t[i + 2], m == 2);
++        if (m > 2) send(&t[i + 3], 1);
++        R.tris += (unsigned)m; R.verts += (unsigned)m + 2;
++    }
++}
++
++/* the depths at which a deep triangle is cut: between two of them the fog's share is within 1 / 100 of a straight line */
++static float g_band[40];
++static int g_nband;
++static float g_banddens = -1;
++static void bands(void)
++{
++    float z;
++    if (g_banddens == g_fogdens) return;
++    g_banddens = g_fogdens; g_nband = 0;
++    z = g_fogdens / 1152.0f;
++    while (g_nband < 40 && fog_share(g_fogdens / z) < 0.97f) {
++        float lo = z, hi = z * 8.0f;
++        int i;
++        g_band[g_nband++] = z;
++        for (i = 0; i < 24; i++) {   /* the farthest next one */
++            const float m = 0.5f * (lo + hi), a = fog_share(g_fogdens / z * 0.9999f), b = fog_share(g_fogdens / m);
++            float worst = 0;
++            int j;
++            for (j = 1; j < 8; j++) {
++                const float t = (float)j / 8.0f, e = fabsf(fog_share(g_fogdens / (z + (m - z) * t)) - (a + (b - a) * t));
++                if (e > worst) worst = e;
++            }
++            if (worst <= 0.01f) lo = m; else hi = m;
++        }
++        if (lo <= z * 1.001f) lo = z * 1.05f;
++        z = lo;
++    }
++}
++
++static void cut_triangle(const gl12_small *a, const gl12_small *b, const gl12_small *c)
++{
++    static const float near_z[5] = {0, 0, 1, 1, 0}, near_w[5] = {0, 0, 0, 1, -1e-3f};
++    const gl12_small *s[3] = {a, b, c};
++    cutv p[2][16];
++    int i, j, n = 3, at = 0;
++    for (i = 0; i < 3; i++) {
++        cutv *o = &p[0][i];
++        memcpy(o->p, s[i]->p, sizeof o->p);
++        o->u = s[i]->t0[0]; o->v = s[i]->t0[1];
++        for (j = 0; j < 4; j++) { o->c[j] = s[i]->c[j]; o->o[j] = j == 0 ? s[i]->t1[0] : 0; }
++    }
++    n = cut(p[at], n, p[!at], near_z); at = !at;
++    if (n >= 3) { n = cut(p[at], n, p[!at], near_w); at = !at; }
++    if (S.sides) for (i = 0; i < 4 && n >= 3; i++) {
++        float pl[5] = {0, 0, 0, 0, 0};
++        const float sign = i & 1 ? -1.0f : 1.0f;
++        pl[i >> 1] = sign; pl[3] = -sign * S.side[i];
++        n = cut(p[at], n, p[!at], pl); at = !at;
++    }
++    if (n < 3) return;
++    if (S.cut_fog) {
++        float lo = 1e30f, hi = -1e30f;
++        cutv q[2][16];
++        bands();
++        for (i = 0; i < n; i++) { const float w = p[at][i].p[3]; if (w < lo) lo = w; if (w > hi) hi = w; }
++        for (i = -1; i < g_nband; i++) {
++            const float from = i < 0 ? 0 : g_band[i], to = i + 1 < g_nband ? g_band[i + 1] : 1e30f;
++            const float pf[5] = {0, 0, 0, 1, -from}, pt[5] = {0, 0, 0, -1, to};
++            int m;
++            if (to <= lo || from >= hi) continue;
++            m = from > lo ? cut(p[at], n, q[0], pf) : (memcpy(q[0], p[at], (size_t)n * sizeof(cutv)), n);
++            if (m >= 3 && to < hi) { m = cut(q[0], m, q[1], pt); send_polygon(q[1], m); }
++            else send_polygon(q[0], m);
++        }
++        return;
++    }
++    send_polygon(p[at], n);
++}
++
++/* a polygon header, when it differs from the last one */
++static void header(int list, uint32_t pcw, uint32_t isp, uint32_t tsp, uint32_t tcw)
++{
++    static const uint32_t end[8];
++    const uint32_t h[8] = {4u << 29 | (uint32_t)list << 24 | pcw, isp, tsp, tcw};
++    if (R.list == list && memcmp(h, R.hdr, sizeof R.hdr) == 0) return;
++    if (!room(2)) return;
++    if (R.list != list && R.list >= 0) put32(end);
++    put32(h);
++    memcpy(R.hdr, h, sizeof R.hdr);
++    R.list = list;
++    R.states++;
++    if (R.stream_k && R.off - R.filled >= 16384) { R.filled = R.off - 32; fill_word(R.filled); }
++}
++
++/* a rectangle of the window in one colour, over all that was drawn there */
++static void rectangle(int x, int y, int w, int h, const float rgba[4], float z)
++{
++    tav t = {7u << 29, 0, 0, z, 0, 0, argb8(rgba) | 0xFF000000u, 0};
++    int i;
++    header(L_OPAQUE, 2, 7u << 29 | 1u << 23, 1u << 29 | 2u << 22, 0);
++    if (!room(4)) return;
++    for (i = 0; i < 4; i++) {
++        t.x = (float)(i & 1 ? x + w : x);
++        t.y = (float)(g_win_h - (i & 2 ? y : y + h));
++        send(&t, i == 3);
++    }
++    R.tris += 2; R.verts += 4;
++}
++
++static float over_z(void) { return exp2i(R.over) * (1.0f + (float)R.step / 64.0f); }
++static void step_over(void) { if (++R.step == 64) { R.step = 0; if (R.over < 124) R.over++; } R.over_trans = 0; }
++static int off_screen(void) { return G.target && G.target != g_win_tex; }
++/* A layer in front of all that is there. From R.over + 1 up: the background, 27 above it the sky and its haze (w up to
++ * 2^26), 41 above it the world (w up to 2^21, and nothing of the haze that shows is nearer than 2^8). */
++enum { SKY_UP = 27, WORLD_UP = 41 };
++static void new_layer(void)
++{
++    if (R.over + 1 + WORLD_UP + 4 < 126) { R.zexp = R.over + 1 + WORLD_UP; R.over = R.zexp + 4; R.step = 0; }
++    else {
++        static int said;
++        if (!said++) fprintf(stderr, "vr2: more views over one another than the depth has room for\n");
++    }
++    R.over_trans = R.over_used = R.world_used = 0;
++}
++
++/* the batch's triangles as strips */
++static void emit(const gl12_key *k, const tav *tv, const uint8_t *code, int m, int near_cut)
++{
++    int i;
++    if (k->line_width) {   /* a line: a quad of that width */
++        for (i = 0; i + 1 < m; i += 2) {
++            tav a = tv[g_bi[i]], b = tv[g_bi[i + 1]], q;
++            float dx, dy, l;
++            if ((code[g_bi[i]] | code[g_bi[i + 1]]) & 1 || !room(4)) continue;
++            dx = b.x - a.x; dy = b.y - a.y; l = sqrtf(dx * dx + dy * dy);
++            if (l < 1e-3f) continue;
++            dx *= 0.5f * (float)k->line_width / l; dy *= 0.5f * (float)k->line_width / l;
++            q = a; q.x += dy; q.y -= dx; send(&q, 0);
++            q = a; q.x -= dy; q.y += dx; send(&q, 0);
++            q = b; q.x += dy; q.y -= dx; send(&q, 0);
++            q = b; q.x -= dy; q.y += dx; send(&q, 1);
++            R.tris += 2; R.verts += 4;
++        }
++        return;
++    }
++    for (i = 0; i + 2 < m;) {
++        const uint16_t *e = g_bi + i;
++        int c = 0;
++        if (near_cut || S.cut_fog) {
++            if (code[e[0]] & code[e[1]] & code[e[2]]) { i += 3; continue; }
++            c = code[e[0]] | code[e[1]] | code[e[2]];
++        }
++        if (c || S.cut_fog) { cut_triangle(&g_bs[e[0]], &g_bs[e[1]], &g_bs[e[2]]); i += 3; continue; }
++        if (!room(5)) return;
++        {   /* with the fan's next ones, up to three triangles in a strip: 1 2 0 3 4 */
++            const int more = i + 5 < m && e[3] == e[0] && e[4] == e[2] && !(near_cut && code[e[5]]);
++            const int third = more && i + 8 < m && e[6] == e[0] && e[7] == e[5] && !(near_cut && code[e[8]]);
++            send(&tv[e[1]], 0); send(&tv[e[2]], 0); send(&tv[e[0]], !more);
++            if (more) send(&tv[e[5]], !third);
++            if (third) send(&tv[e[8]], 1);
++            R.tris += 1u + (unsigned)more + (unsigned)third; R.verts += 3u + (unsigned)more + (unsigned)third;
++            i += 3 * (1 + more + third);
++        }
++    }
++}
++
++void gl12_flush(void)
++{
++    const gl12_key *k = &g_bk;
++    static tav *tv;
++    static uint8_t *code;
++    static int cap_tv, cap_code;
++    vtex *tx = NULL;
++    int i, n = g_bn, m = g_bin, blend, test, write, list, translucent, tested_alpha, near_cut;
++    uint32_t pcw = 2, isp = 1u << 23, tsp, tcw = 0;   /* (Gouraud) */
++    float bias = 0;
++    if (!g_bvalid || n <= 0) { g_bvalid = 0; g_bn = g_bin = 0; return; }
++    g_bvalid = 0; g_bn = g_bin = 0;
++    gl12_batches++;
++    if (off_screen()) return;
++    frame_open();
++
++    blend = k->blend >= 0 ? k->blend : G.blend;
++    test = G.dtest && k->depth_func != GL_ALWAYS;
++    write = test && G.dwrite && !k->no_depth_write;
++    memset(&S, 0, sizeof S);
++    if (k->tex) {
++        gl12_tex *t = gl12_T(k->tex);
++        const int beyond = !k->tile_min && t && (t->ws == RB_REPEAT || t->wt == RB_REPEAT);
++        tx = texture(k->tex, k->var, beyond, k->tile_min);
++        if (tx) {
++            const int linear = (t->mag == RB_LINEAR || t->mag == RB_ANISOTROPIC) && k->var != GV_SHARP && k->var != GV_SHARP_SQRTA;
++            S.textured = 1; S.su = tx->su; S.sv = tx->sv;
++            pcw |= 8; isp |= 1u << 25; tcw = tx->tcw;
++            tsp = 3u << 6 | 4u << 8 | (uint32_t)linear << 13 | tx->size |
++                  (t->ws != RB_REPEAT || tx->su != 1.0f ? 1u << 16 : 0) | (t->wt != RB_REPEAT || tx->sv != 1.0f ? 1u << 15 : 0);
++            if (t->ws == RB_REPEAT && t->w < 8 && pot(t->w) == t->w) tsp &= ~(1u << 16);   /* (copies side by side) */
++            if (t->wt == RB_REPEAT && t->h < 8 && pot(t->h) == t->h) tsp &= ~(1u << 15);
++            if (k->var == GV_OPAQUE) tsp |= 1u << 19;
++        }
++    }
++    if (!tx) tsp = 0;
++    tsp |= 1u << 20;
++
++    /* the list */
++    tested_alpha = tx && tx->alpha && k->var != GV_OPAQUE && k->alpha_func != 0;
++    translucent = blend != RB_BLEND_OFF;
++    if (translucent && blend == RB_BLEND_ALPHA && (!tx || !tx->alpha || k->var == GV_OPAQUE)) {   /* opaque all the same? */
++        for (i = 0; i < n && g_bs[i].c[3] == 255; i++) {}
++        if (i == n) translucent = 0;
++    }
++    if (test) {
++        if (R.over_used) new_layer();      /* (the world again after something flat) */
++        if (translucent && write && tested_alpha) list = L_PUNCH;   /* a billboard: its depth counts */
++        else if (translucent) list = L_TRANS;
++        else list = tested_alpha ? L_PUNCH : L_OPAQUE;
++        S.z = exp2i(R.zexp);
++        if (list != L_TRANS && (write || list == L_PUNCH)) R.world_used = 1;
++        isp |= (k->depth_func == GL_LEQUAL || (!k->depth_func && G.dfunc == RB_LEQUAL) ? 6u : 4u) << 29;
++        if (list == L_OPAQUE && !write) isp |= 1u << 26;
++        if (k->offset_fill) bias = -0x1p-10f;
++        else if (G.bias && !k->line_width) bias = -(G.slope * 0x1p-10f + G.units * 0x1p-16f);
++        S.z *= 1.0f + bias;
++    } else if (G.prog != RB_PROG_HUD && !R.world_used && !R.over_used) {
++        list = translucent || tested_alpha ? L_TRANS : L_OPAQUE;      /* behind the world to come */
++        S.z = exp2i(R.zexp ? R.zexp - WORLD_UP + SKY_UP : -40);
++        isp |= 7u << 29 | 1u << 26;
++    } else {
++        list = translucent || tested_alpha ? L_TRANS : L_OPAQUE;
++        if (list == L_OPAQUE && R.over_trans) step_over();   /* over the translucent ones before it */
++        if (list == L_TRANS) R.over_trans = 1;
++        R.over_used = 1;
++        if (G.prog == RB_PROG_HUD) S.z = over_z();
++        else { R.over = R.over + 24 < 120 ? R.over + 24 : 120; S.z = exp2i(R.over); R.over += 4; }
++        isp |= 7u << 29;
++    }
++    if (list == L_OPAQUE) tsp |= 1u << 29;
++    else if (blend == RB_BLEND_MUL) tsp |= 2u << 29;
++    else if (blend == RB_BLEND_ADD) tsp |= 1u << 29 | 1u << 26;
++    else if (list == L_PUNCH && !translucent) tsp |= 1u << 29;
++    else tsp |= 4u << 29 | 5u << 26;
++
++    /* the fog */
++    if (k->fog == GF_TABLE && g_fogdens > 0) {
++        if (!R.fog_on && R.zexp == 0 && !R.stream_k) {
++            R.fog_on = 1; R.fog_density = g_fogdens; memcpy(R.fog_rgb, g_fogrgb, sizeof R.fog_rgb);
++        }
++        if (test && R.zexp == 0 && R.fog_on && R.fog_density == g_fogdens && memcmp(R.fog_rgb, g_fogrgb, sizeof g_fogrgb) == 0) {
++            stream_begin();
++        } else { S.fog = 1; tsp |= 2u << 22; }
++        S.cut_fog = k->fog_proj;
++    } else {
++        tsp |= 2u << 22;
++        if (k->fog == GF_RAMP) S.fog = 2;
++        else if (k->env_blend) { S.flash = 1; memcpy(S.flash_rgb, k->flash, sizeof S.flash_rgb); }
++    }
++    if ((S.fog || S.flash) && S.textured) { pcw |= 4; isp |= 1u << 24; }
++
++    S.xs = (float)G.vp[2] * 0.5f; S.x0 = (float)G.vp[0] + S.xs;
++    S.ys = (float)G.vp[3] * -0.5f; S.y0 = (float)(g_win_h - G.vp[1]) + S.ys;
++    if (G.sc_on && (G.sc[0] > 0 || G.sc[1] > 0 || G.sc[0] + G.sc[2] < g_win_w || G.sc[1] + G.sc[3] < g_win_h)) {
++        if (G.sc[2] <= 0 || G.sc[3] <= 0 || G.vp[2] <= 0 || G.vp[3] <= 0) return;
++        S.sides = 1;
++        S.side[0] = 2.0f * (float)(G.sc[0] - G.vp[0]) / (float)G.vp[2] - 1.0f;
++        S.side[1] = 2.0f * (float)(G.sc[0] + G.sc[2] - G.vp[0]) / (float)G.vp[2] - 1.0f;
++        S.side[2] = 2.0f * (float)(G.sc[1] - G.vp[1]) / (float)G.vp[3] - 1.0f;
++        S.side[3] = 2.0f * (float)(G.sc[1] + G.sc[3] - G.vp[1]) / (float)G.vp[3] - 1.0f;
++    }
++    header(list, pcw, isp, tsp, tcw);
++
++    tv = grow(tv, &cap_tv, n, sizeof *tv);
++    code = grow(code, &cap_code, n, 1);
++    for (i = 0, near_cut = 0; i < n; i++) {   /* the corners: 1 in front of the near plane, 2 .. 16 outside a side of the scissor */
++        const gl12_small *s = &g_bs[i];
++        const float w = s->p[3];
++        int c = w < 1e-3f || s->p[2] < -w;
++        if (S.sides) c |= (s->p[0] < S.side[0] * w) << 1 | (s->p[0] > S.side[1] * w) << 2 | (s->p[1] < S.side[2] * w) << 3 | (s->p[1] > S.side[3] * w) << 4;
++        code[i] = (uint8_t)c;
++        near_cut |= c;
++        if (!(c & 1)) corner(&tv[i], s);
++    }
++    emit(k, tv, code, m, near_cut);
++    if (list == L_PUNCH && translucent) {
++        /* its soft rim, below the threshold: blended a little farther away, so that the part drawn already hides it */
++        header(L_TRANS, pcw, isp, tsp, tcw);
++        S.z *= 1.0f - 0x1p-11f;
++        for (i = 0; i < n; i++) tv[i].z *= 1.0f - 0x1p-11f;
++        emit(k, tv, code, m, near_cut);
++    }
++}
++
++/* a picture of the HUD's: padded to the chip's sizes, not scaled; where it repeats, the triangles are cut at its edges */
++void gl12_tiled_tris(const gl12_key *k, rb_tex h, const gl12_vtx *v, int n)
++{
++    gl12_key q = *k;
++    gl12_tex *t = gl12_T(h);
++    int i, j, a, b, c;
++    q.tile_min = 1;
++    if (!t || (t->ws != RB_REPEAT && t->wt != RB_REPEAT) || (pot(t->w) == t->w && pot(t->h) == t->h)) { gl12_batch(&q, v, n); return; }
++    for (i = 0; i + 2 < n; i += 3) {
++        int from[2], to[2];
++        for (c = 0; c < 2; c++) {
++            float lo = v[i].t0[c], hi = lo;
++            for (j = 1; j < 3; j++) { const float x = v[i + j].t0[c]; if (x < lo) lo = x; if (x > hi) hi = x; }
++            from[c] = (int)floorf(lo + 1e-3f); to[c] = (int)ceilf(hi - 1e-3f);
++            if ((c ? t->wt : t->ws) != RB_REPEAT || to[c] - from[c] > 64) { from[c] = 0; to[c] = 1; }
++        }
++        if (to[0] - from[0] <= 1 && to[1] - from[1] <= 1 && !from[0] && !from[1]) { gl12_batch(&q, v + i, 3); continue; }
++        for (b = from[1]; b < to[1]; b++)
++            for (a = from[0]; a < to[0]; a++) {
++                const float pl[4][5] = {{1, 0, 0, 0, -(float)a}, {-1, 0, 0, 0, (float)(a + 1)}, {0, 1, 0, 0, -(float)b}, {0, -1, 0, 0, (float)(b + 1)}};
++                cutv p[2][16];
++                gl12_vtx o[3];
++                int at = 0, m = 3;
++                for (j = 0; j < 3; j++) {   /* (cut in the texture's plane: its coordinates in p, the position in u and v) */
++                    cutv *w = &p[0][j];
++                    memset(w, 0, sizeof *w);
++                    w->p[0] = v[i + j].t0[0]; w->p[1] = v[i + j].t0[1];
++                    w->u = v[i + j].p[0]; w->v = v[i + j].p[1];
++                }
++                for (c = 0; c < 4 && m >= 3; c++) {
++                    if ((c < 2 ? t->ws : t->wt) != RB_REPEAT) continue;
++                    m = cut(p[at], m, p[!at], pl[c]);
++                    at = !at;
++                }
++                for (j = 1; j + 1 < m; j++) {
++                    const cutv *w[3] = {&p[at][0], &p[at][j], &p[at][j + 1]};
++                    for (c = 0; c < 3; c++) {
++                        o[c] = v[i];
++                        o[c].p[0] = w[c]->u; o[c].p[1] = w[c]->v;
++                        o[c].t0[0] = w[c]->p[0] - (float)a; o[c].t0[1] = w[c]->p[1] - (float)b;
++                    }
++                    gl12_batch(&q, o, 3);
++                }
++            }
++    }
++}
++int gl12_fog_size(void) { return 2048; }
++void gl12_fog_table(const float rgb[3], int kind)
++{
++    const float d = kind == GF_TABLE ? G.F.u_fog_density : g_fogdens;
++    if (memcmp(rgb, g_fogrgb, sizeof g_fogrgb) == 0 && d == g_fogdens) return;
++    gl12_flush();
++    memcpy(g_fogrgb, rgb, sizeof g_fogrgb);
++    g_fogdens = d;
++}
++
++/* ---- textures and buffers, as rb_gl12.c keeps them */
++rb_tex rb_tex_new(void)
++{
++    int k;
++    for (k = 1; k < g12_ntex; k++) if (!g12_tex[k].live) break;
++    if (k == g12_ntex) { g12_tex = grow(g12_tex, &g_captex, g12_ntex + 1, sizeof *g12_tex); g12_ntex++; }
++    memset(&g12_tex[k], 0, sizeof g12_tex[k]);
++    g12_tex[k].live = 1;
++    g12_tex[k].min = RB_NEAREST_MIPMAP_LINEAR; g12_tex[k].mag = RB_LINEAR;
++    g12_tex[k].ws = g12_tex[k].wt = RB_REPEAT;
++    g12_tex[k].ver = 1;
++    return (rb_tex)k;
++}
++void rb_tex_delete(rb_tex h)
++{
++    gl12_tex *t = gl12_T(h);
++    int k;
++    if (!t) return;
++    gl12_flush();
++    if ((int)h < g_capvt) for (k = 0; k < VK_COUNT * 2; k++) vtex_drop(&g_vt[h].v[k >> 1][k & 1]);
++    free(t->rgba);
++    memset(t, 0, sizeof *t);
++}
++void rb_tex_filter(rb_tex h, int min, int mag) { gl12_tex *t = gl12_T(h); if (t && (t->min != min || t->mag != mag)) { gl12_flush(); t->min = min; t->mag = mag; } }
++void rb_tex_wrap(rb_tex h, int s, int tw)
++{
++    gl12_tex *t = gl12_T(h);
++    if (!t || (t->ws == s && t->wt == tw)) return;
++    gl12_flush();
++    t->ws = s; t->wt = tw;
++    if (t->w < 8 || t->h < 8) t->ver++;   /* (padded by its wrap) */
++}
++void rb_tex_image(rb_tex h, int w, int hh, const void *rgba, int mipmaps)
++{
++    gl12_tex *t = gl12_T(h);
++    size_t n;
++    if (!t || w <= 0 || hh <= 0 || t->target || (size_t)w > SIZE_MAX / 4 / (size_t)hh) return;
++    gl12_flush();
++    n = (size_t)w * (size_t)hh * 4;
++    if (!t->rgba || t->w != w || t->h != hh) { free(t->rgba); t->rgba = malloc(n); }
++    if (!t->rgba) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++    if (rgba) memcpy(t->rgba, rgba, n);
++    else memset(t->rgba, 0, n);
++    t->w = w; t->h = hh; t->mips = mipmaps != 0;
++    t->ver++;
++}
++void rb_tex_image_abgr(rb_tex h, int w, int hh, const uint32_t *pixels, int mipmaps) { rb_tex_image(h, w, hh, pixels, mipmaps); }
++const uint8_t *gl12_tex_texels(rb_tex h, int *w, int *hh)
++{
++    gl12_tex *t = gl12_T(h);
++    if (!t || !t->rgba) return NULL;
++    *w = t->w; *hh = t->h;
++    return t->rgba;
++}
++void rb_gl12_tex_exact(rb_tex h, int exact) { gl12_tex *t = gl12_T(h); if (t) t->exact = exact; }
++void rb_gl12_tex_stream(rb_tex h) { gl12_tex *t = gl12_T(h); if (t) t->stream = 1; }
++
++rb_buf rb_buf_new(void)
++{
++    int k;
++    for (k = 1; k < g_nbuf; k++) if (!g_buf[k].live) break;
++    if (k == g_nbuf) { g_buf = grow(g_buf, &g_capbuf, g_nbuf + 1, sizeof *g_buf); g_nbuf++; }
++    memset(&g_buf[k], 0, sizeof g_buf[k]);
++    g_buf[k].live = 1;
++    return (rb_buf)k;
++}
++void rb_buf_delete(rb_buf h)
++{
++    gl12_buf *b = B(h);
++    if (!b) return;
++    free(b->p);
++    free(b->chunk);
++    memset(b, 0, sizeof *b);
++}
++void rb_buf_data(rb_buf h, const void *data, size_t bytes)
++{
++    gl12_buf *b = B(h);
++    if (!b) return;
++    if (bytes > b->cap) {
++        void *q = realloc(b->p, bytes);
++        if (!q) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++        b->p = q; b->cap = bytes;
++    }
++    if (bytes) { if (data) memcpy(b->p, data, bytes); else memset(b->p, 0, bytes); }
++    b->n = bytes;
++    b->built = 0;
++    b->born = gl12_presents;
++}
++gl12_buf *gl12_buf_get(rb_buf h) { return B(h); }
++void *rb_stream(size_t bytes, size_t *off)
++{
++    size_t at = (g_stn + 15) & ~(size_t)15;
++    if (at + bytes > g_stcap) {
++        size_t nc = g_stcap ? g_stcap : 1u << 16;
++        uint8_t *q;
++        while (nc < at + bytes) nc *= 2;
++        q = realloc(g_st, nc);
++        if (!q) { fprintf(stderr, "rb: out of memory\n"); exit(1); }
++        g_st = q; g_stcap = nc;
++    }
++    g_stn = at + bytes;
++    *off = at;
++    return g_st + at;
++}
++#ifdef MW2_RB_THREAD
++void gl12_buf_take(rb_buf h, void **block, size_t *cap, size_t bytes);
++void gl12_buf_take(rb_buf h, void **block, size_t *cap, size_t bytes)
++{
++    gl12_buf *b = B(h);
++    void *old;
++    size_t oldcap;
++    if (!b) return;
++    old = b->p; oldcap = b->cap;
++    b->p = *block; b->cap = *cap; b->n = bytes;
++    b->built = 0;
++    b->born = gl12_presents;
++    *block = old; *cap = oldcap;
++}
++void gl12_stream_use(void *base, size_t bytes);
++void gl12_stream_use(void *base, size_t bytes) { g_st = base; g_stn = bytes; g_stcap = 0; }
++#endif
++const void *gl12_stream_ptr(size_t off) { return g_st + off; }
++const void *gl12_buf_ptr(rb_buf h, size_t *bytes)
++{
++    gl12_buf *b;
++    if (h == RB_STREAM) { *bytes = g_stn; return g_st; }
++    b = B(h);
++    if (!b || !b->p) { *bytes = 0; return NULL; }
++    *bytes = b->n;
++    return b->p;
++}
++
++/* ---- start and end */
++const char *rb_backend_name(void) { return "PowerVR2"; }
++int rb_backend(void) { return RB_GPU_OPENGL; }
++const char *rb_device_name(void) { return "Pinedra GPU SPEC VR2"; }
++uint64_t rb_window_flags(int low) { (void)low; return 0; }
++int rb_vsync(int enabled) { g_vsync = enabled != 0; if (D_) dev_in_order(D_, g_vsync); return 1; }
++
++int rb_init(struct SDL_Window *win, int pref, int samples, char *err, size_t errn)
++{
++    const char *e;
++    int i;
++    (void)win; (void)pref; (void)samples;
++    if (err && errn) err[0] = 0;
++    g_dump = mw2_development_env("MW2_VR2_DUMP");
++    g_emulate = g_dump && !mw2_development_env("MW2_VR2_LIVE");   /* (live: the frame the core draws, to compare its picture with the model's) */
++    if (!D_) D_ = dev_open(g_emulate, 0);   /* (ends the program with a line for the player when the core is another one) */
++    dev_in_order(D_, g_vsync);
++    frames = dev_fence_read(D_);
++    for (i = 0; i < (int)IN_FLIGHT; i++) slot_fence[i] = frames;
++    dev_display(D_, &g_refresh);
++    if ((e = getenv("MW2_VR2_STREAM"))) g_streaming = atoi(e) != 0;
++    if (g_emulate) g_streaming = 0;
++#ifndef MW2_RELEASE
++    if (!g_log && (e = mw2_development_env("MW2_VR2_LOG"))) g_log = fopen(e, "w");
++#endif
++    for (i = 0; i < 1024; i++) {
++        int b, s = 0;
++        for (b = 0; b < 8; b++) s |= (i >> b & 1) << (2 * b);
++        g_spread[i] = (uint16_t)s;
++    }
++    put_view32(0x408, 0x80000000u); put_view32(0x410, 0);   /* the region array's first tile: volumes not shared */
++    g_nvb = 0;
++    { const vblock all = {VRAM_FIRST, VRAM_SIZE - VRAM_FIRST, 0, 0}; vb_insert(0, all); }
++    g12_ntex = g_nbuf = 1;   /* handle 0: none */
++    g12_tex = grow(g12_tex, &g_captex, 1, sizeof *g12_tex);
++    g_buf = grow(g_buf, &g_capbuf, 1, sizeof *g_buf);
++    memset(&g12_tex[0], 0, sizeof g12_tex[0]);
++    memset(&g_buf[0], 0, sizeof g_buf[0]);
++    memset(&G, 0, sizeof G);
++    G.dwrite = 1; G.dfunc = RB_LESS;
++    memset(&R, 0, sizeof R);
++    if (MW2_DEVELOPMENT_LOGS) { printf("gpu: PowerVR2 (Pinedra GPU SPEC VR2%s)\n", g_emulate ? ", none here: a frame into a file" : ""); fflush(stdout); }
++    return 0;
++}
++void rb_quit(void)
++{
++    int i;
++    if (!D_) return;
++    gl12_flush();
++    if (!g_emulate) dev_fence_wait(D_, frames);
++    for (i = 1; i < g12_ntex; i++) free(g12_tex[i].rgba);
++    for (i = 1; i < g_nbuf; i++) { free(g_buf[i].p); free(g_buf[i].chunk); }
++    g12_ntex = g_nbuf = 1;
++    if (g_vt) memset(g_vt, 0, (size_t)g_capvt * sizeof *g_vt);
++    g_win_tex = 0; g_nvb = 0; g_vram_live = 0;
++    free(R.own);
++    memset(&R, 0, sizeof R);
++#ifndef MW2_RELEASE
++    if (g_log) { fclose(g_log); g_log = NULL; }
++#endif
++    dev_close(D_);
++    D_ = NULL;
++}
++int rb_prewarm_count(void) { return 0; }
++void rb_prewarm(int i) { (void)i; }
++
++/* ---- targets: the window's picture alone */
++rb_tex rb_target_new(int w, int h, int depth) { (void)w; (void)h; (void)depth; return 0; }
++int rb_gl12_indexed_available(void) { return 0; }
++rb_tex rb_gl12_indexed_target(int w, int h) { (void)w; (void)h; return 0; }
++void rb_gl12_indexed_present(rb_tex f, rb_tex p, float x0, float y0, float x1, float y1) { (void)f; (void)p; (void)x0; (void)y0; (void)x1; (void)y1; }
++int rb_rgb565_available(void) { return 0; }
++rb_tex rb_target_new_rgb565(int w, int h, int depth) { (void)w; (void)h; (void)depth; return 0; }
++void rb_frame(int w, int h)
++{
++    static int said;
++    if ((w != 640 || h != 480) && !said++) fprintf(stderr, "vr2: a window of %d x %d: the core's picture is 640 x 480\n", w, h);
++    if (!g_win_tex) { g_win_tex = rb_tex_new(); g12_tex[g_win_tex].target = 1; g12_tex[g_win_tex].depth = 1; }
++    g12_tex[g_win_tex].w = g_win_w = 640; g12_tex[g_win_tex].h = g_win_h = 480;
++    if (!G.target) G.target = g_win_tex;
++}
++void rb_samples(int samples) { (void)samples; }
++void rb_target(rb_tex t) { gl12_flush(); G.target = t ? t : g_win_tex; }
++int rb_target_height(void) { return g_win_h; }
++void rb_blit(rb_tex src, int sx0, int sy0, int sx1, int sy1, rb_tex dst, int dx0, int dy0, int dx1, int dy1, int linear)
++{
++    (void)src; (void)sx0; (void)sy0; (void)sx1; (void)sy1; (void)dst; (void)dx0; (void)dy0; (void)dx1; (void)dy1; (void)linear;
++}
++
++/* ---- state */
++void rb_viewport(int x, int y, int w, int h) { if (G.vp[0] != x || G.vp[1] != y || G.vp[2] != w || G.vp[3] != h) gl12_flush(); G.vp[0] = x; G.vp[1] = y; G.vp[2] = w; G.vp[3] = h; }
++void rb_scissor(int on, int x, int y, int w, int h) { if (G.sc_on != on || (on && (G.sc[0] != x || G.sc[1] != y || G.sc[2] != w || G.sc[3] != h))) gl12_flush(); G.sc_on = on; G.sc[0] = x; G.sc[1] = y; G.sc[2] = w; G.sc[3] = h; }
++void rb_blend(int mode) { if (G.blend != mode) { gl12_flush(); G.blend = mode; } }
++void rb_depth_test(int on) { if (G.dtest != on) { gl12_flush(); G.dtest = on; } }
++void rb_depth_write(int on) { if (G.dwrite != on) { gl12_flush(); G.dwrite = on; } }
++void rb_depth_func(int func) { if (G.dfunc != func) { gl12_flush(); G.dfunc = func; } }
++void rb_depth_bias(int on, float slope, float units) { gl12_flush(); G.bias = on; G.slope = slope; G.units = units; }
++void rb_program(int prog) { if (G.prog != prog) gl12_flush(); G.prog = prog; }
++void rb_texture(int unit, rb_tex t) { if (unit >= 0 && unit < 3) G.tex[unit] = t; }
++void rb_vertex(int binding, rb_buf b, size_t offset) { if (binding >= 0 && binding < 3) { G.vb[binding] = b; G.voff[binding] = offset; } }
++void rb_storage(rb_buf b) { G.sb = b; }
++void rb_uniforms(int slot, const void *data, size_t bytes)
++{
++    if (G.prog == RB_PROG_HUD) { if (slot == 0 && bytes == sizeof G.H) memcpy(&G.H, data, bytes); return; }
++    if (slot == 0 && bytes == sizeof G.F) memcpy(&G.F, data, bytes);
++    else if (slot == 1 && bytes == sizeof G.D) memcpy(&G.D, data, bytes);
++}
++
++void rb_clear(const float rgba[4], int color, int depth)
++{
++    int x = 0, y = 0, w = g_win_w, h = g_win_h, full;
++    gl12_flush();
++    if (off_screen()) return;
++    frame_open();
++    if (G.sc_on) {
++        const int x1 = G.sc[0] + G.sc[2] < w ? G.sc[0] + G.sc[2] : w, y1 = G.sc[1] + G.sc[3] < h ? G.sc[1] + G.sc[3] : h;
++        x = G.sc[0] > 0 ? G.sc[0] : 0; y = G.sc[1] > 0 ? G.sc[1] : 0;
++        w = x1 - x; h = y1 - y;
++        if (w <= 0 || h <= 0) return;
++    }
++    full = w == g_win_w && h == g_win_h;
++    if (full && color && (depth || !R.off) && !R.stream_k) {   /* nothing before it shows: the frame begins here */
++        const unsigned slot = R.slot;
++        uint8_t *ta = R.ta;
++        R.open = 0;
++        frame_open();
++        R.slot = slot; R.ta = ta;
++        memcpy(R.bg, rgba, sizeof R.bg);
++        return;
++    }
++    if (depth) {
++        const int base = R.over + 1;
++        if (color) rectangle(x, y, w, h, rgba, exp2i(base));
++        new_layer();
++    } else if (color) {
++        step_over();
++        R.over_used = 1;
++        rectangle(x, y, w, h, rgba, over_z());
++    }
++}
++
++void rb_read_rgb(int x, int y, int w, int h, unsigned char *rgb)
++{
++    static uint32_t row[640];
++    int i, j;
++    memset(rgb, 0, (size_t)w * (size_t)h * 3);
++    gl12_flush();
++    if (off_screen()) return;
++    frame_open();
++    if (g_dump && w * h > 1) frame_dump(g_dump);
++    if (g_emulate) return;
++    dev_fence_wait(D_, g_dump && w * h > 1 ? frames : frame_send(1));
++    for (j = 0; j < h; j++) {
++        const int from = g_win_h - 1 - (y + j);
++        if (from < 0 || from >= g_win_h) continue;
++        dev_read(D_, PND_FB3 + (uint32_t)from * 640 * 4, row, sizeof row);
++        for (i = 0; i < w; i++) if (x + i >= 0 && x + i < 640) {
++            const uint32_t p = row[x + i];
++            unsigned char *d = rgb + ((size_t)j * (size_t)w + (size_t)i) * 3;
++            d[0] = (unsigned char)(p >> 16); d[1] = (unsigned char)(p >> 8); d[2] = (unsigned char)p;
++        }
++    }
++}
++void rb_finish(void) { gl12_flush(); dev_fence_wait(D_, R.stream_k ? frames - 1 : frames); }
++
++/* until the screen's next refresh; asleep for most of it (dev_screen_wait looks every 0.1 ms, which costs CPU time) */
++static void screen_wait(void)
++{
++    static double seen, period;   /* when the last refresh was seen; from one to the next, us */
++    const uint32_t before = g_refresh;
++    uint32_t now;
++    if (period > 0 && dev_display(D_, &now) && ((now - before) & 0xFFFF) == 0) {
++        const double left = seen + period - 700.0 - dev_now_us();
++        if (left > 100.0 && left < period) usleep((unsigned)left);
++    }
++    g_refresh = dev_screen_wait(D_, before, 1);
++    {
++        const double t = dev_now_us(), one = t - seen;
++        /* (the shortest of late ones: a frame that came late says nothing about the screen) */
++        if (((g_refresh - before) & 0xFFFF) == 1 && one > 5000.0 && one < 50000.0) period = period <= 0 || one < period ? one : period + (one - period) * 0.01;
++        seen = t;
++    }
++}
++
++void rb_present(void)
++{
++    uint32_t k;
++    gl12_flush();
++    k = frame_send(0);
++    R.open = 0;
++    gl12_presents++;
++    g_stn = 0;   /* the frame's transient vertices */
++    if (g_emulate) return;
++    {
++#ifndef MW2_RELEASE
++        static double last;
++        const double t0 = dev_now_us(), w0 = dev_wait_us;
++#endif
++        if (k > 1) dev_fence_wait(D_, k - 1);                          /* one frame ahead of the core, no more */
++#ifndef MW2_RELEASE
++        const double t1 = dev_now_us();
++#endif
++        if (g_vsync) screen_wait();                                    /* and one a refresh */
++#ifndef MW2_RELEASE
++        if (g_log) {   /* ms: the frame; this thread's work in it; waited for the core, before and at the end; for the screen */
++            static double wait_last;
++            const double t2 = dev_now_us(), before = w0 - wait_last;
++            fprintf(g_log, "%u,%.2f,%.2f,%.2f,%.2f,%.2f,%u,%u\n", k, (t2 - last) / 1e3, (t0 - last - before) / 1e3, before / 1e3, (t1 - t0) / 1e3, (t2 - t1) / 1e3, R.tris, R.off / 1024);
++            last = t2; wait_last = dev_wait_us;
++        }
++#endif
++    }
++}
++
++void rb_draw(int first, int count)
++{
++    if (count <= 0 || off_screen()) return;
++    if (G.prog == RB_PROG_HUD) gl12_hud_draw(first, count);
++    else gl12_world_draw(first, count);
++}

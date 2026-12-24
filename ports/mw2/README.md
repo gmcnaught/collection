@@ -40,6 +40,7 @@ Upstream at commit `d5483b1f`. On the MiSTer's ARM it ran at 9 frames a second i
   behind it. On Pinedra the last program that opens the core has it: the menus were ended after the first mission, and
   their silence was mixed into its sound. Now they close the screen and the sound for a mission and open them again. When
   the core is taken away in a mission, both end with status 75.
+- `06-powervr2.patch` (`MW2_GPU=vr2`): a second renderer, for the SPEC VR2 core (below).
 
 The simulation's state is the same as the unpatched build's in the five cases compared. The pictures differ in 3 to 24
 pixels by more than 4 of 255, and in 179 in the view from outside, where the lit backs of flying debris no longer show.
@@ -71,6 +72,39 @@ are binaries, so `build.sh` downloads them from a
     MW2_DEV=1 MW2_PROFILE=generate ./build.sh WORKDIR mw2   # run missions with it: it writes /tmp/mw2prof
     MW2_PROFILE=DIR ./build.sh WORKDIR mw2                  # DIR: a copy of that folder, to try it
 
+## The PowerVR2 renderer
+
+`MW2_GPU=vr2 ./build.sh WORKDIR mw2` builds the game for the [SPEC VR2 core](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2),
+which takes the native commands of the Dreamcast's and NAOMI's graphics chip. `src/rb_vr2.c` takes `rb_gl12.c`'s place and
+writes tile accelerator parameters, twiddled 16-bit textures, the chip's fog table and its registers straight into the
+core's memory. There is no OpenGL in that build. **Missions alone so far:** Pinedra's SDL 2 opens on the GL core only, so
+the menus, the keyboard and the controller don't work there yet. Missions were run by the autopilot.
+
+- On the core (0.2.2, 133 MHz), five frames read back were the same as the core's software model draws, pixel for pixel.
+- Against the OpenGL build's picture of the same frame, nine scenes differed by 0.4 to 1.1 of 255 on average, and in at
+  most 0.13 % of the pixels by more than 32: 16-bit textures, and edges.
+- Speed, both development builds with the compiler profile, sound off, 8 s of the autopilot firing, 1/60 s steps:
+
+| Mission | OpenGL core, no vertical sync | SPEC VR2 core, no vertical sync | SPEC VR2 core, vertical sync |
+|---|---|---|---|
+| CYANSCN1 | 77.9 fps | 107.9 fps | 59.9 fps, 99.6 % on time |
+| GREESCN1 | 80.9 fps | 113.0 fps | 59.9 fps, 99.8 % |
+| YELLSCN1 | 83.5 fps | 116.1 fps | 59.9 fps, 99.8 % |
+| SILVSCN1 | 72.4 fps | 105.6 fps | 59.7 fps, 99.6 % |
+
+With the sound on (weapons and steps, not listened to) the SPEC VR2 build ran at 104 to 114 fps without vertical sync, and
+with it at 59.7 to 59.9 fps, 99.6 to 100 % of the frames on time.
+
+CPU time a frame, all threads, vertical sync on:
+
+| Mission | OpenGL core, sound off | SPEC VR2 core, sound off | SPEC VR2 core, sound on |
+|---|---|---|---|
+| YELLSCN1 | 13.4 ms | 8.9 ms | 9.7 ms |
+| SILVSCN1 | 17.1 ms | 12.5 ms | 13.7 ms |
+
+The core doesn't draw into textures: the damaged satellite map and the view's shrinking and growing at a mission's end
+(both drawn through one) are missing. The picture is 640 x 480, the PowerVR look the only one tried.
+
 ## Checks
 
 `tests/run.sh` compiles two functions out of the patches and checks them on any computer: the bound of the fog at the
@@ -88,5 +122,6 @@ corners, and the CD music's change from 44.1 to 48 kHz.
 
 ## Licences
 
-MW2-Port and the patches: GPL 2 or later. In it: mt32emu (LGPL 2.1 or later), miniaudio and stb_truetype (public
+MW2-Port and the patches: GPL 2 or later. The SPEC VR2 build also has that core's `dev.c`, whose repository names no
+licence; the same file's other copy, in pinedra-gpu's driver, is under the LGPL 3. To be settled before that build is given out. In it: mt32emu (LGPL 2.1 or later), miniaudio and stb_truetype (public
 domain or MIT), Liberation Sans Bold (SIL Open Font License 1.1). `THIRD_PARTY.md` in the build lists them.

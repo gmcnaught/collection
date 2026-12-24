@@ -1,16 +1,22 @@
 diff --git a/Makefile b/Makefile
-index 54bc973..d82ab8c 100644
+index 54bc973..1e8e87c 100644
 --- a/Makefile
 +++ b/Makefile
-@@ -39,7 +39,7 @@ endif
+@@ -39,8 +39,13 @@ endif
  # The render backend (src/rb.h): SDL_GPU (default; Direct3D 12 / Vulkan / Metal), or RB=gl12 - OpenGL 1.2's fixed-function
  # pipeline (src/rb_gl12.c, the legacy build for older PCs; docs/RENDERER_GL12.md), linked to the system's OpenGL
  ifeq ($(RB),gl12)
 -  RB_SRC = src/rb_gl12.c src/rb_gl12_world.c
 +  RB_SRC = src/rb_gl12.c src/rb_gl12_world.c src/rb_thread.c
    CFLAGS += -DMW2_RB_GL12
++else ifeq ($(RB),vr2)
++# RB=vr2 - a PowerVR2 (src/rb_vr2.c: Pinedra GPU SPEC VR2 on MiSTer); VR2_DEV: the folder of that core's dev.c and dev.h
++  VR2_DEV ?= src/vr2
++  RB_SRC = src/rb_vr2.c src/rb_gl12_world.c src/rb_thread.c $(VR2_DEV)/dev.c
++  CFLAGS += -DMW2_RB_GL12 -DMW2_RB_VR2 -I$(VR2_DEV)
  else
    RB_SRC = src/rb_gpu.c src/rb_shaders.c
+ endif
 diff --git a/src/rb.h b/src/rb.h
 index bd19ab0..472123a 100644
 --- a/src/rb.h
