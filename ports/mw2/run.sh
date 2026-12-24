@@ -26,6 +26,7 @@ if [ ! -f "$C" ]; then
 fi
 size=
 [ -n "$pnd_keep" ] || size=${pnd_w:-640}x${pnd_h:-480}
+[ ! -f SIZE ] || size=$(cat SIZE)       # (the build for the SPEC VR2 core has one)
 {
     echo "game=$D"
     [ -z "$size" ] || echo "resolution=$size"

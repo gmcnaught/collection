@@ -19,7 +19,7 @@
 #
 # MW2_PROFILE=DIR   another profile's .gcda files; none: a plain -O2 build; generate: the program that makes a
 #                   profile, which it writes to /tmp/mw2prof on the MiSTer when it ends
-# MW2_GPU=vr2       for the SPEC VR2 core, without OpenGL: missions alone so far, not the menus (README.md). Its access to
+# MW2_GPU=vr2       for the SPEC VR2 core, without OpenGL (README.md: the runtime it needs). Its access to
 #                   the core is the device layer of that core's repository, two files pinned by their SHA-256
 # MW2_DEV=1         upstream's development build, with the autopilot and the timing switches (MW2_AUTOPILOT, ...)
 #
@@ -106,6 +106,7 @@ O=$W/mw2-mister
 rm -rf "$O"
 mkdir -p "$O/assets/fonts"
 install -m 755 "$D/src/mw2" "$HERE/run.sh" "$O/"
+[ "$GPU" != vr2 ] || echo 640x480 > "$O/SIZE"       # (the only size of that core's picture: run.sh)
 install -m 644 "$HERE/VERSION" "$D/src/LICENSE" "$D/src/THIRD_PARTY.md" "$O/"
 install -m 644 "$D/src/third_party/mt32emu/COPYING.LESSER.txt" "$O/LICENSE.mt32emu"
 install -m 644 "$D/src/assets/fonts/LiberationSans-Bold.ttf" "$D/src/assets/fonts/README.md" "$O/assets/fonts/"

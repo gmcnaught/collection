@@ -1,9 +1,9 @@
 diff --git a/src/rb_vr2.c b/src/rb_vr2.c
 new file mode 100644
-index 0000000..6a13f05
+index 0000000..510a482
 --- /dev/null
 +++ b/src/rb_vr2.c
-@@ -0,0 +1,1382 @@
+@@ -0,0 +1,1445 @@
 +/*
 + * rb_vr2.c - the render backend for a PowerVR2: Pinedra GPU SPEC VR2, an FPGA core for MiSTer that takes the Dreamcast
 + * graphics chip's own input (RB=vr2). It stands in rb_gl12.c's place: rb_gl12_world.c, unchanged, makes the triangles of
@@ -21,11 +21,13 @@ index 0000000..6a13f05
 + *    into the corners' colours: base x (1 - f) + offset colour f.
 + *  - Clipping. The near plane and the scissor are cut here, the chip has neither.
 + *  - Textures: 16 bits a texel, twiddled, sides of 8 to 1024 in powers of two; the picture they came from is kept (T->rgba).
++ * The menus (rb_vr2.h) come as finished pictures, each a texture on one rectangle.
 + * Not here: drawing into a texture (rb_target_new gives none), the DOS look's stipples.
 + *
 + * The core's memory and ring are reached through its repository's device layer (driver/src/dev.c), fetched by the build.
 + */
 +#include "rb_gl12.h"
++#include "rb_vr2.h"
 +#include "development.h"
 +#include "dev.h"
 +
@@ -1380,9 +1382,193 @@ index 0000000..6a13f05
 +    }
 +}
 +
++/* ---- the menus: a picture a frame, RGB565 in rows on a 1024 x 512 texture, one for each frame in flight (a mission runs in a
++ * process of its own, so the texture memory is theirs) */
++#define MENU_ROW 2048u
++#define MENU_TEX(slot) (0x100000u * (1u + (slot)))
++
++/* The art has 6 bits a colour. Green keeps them; red and blue have 5, the last one as a chequered pattern (odd: this row's
++ * first pixel is the lighter one) */
++static void menu_row(uint16_t *out, const uint8_t *in, int odd)
++{
++    int x = 0;
++#if defined(__ARM_NEON)
++    static const uint8_t add[2][8] = {{0, 4, 0, 4, 0, 4, 0, 4}, {4, 0, 4, 0, 4, 0, 4, 0}};
++    const uint8x8_t d = vld1_u8(add[odd]);
++    for (; x < 640; x += 8) {
++        const uint8x8x4_t p = vld4_u8(in + x * 4);
++        uint16x8_t o = vshll_n_u8(vqadd_u8(p.val[2], d), 8);
++        o = vsriq_n_u16(o, vshll_n_u8(p.val[1], 8), 5);
++        o = vsriq_n_u16(o, vshll_n_u8(vqadd_u8(p.val[0], d), 8), 11);
++        vst1q_u16(out + x, o);
++    }
++#endif
++    for (; x < 640; x++) {
++        const unsigned d = (unsigned)((x ^ odd) & 1) * 4u, r = in[x * 4 + 2] + d, b = in[x * 4] + d;
++        out[x] = (uint16_t)((r > 255 ? 31 : r >> 3) << 11 | (unsigned)(in[x * 4 + 1] >> 2) << 5 | (b > 255 ? 31 : b >> 3));
++    }
++}
++void vr2_menu_open(void)
++{
++    rb_init(NULL, 0, 0, NULL, 0);
++    rb_frame(640, 480);
++}
++void vr2_menu_close(void) { rb_quit(); }
++void vr2_menu_show(const void *bgrx, int pitch)
++{
++    tav t = {7u << 29, 0, 0, 1.0f, 0, 0, 0xFFFFFFFFu, 0};
++    uint8_t *to;
++    uint32_t at;
++    int i;
++    if (!D_) return;
++    frame_open();   /* (waits until the core is done with this slot's last picture) */
++    at = MENU_TEX(R.slot);
++    to = dev_direct(D_, V_VRAM + at);
++    for (i = 0; i < 480; i++) {
++        uint64_t row[160];
++        const uint8_t *in = (const uint8_t *)bgrx + (size_t)i * (size_t)pitch;
++        if (to) menu_row((uint16_t *)(void *)(to + (size_t)i * MENU_ROW), in, i & 1);
++        else { menu_row((uint16_t *)row, in, i & 1); dev_write(D_, V_VRAM + at + (uint32_t)i * MENU_ROW, row, sizeof row); }
++    }
++    if (to) dev_direct_done(D_);
++    /* opaque, its texels as they are; clamped, not filtered; 565 in rows */
++    header(L_OPAQUE, 8, 7u << 29 | 1u << 25, 1u << 29 | 2u << 22 | 3u << 15 | 7u << 3 | 6u, 1u << 27 | 1u << 26 | at >> 3);
++    for (i = 0; i < 4; i++) {
++        t.x = i & 1 ? 640.0f : 0.0f; t.u = t.x / 1024.0f;
++        t.y = i & 2 ? 0.0f : 480.0f; t.v = t.y / 512.0f;
++        send(&t, i == 3);
++    }
++    R.tris += 2; R.verts += 4;
++    if (g_emulate) frame_dump(g_dump);
++    rb_present();
++}
++
 +void rb_draw(int first, int count)
 +{
 +    if (count <= 0 || off_screen()) return;
 +    if (G.prog == RB_PROG_HUD) gl12_hud_draw(first, count);
 +    else gl12_world_draw(first, count);
 +}
+diff --git a/src/rb_vr2.h b/src/rb_vr2.h
+new file mode 100644
+index 0000000..3e620da
+--- /dev/null
++++ b/src/rb_vr2.h
+@@ -0,0 +1,11 @@
++/*
++ * rb_vr2.h - the menus' picture on Pinedra GPU SPEC VR2 (RB=vr2): SDL's software renderer makes it, the core shows it.
++ */
++#ifndef MW2_RB_VR2_H
++#define MW2_RB_VR2_H
++
++void vr2_menu_open(void);                          /* takes the core (ends the program when it is another one) */
++void vr2_menu_show(const void *bgrx, int pitch);   /* 640 x 480 pixels, bytes blue, green, red, -; returns at the screen's refresh */
++void vr2_menu_close(void);
++
++#endif
+diff --git a/tools/mw2shell.c b/tools/mw2shell.c
+index 0722298..a9fe1ee 100644
+--- a/tools/mw2shell.c
++++ b/tools/mw2shell.c
+@@ -62,6 +62,12 @@
+ #include "sfx.h"
+ #include "shelldb.h"
+ #include "smk.h"
++#ifdef MW2_RB_VR2
++#include "rb_vr2.h"
++#ifdef __ARM_NEON
++#include <arm_neon.h>
++#endif
++#endif
+ #include "vidfx.h"
+ 
+ #define W 640
+@@ -672,6 +678,70 @@ static int hole_pieces(unsigned mask, SDL_Rect *pc)
+     return n;
+ }
+ static SDL_Window *g_win;
++#ifdef MW2_RB_VR2
++/* Pinedra GPU SPEC VR2 has no OpenGL, so none of SDL's GPU renderers: its software one draws the menus into a picture, and
++ * the core shows that (src/rb_vr2.c). The window is there for the keys and the mouse, at the picture's size. */
++static SDL_Surface *g_picture;
++static SDL_Renderer *vr2_create_renderer(void)
++{
++    SDL_Renderer *r;
++    if (!g_picture) g_picture = SDL_CreateRGBSurfaceWithFormat(0, W, H, 32, SDL_PIXELFORMAT_ARGB8888);
++    r = g_picture ? SDL_CreateSoftwareRenderer(g_picture) : NULL;
++    if (r) vr2_menu_open();
++    return r;
++}
++static void vr2_destroy_renderer(SDL_Renderer *r) { vr2_menu_close(); SDL_DestroyRenderer(r); }
++static bool g_paced;   /* a picture was shown, which waits for the screen, and nothing has waited since */
++static void vr2_render_present(SDL_Renderer *r)
++{
++    SDL_RenderPresent(r);
++    vr2_menu_show(g_picture->pixels, g_picture->pitch);
++    g_paced = true;
++}
++/* the short waits that keep the screens' loops from running free: the screen does that here */
++static void vr2_delay(Uint32 ms)
++{
++    if (!g_paced || ms > 17) SDL_Delay(ms);
++    g_paced = false;
++}
++/* a texture's new pixels; the whole 640 x 480 frame (g_fb) goes into the picture's own format, faster than SDL turns it */
++static bool vr2_update_texture(SDL_Texture *t, const SDL_Rect *area, const void *px, int pitch)
++{
++    const uint8_t *in = g_fb;
++    void *to;
++    int n, x, y;
++    if (px != g_fb || area) return SDL_UpdateTexture(t, area, px, pitch);
++    if (!SDL_LockTexture(t, NULL, &to, &n)) return false;
++    for (y = 0; y < H; y++) {
++        uint8_t *out = (uint8_t *)to + (size_t)y * (size_t)n;
++        x = 0;
++#ifdef __ARM_NEON
++        for (; x + 8 <= W; x += 8, in += 24, out += 32) {
++            const uint8x8x3_t c = vld3_u8(in);
++            uint8x8x4_t o;
++            o.val[0] = c.val[2]; o.val[1] = c.val[1]; o.val[2] = c.val[0]; o.val[3] = vdup_n_u8(255);
++            vst4_u8(out, o);
++        }
++#endif
++        for (; x < W; x++, in += 3, out += 4) { out[0] = in[2]; out[1] = in[1]; out[2] = in[0]; out[3] = 255; }
++    }
++    SDL_UnlockTexture(t);
++    return true;
++}
++#undef SDL_CreateRenderer
++#undef SDL_UpdateTexture
++#define SDL_CreateRenderer(w, name) vr2_create_renderer()
++#define SDL_DestroyRenderer vr2_destroy_renderer
++#define SDL_RenderPresent vr2_render_present
++#define SDL_Delay vr2_delay
++#define SDL_UpdateTexture vr2_update_texture
++#define SDL_SetRenderVSync(r, on) ((void)0)   /* (vr2_menu_show waits for the screen) */
++/* (the window has the picture's size; SDL's own can't tell for a renderer without a window) */
++#define SDL_RenderCoordinatesFromWindow(r, wx, wy, x, y) (*(x) = (float)(wx), *(y) = (float)(wy))
++#define SHELL_FRAME_FORMAT SDL_PIXELFORMAT_ARGB8888
++#else
++#define SHELL_FRAME_FORMAT SDL_PIXELFORMAT_RGB24
++#endif
+ /* the shell's mouse pointer: DATABASE item 0x19 (entry 24, a 29 x 25 SHP; MW2SHELL GetDBItem(0x19) -> the MouseState's
+  * cursor shape, drawn by the shell itself with its top-left on the pointer) in the screens' fixed grey ramp (palette
+  * entries 1-14: 0xff down to 0x11 in steps of 0x11 in every shell picture). The port had shown the system's arrow */
+@@ -1773,7 +1843,7 @@ static void shell_open_after_sim(void)
+ {
+     g_win = SDL_CreateWindow("MechWarrior 2", W * 2, H * 2, g_win_flags);
+     g_rd = g_win ? SDL_CreateRenderer(g_win, NULL) : NULL;
+-    g_tx = g_rd ? SDL_CreateTexture(g_rd, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, W, H) : NULL;
++    g_tx = g_rd ? SDL_CreateTexture(g_rd, SHELL_FRAME_FORMAT, SDL_TEXTUREACCESS_STREAMING, W, H) : NULL;
+     if (!g_tx) { fprintf(stderr, "mw2: the menus can't open the screen again after the mission: %s\n", SDL_GetError()); exit(1); }
+     SDL_StopTextInput(g_win);
+     SDL_SetRenderVSync(g_rd, 1);
+@@ -7164,7 +7234,7 @@ int main(int argc, char **argv)
+         if (rd) SDL_SetRenderVSync(rd, 1);
+ #endif
+         if (MW2_DEVELOPMENT_LOGS) fprintf(stderr, "mw2: menus drawn with SDL's %s renderer\n", rd ? SDL_GetRendererName(rd) : "(no)");
+-        tx = rd ? SDL_CreateTexture(rd, SDL_PIXELFORMAT_RGB24, SDL_TEXTUREACCESS_STREAMING, W, H) : NULL;
++        tx = rd ? SDL_CreateTexture(rd, SHELL_FRAME_FORMAT, SDL_TEXTUREACCESS_STREAMING, W, H) : NULL;
+         g_rd = rd; g_tx = tx;
+ #ifdef MW2_CLASSIC_MAC
+         if (!tx) {

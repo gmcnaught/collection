@@ -77,8 +77,16 @@ are binaries, so `build.sh` downloads them from a
 `MW2_GPU=vr2 ./build.sh WORKDIR mw2` builds the game for the [SPEC VR2 core](https://github.com/pinedra-collection/pinedra-gpu-spec-vr2),
 which takes the native commands of the Dreamcast's and NAOMI's graphics chip. `src/rb_vr2.c` takes `rb_gl12.c`'s place and
 writes tile accelerator parameters, twiddled 16-bit textures, the chip's fog table and its registers straight into the
-core's memory. There is no OpenGL in that build. **Missions alone so far:** Pinedra's SDL 2 opens on the GL core only, so
-the menus, the keyboard and the controller don't work there yet. Missions were run by the autopilot.
+core's memory. There is no OpenGL in that build.
+
+**It needs a newer runtime:** the SDL 2 of Pinedra's runtime 0.5.83 opens on the GL core and the ES2 core alone. The change is
+[pinedra-gpu #52](https://github.com/catallo/pinedra-gpu/pull/52); until a runtime has it, the game ends at its start.
+
+**The menus.** SDL's 2D renderer has no backend for the core. Its software renderer draws the menus into a 640 x 480 picture in
+memory, which goes to the core as a 16-bit texture on one rectangle. The art has 6 bits a colour: green keeps them, red and
+blue show the sixth as a fine pattern. A still screen differed from the OpenGL build's by at most 10 of 255. The title screen
+runs at about 58 pictures a second. The window is there for the keys and the mouse only. MiSTer's screenshots don't work
+on this core: Pinedra's script for them knows the GL core alone.
 
 - On the core (0.2.2, 133 MHz), five frames read back were the same as the core's software model draws, pixel for pixel.
 - Against the OpenGL build's picture of the same frame, nine scenes differed by 0.4 to 1.1 of 255 on average, and in at
@@ -116,6 +124,9 @@ corners, and the CD music's change from 44.1 to 48 kHz.
 - Tried on a MiSTer (core 1.6.3 at 100 MHz, driver 0.5.81), with a virtual keyboard and mouse: `run.sh` and the release build, the
   start animation on and off, skipping the intro, the main menu, Trials of Grievance, a mission from there, leaving it with
   Ctrl+Q, a second one, and the core taken away in a mission.
+- The SPEC VR2 build (core 0.2.2, an SDL with the change above), with a virtual keyboard and mouse: the intro, the title, a
+  new pilot's name typed and saved, the menu over the screens, Trials of Grievance, a mission from there, leaving it with
+  Ctrl+Q, a second one, and the core taken away in the menus and in a mission (status 75, nothing left running).
 - Not tried: sound by ear, CD music, a controller, the campaign's screens and training, saved pilots, Quit to Pinedra Collection
   from the OSD itself, long or heavy fights, sizes other than 640 x 480.
 - In Pinedra Collection: the game in the tables of `ports/config/`, its install rules and their test, `cores.txt`, the
