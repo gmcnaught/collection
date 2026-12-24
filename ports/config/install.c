@@ -407,6 +407,17 @@ static const rule MALDITA[] = {
     RS(MALDITA_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
 };
 
+/* MechWarrior 2 (ports/mw2): the player's image of the DOS CD, a .cue under a name that says the game (MECH2.CUE,
+ * MechWarrior 2 ....cue), with the .bin files it names (sheet_tracks), into disc/: the folder's prepare.sh takes the game's
+ * files out of it, and refuses a disc of another game of the series. And the PowerVR edition's two files into 3d/pvr. All
+ * editions have an MW2.PRJ, so these are told by their sizes */
+static const long long MW2_PVR_PRJ[] = { 47688466, 0 }, MW2_PVR_SKY[] = { 5456, 0 };
+static const rule MW2[] = {
+    R("", "*mech*2*.cue", "disc", 1, 0, PAK_ANY, NULL, NULL),
+    RS(MW2_PVR_PRJ, "", "mw2.prj", "3d/pvr", 1, 2, PAK_ANY, NULL, NULL),
+    RS(MW2_PVR_SKY, "", "skygnd.par", "3d/pvr", 1, 1, PAK_ANY, NULL, NULL),
+};
+
 #define G(id, rules, gog, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, gog, NULL }
 #define GS(id, rules, setup, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, 1, setup }
 /* GOG's setup files as they were installed here (a newer version's number differs): Quake II: Quad
@@ -537,6 +548,10 @@ static const game_rules GAMES[] = {
       "the folder with tyrian1.lvl (the freeware's tyrian21, or Tyrian 2000's)"),
     G("maldita", MALDITA, -1, "Maldita Castilla is freeware: Get the game downloads it.",
       "mygame.apk and game.droid from the game's MiSTer release (v0.4.2, its folder games/gmloader)"),
+    G("mw2", MW2, -1, "MechWarrior 2 needs the image of your own DOS CD (1995), a .cue with its .bin files, and two files "
+      "of the game's PowerVR edition: MW2.PRJ (47,688,466 bytes) and skygnd.par.",
+      "the CD's image (.cue with its .bin files) with Mech and 2 in its name, and MW2.PRJ and skygnd.par from the "
+      "PowerVR edition"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",
@@ -1915,6 +1930,7 @@ int install_size_mb(const char *game_id)
         { "mdk", 155 },
         { "darkforces", 70 }, { "pilotwings64", 20 },
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
+        { "mw2", 1010 },
 #ifdef PND_OVERLAY
 #include "overlay/install_sizes.inc"
 #endif

@@ -43,6 +43,7 @@ This release has:
   the Pinedra SPEC VR2 core)
 - Chaos Field (hust's port: the arcade game's own program, drawn by the
   Pinedra SPEC VR2 core)
+- MechWarrior 2 (MW2-Port, drawn by the Pinedra SPEC VR2 core)
 - Pilotwings 64 (Turbochop's port, which Pinedra Collection installs from
   their GitHub)
 - Abuse (Abuse 1.0.9, ported by Turbochop)
@@ -306,6 +307,18 @@ board's own start screens; it needs the BIOS, which is in MAME's cfield.zip or
 in naomi.zip. To leave, open the OSD and choose
 Quit to Pinedra Collection. hust's port:
 https://archive.org/details/chaosfield-mister
+
+MechWarrior 2 is Activision's game of 1995 (31st Century Combat), played by
+BatMahn's MW2-Port and drawn by the Pinedra SPEC VR2 core with the look of the
+game's PowerVR edition. It needs the image of your own DOS CD, a `.cue` with
+its `.bin` files and with Mech and 2 in its name (`MECH2.CUE`), and two files
+of the PowerVR edition: `MW2.PRJ` (47,688,466 bytes) and `skygnd.par`. Every
+edition has an `MW2.PRJ`, and the DOS CD's own is not the one. Right after the
+install the game's files are taken out of the image, which takes about three
+minutes. The image stays, because the CD's music is played from it. The menus
+need a mouse, and a keyboard for the pilot's name. In a mission Ctrl+Q goes
+back to the menus. To leave, open the OSD and choose Quit to Pinedra
+Collection. The engine: https://github.com/BatMahn/MW2-Port
 
 Maldita Castilla is Locomalito's freeware game of 2012, with music by
 Gryzor87: "Get the game" downloads it (64 MB). The left stick or the D-pad

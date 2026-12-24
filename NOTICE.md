@@ -21,6 +21,7 @@ folder. The patches are changes to those projects and are under the same licence
 | Tomb Raider | OpenLara | github.com/XProger/OpenLara | BSD 2-Clause |
 | Abuse | Abuse 1.0.9 | github.com/metinc/abuse | Mixed per upstream COPYING, including GPL 2 or later, WTFPL and public domain code. toml11 under MIT. |
 | Maldita Castilla | gmloader-next | github.com/gmcnaught/gmloader-next | GPL 2 |
+| MechWarrior 2 | MW2-Port | github.com/BatMahn/MW2-Port | GPL 2 or later |
 | Cave Story | NXEngine-evo | github.com/nxengine/nxengine-evo | GPL 3 |
 | GLExcess | GLExcess 1.0, with freeglut 2.8.1's shapes | glexcess.com | GPL 2; freeglut: X11 licence |
 | Voodoo Lights | Sérgio Duarte's screensaver of 1997, its sources as released | discmaster.textfiles.com (the CD "The Best of Down Under Games") | as stated there |
@@ -50,7 +51,7 @@ library, under the GNU Lesser General Public License, version 3 (github.com/cata
 The catalogue pins each tested release by its SHA-256. Pinedra Collection downloads it from its author's
 repository when a player installs the game.
 
-The Pinedra SPEC VR2 core, which Crazy Taxi's two versions, Giga Wing 2, Zero Gunner 2, Chaos Field, Ikaruga and Under Defeat run on, comes with Pinedra Collection's release as its own
+The Pinedra SPEC VR2 core, which Crazy Taxi's two versions, Giga Wing 2, Zero Gunner 2, Chaos Field, MechWarrior 2, Ikaruga and Under Defeat run on, comes with Pinedra Collection's release as its own
 repository releases it (github.com/pinedra-collection/pinedra-gpu-spec-vr2, the core file pinned by SHA-256 in
 `ports/vr2core`), under that repository's terms.
 

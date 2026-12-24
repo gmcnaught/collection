@@ -53,6 +53,7 @@ p_Crazy Taxi|crazytaxi|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Giga Wing 2|gigawing2|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Zero Gunner 2|zerogunner2|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Chaos Field|chaosfield|run|pinedra/vr2core/Pinedra SPEC VR2
+p_MechWarrior 2|mw2|run|pinedra/vr2core/Pinedra SPEC VR2
 # Not a game: the SPEC VR2 core's own adjust program (its picture's width on a CRT), which Pinedra Collection's
 # Settings start on that core. It has no shortcut in MiSTer's menu.
 p_SPEC VR2 picture|vr2core|adjust|pinedra/vr2core/Pinedra SPEC VR2

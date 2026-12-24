@@ -1101,6 +1101,8 @@ static const recipe RECIPES[] = {
     { "zerogunner2@thumb", SP_NONE, { { "", "zerogunner2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Chaos Field (hust's port for the SPEC VR2 core): its title screen, whole, as Crazy Taxi's */
     { "chaosfield@thumb", SP_NONE, { { "", "chaosfield.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* MechWarrior 2 (ports/mw2): its title screen, as Crazy Taxi's. The game's own pictures are in its CD's image */
+    { "mw2@thumb", SP_NONE, { { "", "mw2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Homeworld: one of the game's own screenshots, the Mothership with a fighter wing (Homeworld.big's
      * screenshots/r1mothership.jpg, 800 x 600, stored) */
     { "homeworld", SP_NONE, { { "Homeworld.big", "screenshots/r1mothership.jpg", K_PIC, NULL, NULL, WHOLE, WHOLE,
@@ -1166,6 +1168,8 @@ const char *art_thumb(const char *id)
                          "Zero%20Gunner%202.png" },
         { "chaosfield", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
                         "Chaos%20Field%20%28Japan%29%20%28GDL-0025%29.png" },
+        { "mw2", "https://raw.githubusercontent.com/libretro-thumbnails/DOS/master/Named_Titles/"
+                 "MechWarrior%202%20%28Limited%20Edition%29.png" },
         { "mdk", "https://raw.githubusercontent.com/libretro-thumbnails/DOS/master/Named_Titles/MDK.png" },
         { "darkforces", "https://raw.githubusercontent.com/libretro-thumbnails/DOS/master/Named_Titles/"
                         "Star%20Wars_%20Dark%20Forces.png" },
