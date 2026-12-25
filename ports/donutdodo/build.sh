@@ -75,11 +75,12 @@ done
 scons -j"${JOBS:-$(nproc)}" platform=frt frt_arch=arm32v7 frt_cross=auto target=release tools=no disable_3d=yes $off \
     > /src/build.log 2>&1 || { grep -E -B2 -A3 "error|\*\*\*" /src/build.log | head -40; exit 1; }
 arm-linux-gnueabihf-strip -o /out/donutdodo bin/godot.frt.opt.arm32v7
+chmod 755 /out/donutdodo # in here: on a Linux host the file belongs to root
 cp LICENSE.txt /out/LICENSE-Godot.txt
 cp COPYRIGHT.txt /out/COPYRIGHT-Godot.txt
 cp platform/frt/LICENSE /out/LICENSE-FRT.txt
 # the MiSTer processor has no VFPv4: a program with it ends at its first such instruction
 ! arm-linux-gnueabihf-readelf -A /out/donutdodo | grep -i "vfpv4\|v8"'
 cp "$HERE/run.sh" "$HERE/VERSION" "$O/"
-chmod +x "$O/run.sh" "$O/donutdodo"
+chmod +x "$O/run.sh"
 du -sh "$O"
