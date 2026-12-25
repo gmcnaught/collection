@@ -255,6 +255,10 @@ static const game GAMES[] = {
     /* Psikyo's Zero Gunner 2 (NAOMI, 2001), Tourniquet's port too, laid out as Giga Wing 2 */
     { "zerogunner2", "Zero Gunner 2", "zerogunner2", "run", "port/zg2", "Tourniquet's port for the SPEC VR2 core",
       { "zerogu2.zip" }, { "Arcade (NAOMI)" }, "", "zerogu2.zip, as MAME names it", NULL, NULL },
+    /* Sammy's and SNK Playmore's The King of Fighters Neowave (Atomiswave, 2004), Tourniquet's port too, laid out as
+     * Giga Wing 2. Its package brings no libraries: it runs with Pinedra's */
+    { "kofneowave", "KOF Neowave", "kofneowave", "run", "port/kofnw", "Tourniquet's port for the SPEC VR2 core",
+      { "kofnw.zip" }, { "Arcade (Atomiswave)" }, "", "kofnw.zip, as MAME names it", NULL, NULL },
     /* MileStone's Chaos Field (NAOMI, 2004), hust's port for the SPEC VR2 core, laid out as Crazy Taxi is: the
      * package's folder holds the start script and the pin of the port's release on its archive.org item (source.txt,
      * "URL SHA256 SIZE unpack"), pinedra_engine.py fetches the program and unpacks it beside, the player's dump of
@@ -265,6 +269,27 @@ static const game GAMES[] = {
     { "chaosfield", "Chaos Field", "chaosfield", "run", "chaosfield-vr2", "hust's port for the SPEC VR2 core",
       { "data/main.bin", "gdl-0025.chd" }, { "Arcade (NAOMI)", "Arcade (NAOMI)" }, "",
       "gdl-0025.chd and cfield.zip, as MAME names them", NULL, NULL },
+    /* G.rev's Border Down (NAOMI, 2003), hust's port too, laid out as Chaos Field */
+    { "borderdown", "Border Down", "borderdown", "run", "borderdown-vr2", "hust's port for the SPEC VR2 core",
+      { "data/main.bin", "gdl-0023a.chd" }, { "Arcade (NAOMI)", "Arcade (NAOMI)" }, "",
+      "gdl-0023a.chd and bdrdown.zip, as MAME names them", NULL, NULL },
+    /* Sega's Virtua Tennis 2 (NAOMI GD-ROM, 2001), Tourniquet's port too, laid out as Giga Wing 2: the pin of the
+     * port's release in source.txt, unpacked into port/. The player's dump of the GD-ROM goes into the data folder as
+     * it is (install.c), and the folder's prepare.sh has the program make what it reads from it (vt2.dec). One
+     * version: no Version row. The data's alternatives: the file once made (the GD-ROM is not needed after that), else
+     * the GD-ROM */
+    { "virtuatennis2", "Virtua Tennis 2", "virtuatennis2", "run", "port/vt2", "Tourniquet's port for the SPEC VR2 core",
+      { "vt2.dec", "gds-0015a.chd" }, { "Arcade (NAOMI)", "Arcade (NAOMI)" }, "",
+      "gds-0015a.chd and vtennis2.zip, as MAME names them", NULL, NULL },
+    /* Capcom's Power Stone 2 (Dreamcast, 2000), kimchiman52's port for the SPEC VR2 core, laid out as Chaos Field: the
+     * package's folder holds the start script and the pin of the port's release (source.txt, "URL SHA256 SIZE
+     * unpack"), pinedra_engine.py fetches the program and unpacks it beside, the player's disc image goes into disc/
+     * of the data folder (install.c) and the folder's prepare.sh takes the disc's files out of it (data/). No setup
+     * of the port's, no main of its own, no MiSTer.ini section. One version: no Version row. The data's
+     * alternatives: the disc's files once made (the image is not needed after that), else the image */
+    { "powerstone2", "Power Stone 2", "powerstone2", "run", "powerstone2", "kimchiman52's port for the SPEC VR2 core",
+      { "data/1ST_READ.BIN", "disc" }, { "Dreamcast", "Dreamcast" }, "",
+      "your USA Dreamcast disc's image (T-1211N, version 1.000)", NULL, NULL },
     /* Locomalito's Maldita Castilla (2012, freeware) through gmloader-next (ports/maldita), on Pinedra GPU's core with
      * the OpenGL ES 2 profile (CORE_FILES): the game's Android build, mygame.apk and game.droid, which Get the game
      * takes from the game's MiSTer release (install.c); its saves beside them */
@@ -316,11 +341,15 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "crazytaxi", VR2_CORE },
     { "gigawing2", VR2_CORE },
     { "zerogunner2", VR2_CORE },
+    { "kofneowave", VR2_CORE },
     { "chaosfield", VR2_CORE },
+    { "borderdown", VR2_CORE },
     { "mw2", VR2_CORE },
     { "ikaruga", VR2_CORE },            /* (these two with their own MiSTer main: main_vr2) */
     { "underdefeat", VR2_CORE },
+    { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
+    { "virtuatennis2", VR2_CORE },
 #ifdef PND_OVERLAY
 #include "overlay/config_core_files.inc"
 #endif
@@ -926,7 +955,8 @@ static int main_dir(const char *dir)
            kimch_dir(dir);
 }
 static int main_game(int g) { return main_dir(GAMES[g].dir); }
-/* hust's: their releases on archive.org (source.txt's address in their item; ia_latest) */
+/* hust's: their releases on archive.org (source.txt's address in their item). The pinned one alone: gl_thread asks
+ * nothing for them, a newer one comes with a new pin (main_older) */
 static int ia_dir(const char *dir) { return !strcmp(dir, "ikaruga") || !strcmp(dir, "underdefeat"); }
 
 /* a port its author releases with his own setup, which Pinedra Collection runs (0.29.0: Turbochop's Super
@@ -2739,8 +2769,8 @@ static const setting SETTINGS[] = {
     { "Ship inertia", "inertia", "Original: the ship speeds up over a few frames and drifts on after you let go, as "
       "in 1995. Off: full speed at once and a stop the moment you let go. The game's own demos keep the original.",
       2, 0, { "Original", "Off" }, { "1", "0" } },
-    /* hust's NAOMI ports (0.49.0): Chaos Field's from Collection's file, Ikaruga's and Under Defeat's their OSD's
-     * line of the same name (bios_path) */
+    /* hust's NAOMI ports (0.49.0): Chaos Field's and Border Down's from Collection's file, Ikaruga's and Under
+     * Defeat's their OSD's line of the same name (bios_path) */
     { "NAOMI BIOS", "naomi_bios", "Starts through the arcade board's BIOS (from the game's zip or naomi.zip). Test "
       "during its logo opens the system menu.", 2, 0, { "Off", "On" }, { "0", "1" } },
     /* The native Pilotwings launcher understands these rows when display.sh is installed. */
@@ -3993,9 +4023,9 @@ static int invert_row(int g)
     return 0;
 }
 
-/* hust's NAOMI ports: NAOMI BIOS on the page (SET_BIOS). Chaos Field's is a line of Collection's file, which its
- * run.sh reads; Ikaruga's and Under Defeat's is their own OSD's (bios_path) */
-static int bios_row(int g) { return !strcmp(GAMES[g].id, "chaosfield"); }
+/* hust's NAOMI ports: NAOMI BIOS on the page (SET_BIOS). Chaos Field's and Border Down's is a line of Collection's
+ * file, which their run.sh reads; Ikaruga's and Under Defeat's is their own OSD's (bios_path) */
+static int bios_row(int g) { return !strcmp(GAMES[g].id, "chaosfield") || !strcmp(GAMES[g].id, "borderdown"); }
 
 /* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla (GameMaker). Faster
  * without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh sets both */
@@ -5675,65 +5705,6 @@ static const char *curl_why(int rc)
 #define GL_RETRY 60.0
 #define GL_AGAIN 900.0
 
-/* hust's ports (ia_dir): their latest release, named by their archive.org item's latest.txt, a line as source.txt's
- * ("URL SHA256 SIZE") that he replaces with each release: the package's address in the same item, named
- * DIR-mister-VERSION.tar.gz. A newer one than the one known goes in place for the page (gl_cur), without notes.
- * The time to ask again: in 15 minutes, in a minute when no answer came */
-static double ia_latest(int g, const char *src, const char *pem, double t, int *last_rc)
-{
-    char lt[700], out[300], name[200];
-    const char *ie = strchr(src + 29, '/');      /* src: https://archive.org/download/ITEM/... */
-    gh_asset a;
-    memset(&a, 0, sizeof a);
-    if (!ie)
-        return -1;
-    snprintf(lt, sizeof lt, "%.*slatest.txt", (int)(ie + 1 - src), src);
-    snprintf(out, sizeof out, "/tmp/pinedra-latest-%s.txt", GAMES[g].dir);
-    char *get[] = { "curl", "-fsSL", "--connect-timeout", "8", "--max-time", "20", "--cacert", (char *)pem,
-                    "-o", out, lt, NULL };
-    int rc = eng_run(get, NULL, NULL);
-    FILE *f = rc == 0 ? fopen(out, "r") : NULL;
-    int ok = f && fscanf(f, "%599s %64s %lld", a.url, a.sha, &a.size) == 3;
-    if (f)
-        fclose(f);
-    unlink(out);
-    /* in the same item, named DIR-mister-VERSION.tar.gz: the version from the name */
-    size_t il = (size_t)(ie + 1 - src), nl = (size_t)snprintf(name, sizeof name, "%s-mister-", GAMES[g].dir);
-    const char *v = a.url + il + nl;
-    size_t vl = ok && !strncmp(a.url, src, il) && !strncmp(a.url + il, name, nl) ? strlen(v) : 0;
-    ok = vl > 7 && vl - 7 < sizeof a.tag && !strcmp(v + vl - 7, ".tar.gz") && strlen(a.sha) == 64 && a.size > 0;
-    if (ok) {
-        snprintf(a.tag, sizeof a.tag, "%.*s", (int)(vl - 7), v);
-        ok = gh_is_version(a.tag);
-    }
-    if (ok) {
-        const gl_rel *cur = gl_of(g);
-        gl_rel *r = !cur || strcmp(cur->a.tag, a.tag) ? malloc(sizeof *r) : NULL;
-        if (r) {
-            r->a = a, r->notes = NULL;
-            for (int h = 0; h < NGAMES; h++)
-                if (main_game(h) && !strcmp(GAMES[h].dir, GAMES[g].dir))
-                    atomic_store(&gl_cur[h], r);
-            printf("%s: the latest release on archive.org is %s%s\n", GAMES[g].dir, a.tag,
-                   cur ? " (new while Collection runs)" : "");
-        }
-        last_rc[g] = 0;
-    } else if (rc == 0 || rc == 22) {           /* (22: no latest.txt in the item) */
-        if (last_rc[g] != -2)
-            printf("%s: the archive.org item's latest.txt names no MiSTer package of it\n", GAMES[g].dir);
-        last_rc[g] = -2;
-    } else {
-        if (rc != last_rc[g])
-            printf("%s: no answer from archive.org (curl %d: %s), asked again in a minute\n", GAMES[g].dir, rc,
-                   curl_why(rc));
-        last_rc[g] = rc;
-        fflush(stdout);
-        return t + GL_RETRY;
-    }
-    fflush(stdout);
-    return t + GL_AGAIN;
-}
-
 /* gibletto's port set up by his own setup while Pinedra's folder for it (DIR/source.txt, the address of his
  * repository, and VERSION) is not there (0.33.1): an offline install keeps a game's files in its package until
  * Pinedra Collection installs the game, which a port his setup installed never asks for, so GitHub was never
@@ -5826,16 +5797,6 @@ static void *gl_thread(void *arg)
             int n = f ? fscanf(f, "%599s", url) : 0;
             if (f)
                 fclose(f);
-            /* hust's ports: their archive.org item asked instead (ia_latest) */
-            if (n == 1 && ia_dir(GAMES[g].dir) && !strncmp(url, "https://archive.org/download/", 29)) {
-                double when = ia_latest(g, url, pem, t, last_rc);
-                for (int h = 0; h < NGAMES; h++)
-                    if (main_game(h) && !strcmp(GAMES[h].dir, GAMES[g].dir))
-                        next[h] = when, last_rc[h] = last_rc[g];
-                if (when > 0)
-                    soon = fmin(soon, when);
-                continue;
-            }
             const char *rel = n == 1 && !strncmp(url, "https://github.com/", 19) ? strstr(url + 19, "/releases/") : NULL;
             if (!rel || rel - url - 19 >= (long)sizeof repo) {
                 /* no GitHub address (0.33.1: said so, it was silent). Pinedra's folder not there (the port not
@@ -7300,6 +7261,9 @@ static void mu_look(void)
         /* Tyrian's music through its port's tyrian-music (OpenTyrian's player), which comes with it */
         snprintf(opl, sizeof opl, "%s/tyrian/tyrian-music", root);
         music_set_tyrian(access(opl, X_OK) == 0 ? opl : NULL);
+        /* Homeworld's through its port's homeworld-music (the engine's decoder), which comes with it */
+        snprintf(opl, sizeof opl, "%s/homeworld/homeworld-music", root);
+        music_set_homeworld(access(opl, X_OK) == 0 ? opl : NULL);
     }
     for (int g = 0; g < NGAMES; g++)
         snprintf(mu_dirs[g], sizeof mu_dirs[g], "%s",
@@ -8503,6 +8467,23 @@ static const struct { const char *id, *text; } DESCS[] = {
                     "press Start. F2 on a keyboard is the cabinet's Test button and opens the test menu. To leave, "
                     "open the OSD and choose Quit to Pinedra Collection, or hold Start and "
                     "Select for two seconds. The port: https://archive.org/details/chaosfield-mister" },
+    { "borderdown", "G.rev's 2003 horizontal shooter for the NAOMI arcade board. Each stage has three versions, green, "
+                    "yellow and red. You choose the one to start in, and losing your ship "
+                    "takes you to the next, harder one. This is the arcade game itself. Its program "
+                    "was turned back into C and built to run natively on the MiSTer (hust's port), and the Pinedra SPEC "
+                    "VR2 core draws for it as the arcade board's graphics chip did. It needs your own dump of the "
+                    "arcade's GD-ROM as MAME's bdrdown set has it: gdl-0023a.chd and bdrdown.zip. The install prepares "
+                    "the game's files, in a few minutes. A is the shot (hold it to keep firing, tap it for homing shots), "
+                    "B the laser and X the ship's speed. Select puts in a coin, then press Start. To leave, open the OSD and choose Quit "
+                    "to Pinedra Collection, or hold Start and Select for two seconds. The port: "
+                    "https://archive.org/details/borderdown-mister" },
+    { "powerstone2", "Capcom's 2000 fighting game for the Dreamcast: up to four players brawl through stages that change "
+                     "as they fight, picking up weapons and the Power Stones that transform them. This is "
+                     "kimchiman52's port of the game to the MiSTer; the Pinedra SPEC VR2 core draws for it. It needs the image of your own USA disc (T-1211N, version 1.000). The install takes "
+                     "the game's files out of it, in a minute or two. Pads work as Dreamcast pads (A, B, X, Y, L, R "
+                     "and Start); set the buttons once in the OSD, as for any core. Saves go to the memory card in "
+                     "the game's folder. To leave, open the OSD and choose Quit to Pinedra Collection. The port: "
+                     "https://github.com/kimchiman52/powerstone2-mister" },
     { "mw2", "Activision's 1995 simulation of BattleTech's war machines: as a pilot of Clan Wolf or Clan Jade Falcon you "
              "fit out your BattleMech in the Mech Lab and fight through the Refusal War, or duel in the Trials of "
              "Grievance. BatMahn's MW2-Port, a C version of the DOS game, plays it, and the Pinedra SPEC VR2 core draws "
@@ -8537,6 +8518,22 @@ static const struct { const char *id, *text; } DESCS[] = {
                      "the board's graphics chip did. It needs your own copy of MAME's zerogu2.zip, and no BIOS set. The "
                      "install checks the ROM set in a few seconds. To leave, open the OSD and choose Quit to Pinedra "
                      "Collection. Port by Tourniquet: https://gitlab.com/DecompRecomp/zerogunner2-recomp" },
+    { "kofneowave", "The King of Fighters Neowave, Sammy's and SNK Playmore's fighting game of 2004 for the Atomiswave "
+                    "board: teams of three, and a choice of three fighting styles. This is the game itself. Its program "
+                    "was turned back into C and built to run natively on the MiSTer, and the Pinedra SPEC VR2 core draws "
+                    "for it as the board's graphics chip did. It needs your own copy of MAME's kofnw.zip, and no BIOS "
+                    "set. The install checks the ROM set. A is the light kick, B the strong kick, X the light punch, "
+                    "Y the strong punch and R the fifth button. Select puts in a coin, then press Start. To leave, open "
+                    "the OSD and choose Quit to Pinedra Collection, or hold Start and Select for two seconds. Port by "
+                    "Tourniquet: https://gitlab.com/DecompRecomp/kofnw-recomp" },
+    { "virtuatennis2", "Sega's tennis game of 2001 for the NAOMI board, known as Power Smash 2 in Japan. This is the "
+                       "arcade game itself. Its program was turned back into C and built to run natively on the "
+                       "MiSTer, and the Pinedra SPEC VR2 core draws for it as the board's graphics chip did. It needs "
+                       "your own dump of the arcade's GD-ROM as MAME's vtennis2 set has it: gds-0015a.chd and "
+                       "vtennis2.zip, and no BIOS set. The install makes the game's file from them. A match needs the "
+                       "Processor clock at 1000 MHz (Settings, General) for 60 frames a second. To leave, open the "
+                       "OSD and choose Quit to Pinedra Collection. Port by Tourniquet: "
+                       "https://gitlab.com/DecompRecomp/vtennis2-recomp" },
     { "mdk", "Shiny Entertainment's 1997 third-person shooter. Guide Kurt Hectic through six minecrawlers "
              "with a ribbon parachute and a helmet-mounted sniper rifle. "
              "Ported to MiSTer by Andrea Bogazzi using Pinedra GPU. "
@@ -8957,9 +8954,6 @@ static void game_buttons(int g, float x, float y, float w, float a, float dt)
         if (gbtn == 1)
             snprintf(help, sizeof help, "%s for this game.", paced_game(g) ? "Resolution, analog video and FPS counter"
                      : "Resolution, vsync, FPS counter and frame rate");
-        else if (gbtn == 2 && ia_dir(GAMES[g].dir))
-            snprintf(help, sizeof help, "Downloads %s %s from archive.org and updates %s with it (saves and settings "
-                     "stay).", GAMES[g].port, gl_of(g) ? gl_of(g)->a.tag : "?", gs[g].hver);
         else if (gbtn == 2)
             snprintf(help, sizeof help, "Downloads %s %s from GitHub and updates %s with it (saves and settings "
                      "stay).", GAMES[g].port, gl_of(g) ? gl_of(g)->a.tag : "?", gs[g].hver);
@@ -9662,7 +9656,11 @@ static const char *prep_text(int g, int from)
     static const struct { const char *id, *what, *from; } T[] = {
         { "gigawing2", "Checking the game's ROMs", "Each ROM in gwing2.zip is read and compared" },
         { "zerogunner2", "Checking the game's ROMs", "Each ROM in zerogu2.zip is read and compared" },
+        { "kofneowave", "Checking the game's ROMs", "Each ROM in kofnw.zip is read and compared" },
         { "chaosfield", "Unpacking the game's disc", "The files come from the disc image gdl-0025.chd" },
+        { "virtuatennis2", "Unpacking the game's disc", "The game's file comes from the disc image gds-0015a.chd" },
+        { "borderdown", "Unpacking the game's disc", "The files come from the disc image gdl-0023a.chd" },
+        { "powerstone2", "Unpacking the game's disc", "The files come from your disc image" },
         { "mw2", "Unpacking the game's CD", "The files come from your CD image" },
         { "crazytaxi", "Unpacking the game's files", "The files come from your ROM sets or disc image" },
         { "pilotwings64", "Unpacking the game's data", "Graphics, levels and sound come from your cartridge dump" },

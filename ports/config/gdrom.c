@@ -177,6 +177,19 @@ gd *gd_open(const char *dir)
     return NULL;
 }
 
+gd *gd_files(const char *dir)
+{
+    struct stat st;
+    if (stat(dir, &st) || !S_ISDIR(st.st_mode))
+        return NULL;
+    gd *g = calloc(1, sizeof *g);
+    if (!g)
+        return NULL;
+    snprintf(g->dir, sizeof g->dir, "%s", dir);
+    g->base = GD_BASE;
+    return g;
+}
+
 void gd_close(gd *g)
 {
     if (!g)
@@ -370,7 +383,8 @@ int gd_each(gd *g, const char *dir, const char *pat, void (*cb)(const char *name
         }
     if (dd)
         closedir(dd);
-    qsort(names, (size_t)nn, sizeof *names, name_cmp);
+    if (nn)
+        qsort(names, (size_t)nn, sizeof *names, name_cmp);
     for (int i = 0; i < nn; i++) {
         gd_file f = { 0, 0, "" };
         struct stat st;

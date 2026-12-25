@@ -73,4 +73,6 @@ export PND_VSYNC=1
 if [ "${pnd_fps:-0}" = 1 ] && ! grep -q '^overlay=[12]' /media/fat/pinedra/settings/all.cfg 2> /dev/null; then
     export PND_HUD="${PND_HUD-1}"
 fi
+# Pinedra's start animation, which this core's driver does not play: the core's own program, before the game
+[ -f "$PKG/../es2core/splash" ] && "$PKG/../es2core/splash"
 exec nice -n -10 ./gmloader -c "$J" "$@"

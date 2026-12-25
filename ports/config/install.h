@@ -22,6 +22,7 @@ typedef struct {
     char dst[INST_PATH];
     long long size;
     int inst;                   /* setup index, -1 a loose file, -2 prepared PlayStation media */
+    int keep;                   /* a loose file that is copied: the install folder's stays for the next game */
 } inst_file;
 
 typedef struct {

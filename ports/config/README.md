@@ -37,10 +37,8 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   the Quake III Arena demo, Cave Story, GLExcess's textures and soundtrack). Ports by others are
   downloaded from their authors' releases at the pinned version and installed by the author's own setup.
 - **The ports' new releases.** At its start Collection asks GitHub's API for the latest release of
-  each port it installs from its author's release, gibletto's two, hust's two and kimchiman52's three
-  (hust's: their archive.org item's `latest.txt`, a line as `source.txt`'s, `ia_latest`; gibletto's and
-  kimchiman52's: `ghrel.h`, a tag
-  may start with a "v", which it reads without; in the background, a call each, only with a certificate list:
+  each port it installs from its author's release, gibletto's two and kimchiman52's three
+  (`ghrel.h`, a tag may start with a "v", which it reads without; in the background, a call each, only with a certificate list:
   update_all's, else the one Pinedra ships, `pinedra/cacert.pem`). Without an answer (a MiSTer just
   switched on may have no network or no clock yet) it asks again every minute until GitHub answers, then
   every 15 minutes while it runs; the launch log says why a question failed. The repository's address
@@ -118,7 +116,28 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   the music in Quake III's `.pk3` archives, the Doom engine's MUS and MIDI lumps (MUS turned into MIDI),
   Duke Nukem 3D's MIDI files, Heretic's and Hexen's music through their OPL player (`ports/hexen`). MIDI
   plays through the runtime's SDL2_mixer and Timidity with the instruments in
-  `/media/fat/pinedra/timidity/`. The Visualizer button opens projectM (`ports/projectm`).
+  `/media/fat/pinedra/timidity/`. Formats of single games are read in `music.c` too (0.50.0): the CRI ADX songs of
+  a Dreamcast disc and of its AFS archives (Crazy Taxi, Chaos Field), the ADX files among a disc's unpacked files
+  (0.52.0: Border Down's `data/romfs`, an arcade disc's, which `gd_files` opens as `gd_open` opens a Dreamcast
+  disc's by its `1ST_READ.BIN`; Power Stone 2's `data`, where the titles' table leaves the voices and sounds out),
+  the Ogg Vorbis songs inside
+  GameMaker's `game.droid` (Maldita Castilla), Touhou 7's `thbgm.dat` with its loop points from
+  `th07.dat`, and Cave Story's Organya songs, which `organya.h` plays with the game's wave table and
+  drums as its engine does. Ikaruga's, Under Defeat's, Tyrian's and Homeworld's pieces are played by a
+  program of their ports. The Visualizer button opens projectM (`ports/projectm`).
+- **One `naomi.zip` for every game that takes it** (0.52.0). The install moved the NAOMI's BIOS set into the first
+  game installed with it, and the next one found none: Chaos Field or Border Down first, and Crazy Taxi's arcade
+  version had nothing to install. A rule can now say that its file is shared (`RC` in `install.c`, `inst_file`'s
+  `keep`): the file is copied and the install folder's stays. Crazy Taxi's, Chaos Field's and Border Down's
+  `naomi.zip` rules say so (`tests/crazytaxi_install.sh`).
+- **Homeworld's music** (0.51.0). The game's `HW_Music.wxd` holds its music in a format of the engine's own, so
+  its port's `homeworld-music` plays it (`ports/homeworld/homeworld-music.c`: the engine's decoder, built with the
+  engine's sources, Homeworld 0.1.2), as Tyrian's `tyrian-music` plays Tyrian's: its list by `-l`, a piece as
+  16-bit stereo on its output. The pieces' tag is WXD.
+- **The tracks' titles** (0.50.0). Where a game's files say only a number, a map or a short file name, the list
+  shows the title the piece has on the game's soundtrack or in its composer's own list: `music.c`'s
+  titles' tables, one a game, by the track's own name (a file's, a WAD's lump, an archive's entry). A
+  piece without a title keeps what its file says. Each table's comment says where its titles come from.
 - **Data folders.** Each game's own files and everything it writes (configuration, saves, screenshots)
   live in `games/pinedra/<dir>/` on the SD card, a USB drive or the network share (`/media/fat/cifs`);
   the package's files (engine, scripts) stay in `/media/fat/pinedra/<dir>/`. Default games folder says

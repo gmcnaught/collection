@@ -116,7 +116,8 @@ Two things are nice to have. A game without them is just as welcome:
   own files, and it is a nice way to remember a game. If the music lies there as Ogg Vorbis, MP3 or WAV
   files, one line in `music.c` (`SRC`) with the folder is enough. MIDI and the formats of several games
   work too, the table lists them. For a format of the game's own, tell us where the music is and how it is
-  stored.
+  stored. If the files have no titles of their own (`track02`, a map's name), the pieces' real titles go
+  into the titles' table in the same file, with a line that says where they come from.
 
 ### Where a game's files go
 

@@ -89,3 +89,21 @@ touch "$T/install/discs/crazy taxi.CHD"
 plan install
 test -f "$T/crazytaxi/dc/disc/crazy taxi.CHD"
 test -f "$T/install/discs/Sonic Adventure (Europe).chd"
+# the NAOMI's BIOS set serves every game that takes it: it is copied and the install folder's stays, so that Chaos
+# Field or Border Down installed first leave it there for Crazy Taxi
+rm -rf "$T/crazytaxi" "$T/chaosfield" "$T/borderdown" "$T/install"
+mkdir -p "$T/install"
+echo bios > "$T/install/naomi.zip"
+touch "$T/install/crzytaxi.zip" "$T/install/gdl-0025.chd" "$T/install/cfield.zip" "$T/install/gdl-0023a.chd" \
+      "$T/install/bdrdown.zip"
+other() { "$T/insttest" "$T" "$1" "$1" "$T/tools" install > "$T/plan"; }
+other chaosfield
+cmp -s "$T/install/naomi.zip" "$T/chaosfield/naomi.zip"
+other borderdown
+cmp -s "$T/install/naomi.zip" "$T/borderdown/naomi.zip"
+plan install
+grep -q "plan: 2 files" "$T/plan"
+cmp -s "$T/install/naomi.zip" "$T/crazytaxi/arcade/naomi.zip"
+test ! -e "$T/install/crzytaxi.zip"             # its own file is moved as before
+plan
+grep -q "plan: 0 files" "$T/plan"               # the set that stayed is not taken a second time

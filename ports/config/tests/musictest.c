@@ -3,13 +3,15 @@
  *     musictest list DIR ID [nomidi]   the game's tracks: label, format (the list's tag), kind, file
  *     musictest mid DIR ID N OUT.mid   track N's bytes as the player hands them on (a WAD's or a GRP's
  *                                      track: MUS as MIDI), for a MIDI player to try
- *     musictest wav DIR ID N OUT.wav   an ADX track (gibletto's ports' discs) or an AICA one (Ikaruga's, through
- *                                      its port's ikaruga-music) as the player hands it to the mixer
+ *     musictest wav DIR ID N OUT.wav   an ADX track (gibletto's ports' discs, an AFS archive's), one of a port's
+ *                                      music program (Ikaruga's, Under Defeat's), a Cave Story song or a Touhou 7
+ *                                      piece as the player hands it to the mixer
  *     musictest play DIR ID N SECONDS [TIMIDITY_CFG]
  *                                      plays track N through SDL2_mixer for SECONDS, printing where it is
  *
  * OPLMUS=PATH plays Heretic's and Hexen's tracks through that OPL player (ports/hexen/oplmus.c), TYRMUS=PATH
- * Tyrian's through its port's tyrian-music (ports/tyrian/tyrian-music.c), which "wav" writes too.
+ * Tyrian's through its port's tyrian-music (ports/tyrian/tyrian-music.c), HWMUS=PATH Homeworld's through its
+ * port's homeworld-music (ports/homeworld/homeworld-music.c), which "wav" writes too.
  * Built with music.c included (its own functions are static) and art.c (stb_image's inflate). */
 #define _GNU_SOURCE
 #include <math.h>
@@ -33,6 +35,7 @@ int main(int argc, char **argv)
 {
     music_set_opl(getenv("OPLMUS"));    /* Heretic's and Hexen's tracks through oplmus */
     music_set_tyrian(getenv("TYRMUS"));  /* Tyrian's through tyrian-music */
+    music_set_homeworld(getenv("HWMUS")); /* Homeworld's through homeworld-music */
     if (argc >= 4 && !strcmp(argv[1], "list")) {
         mtrack *t;
         int n = music_tracks(argv[2], argv[3], argc < 5, &t);
@@ -40,7 +43,8 @@ int main(int argc, char **argv)
             printf("%3d  %-40s %-4s %s %s%s off=%lu len=%u ulen=%u m=%d\n", i, t[i].label,
                    music_format_name(music_format(&t[i])),
                    t[i].kind == MT_FILE ? "file " : t[i].kind == MT_RANGE ? "range" : t[i].kind == MT_GD ? "disc " : "zip  ",
-                   t[i].adx ? "adx " : t[i].aica ? "aica " : t[i].tyr ? "tyr " : t[i].midi ? "midi " : "",
+                   t[i].adx ? "adx " : t[i].aica ? "aica " : t[i].tyr ? "tyr " : t[i].org ? "org " : t[i].pcm ? "pcm " :
+                   t[i].midi ? "midi " : "",
                    t[i].path, t[i].off, t[i].len, t[i].ulen, t[i].method);
         printf("%d tracks\n", n);
         free(t);
@@ -48,9 +52,9 @@ int main(int argc, char **argv)
     }
     if (argc >= 6 && !strcmp(argv[1], "wav")) {
         mtrack t;
-        if (!pick(argv[2], argv[3], atoi(argv[4]), &t) || (!t.adx && !t.aica && !t.tyr))
+        if (!pick(argv[2], argv[3], atoi(argv[4]), &t) || (!t.adx && !t.aica && !t.tyr && !t.org && !t.pcm))
             return 1;
-        SDL_RWops *rw = t.adx ? adx_rw(&t) : t.tyr ? tyr_rw(&t) : aica_rw(&t);
+        SDL_RWops *rw = t.org ? org_rw(&t) : t.pcm ? pcm_rw(&t) : t.adx ? adx_rw(&t) : t.tyr ? tyr_rw(&t) : aica_rw(&t);
         FILE *o = rw ? fopen(argv[5], "wb") : NULL;
         if (!o)
             return 1;

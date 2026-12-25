@@ -100,6 +100,10 @@ polling); at every core load it looks the core's name up in `cores.txt` and star
 - **The boot line.** `--startup add|repair` puts the daemon's line first in `user-startup.sh`, right
   below the `#!` line, and makes the file plain (Windows line endings and a byte order mark taken out);
   the file before the first change is kept as `user-startup.sh.before-pinedra`.
+  The line waits for the daemon's file in the background, a look each second for ten minutes at most: Pinedra's
+  folder on a network drive is mounted only after the network is up, later than the boot runs the line, and
+  the line that only tested for the file started nothing then (a Pinedra core loaded from the menu stayed black).
+  A daemon that starts repairs an older line into this one (`tests/startup_line.sh` in `ports/config`).
 
 ```
 pinedrad.sh                         start it detached (one instance; log /tmp/pinedrad.log)

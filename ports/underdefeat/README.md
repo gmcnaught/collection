@@ -26,8 +26,8 @@ the game in `/media/fat/games/underdefeat`, a menu entry under `_Other` and the 
 `[Under Defeat Pinedra]` in `MiSTer.ini`. The shortcut loads the SPEC VR2 core that Pinedra Collection installs as
 "Under Defeat VR2"; the port's main program starts the game. A set-up release from before the port ran on this core
 counts as not set up, as Ikaruga's. Its page has Analog video and NAOMI BIOS (`games/underdefeat/naomi.on`); the
-game's other options are in the core's OSD. A newer release, named by the item's
-`latest.txt` as Ikaruga's is, shows Update on its page.
+game's other options are in the core's OSD. A new version comes with a new pin
+here, as Ikaruga's does.
 
 ## The game data
 

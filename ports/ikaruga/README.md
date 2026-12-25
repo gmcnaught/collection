@@ -38,10 +38,9 @@ As gibletto's ports (`ports/mvc2/README.md`):
   `/media/fat/games/ikaruga`, a menu entry under `_Other`, and the sections `[Ikaruga VR2]` and
   `[Ikaruga Pinedra]` with `main=MiSTer_IKARUGA` in `MiSTer.ini`, of which it keeps a dated copy. It writes only the files its
   package lists (`games/ikaruga/MANIFEST`) and never touches the game data, `env.txt` or the saves.
-- **Updates.** While Pinedra Collection runs, it reads the item's `latest.txt`, a line as `source.txt`'s
-  (`URL SHA256 SIZE`) that hust replaces with each release (`config.c`, `ia_latest`). A newer release than the one
-  set up puts UPDATE on the game's picture and an Update button on its page, which downloads it from the item,
-  checks its SHA-256 and runs its setup. Settings, General, Check for updates Off asks nothing.
+- **Updates.** The pinned release alone: Pinedra Collection does not look for a newer one. A new pin here reaches a
+  player with Pinedra's update. The game's page then says Update, which downloads the pinned package, checks its
+  SHA-256 and runs its setup.
 - **Launch.** Pinedra Collection hands the daemon the game's shortcut, which loads the SPEC VR2 core
   that Pinedra Collection installs (`pinedra/vr2core/Pinedra SPEC VR2.rbf`) as "Ikaruga VR2"; the port's main program
   starts the game, after the core's start animation if the player has it on. `cores.txt` names it with the script

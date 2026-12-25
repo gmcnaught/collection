@@ -37,13 +37,19 @@ void music_set_opl(const char *exe) { snprintf(opl_exe, sizeof opl_exe, "%s", ex
 static char tyr_exe[600];
 
 void music_set_tyrian(const char *exe) { snprintf(tyr_exe, sizeof tyr_exe, "%s", exe ? exe : ""); }
+/* Homeworld's (ports/homeworld/homeworld-music.c), "" none: music_set_homeworld */
+static char hw_exe[600];
+void music_set_homeworld(const char *exe) { snprintf(hw_exe, sizeof hw_exe, "%s", exe ? exe : ""); }
 
 /* stb_image's inflate (art.c holds stb_image), for a zip's deflated entries */
 extern int stbi_zlib_decode_noheader_buffer(char *obuffer, int olen, const char *ibuffer, int ilen);
 
 static unsigned rd16(const uint8_t *p) { return p[0] | p[1] << 8; }
 static unsigned rd32(const uint8_t *p) { return p[0] | p[1] << 8 | p[2] << 16 | (unsigned)p[3] << 24; }
+static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
+static unsigned be32(const uint8_t *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
 #include "dfgob.h"
+#include "organya.h"
 
 static uint8_t *read_at(FILE *f, unsigned long off, size_t n)
 {
@@ -189,12 +195,13 @@ static unsigned char file_format(const char *name)
 
 int music_format(const mtrack *t)
 {
-    return t->aica ? MF_AICA : t->opl || t->tyr ? MF_OPL : t->adx ? MF_ADX : t->midi ? MF_MIDI : t->fmt;
+    return t->aica == 2 ? MF_ADX : t->aica ? MF_AICA : t->org ? MF_ORG : t->tyr == 2 ? MF_WXD
+         : t->opl || t->tyr ? MF_OPL : t->adx ? MF_ADX : t->midi ? MF_MIDI : t->fmt;
 }
 
 const char *music_format_name(int f)
 {
-    static const char *const N[MF_N] = { "", "OGG", "MP3", "WAV", "MIDI", "ADX", "OPL", "AICA" };
+    static const char *const N[MF_N] = { "", "OGG", "MP3", "WAV", "MIDI", "ADX", "OPL", "AICA", "ORG", "WXD" };
     return f > 0 && f < MF_N ? N[f] : "";
 }
 
@@ -205,6 +212,8 @@ const char *music_format_name(int f)
 typedef struct {
     mtrack t;
     char key[200];                      /* what they are sorted by (a zip's: the entry's name) */
+    char nm[80];                        /* its own name, which the titles' table knows it by (NAMES): a file's
+                                         * or an entry's without its ending, a lump's, a music program's */
     int seq;
 } item;
 typedef struct {
@@ -232,6 +241,16 @@ static int by_key(const void *a, const void *b)
     const item *x = a, *y = b;
     int c = natcmp(x->key, y->key);
     return c ? c : x->seq - y->seq;
+}
+
+/* a file's name without its folders and its ending, as a track's own name */
+static void own_name(const char *file, char *out, size_t n)
+{
+    const char *b = strrchr(file, '/');
+    snprintf(out, n, "%s", b ? b + 1 : file);
+    char *dot = strrchr(out, '.');
+    if (dot && dot != out)
+        *dot = 0;
 }
 
 /* One music cue per mission. The level's SNI mixes WAVs, sound effects and sprites.
@@ -265,6 +284,7 @@ static void scan_mdk(const char *dir, ilist *L)
                     break;
                 snprintf(it->t.path, sizeof it->t.path, "%s", path);
                 snprintf(it->t.label, sizeof it->t.label, "Mission %d", i + 1);
+                snprintf(it->nm, sizeof it->nm, "mission%d", i + 1);
                 it->t.kind = MT_RANGE;
                 it->t.fmt = MF_WAV;
                 it->t.off = off + 4;
@@ -298,6 +318,7 @@ static void scan_dir(const char *path, int midi_ok, ilist *L)
             break;
         snprintf(it->t.path, sizeof it->t.path, "%s", p);
         snprintf(it->key, sizeof it->key, "%s", e->d_name);
+        own_name(e->d_name, it->nm, sizeof it->nm);
         file_label(e->d_name, it->t.label, sizeof it->t.label);
         it->t.kind = MT_FILE;
         it->t.midi = k == 2;
@@ -358,6 +379,7 @@ static void scan_zip(const char *path, int midi_ok, ilist *L)
             break;
         snprintf(it->t.path, sizeof it->t.path, "%s", path);
         snprintf(it->key, sizeof it->key, "%s", name + 6);
+        own_name(name + 6, it->nm, sizeof it->nm);
         /* a subfolder's name before the file's: AmonComplex - Medium */
         char rel[200], lab[80];
         snprintf(rel, sizeof rel, "%s", name + 6);
@@ -479,6 +501,7 @@ static item *push_lump(ilist *L, const char *path, const wad *w, unsigned i, con
     snprintf(it->t.path, sizeof it->t.path, "%s", path);
     snprintf(it->t.label, sizeof it->t.label, "%s", label);
     lump_name(w, i, it->key);
+    lump_name(w, i, it->nm);
     it->t.kind = MT_RANGE;
     it->t.off = rd32(w->dir + 16 * i), it->t.len = rd32(w->dir + 16 * i + 4);
     it->t.midi = 1;
@@ -528,7 +551,8 @@ static void scan_wad(const char *path, int heretic, ilist *L)
     for (unsigned i = 0; i < w.n; i++) {
         char nm[9], lab[80];
         lump_name(&w, i, nm);
-        if (strncasecmp(nm, pre, strlen(pre)) || !lump_music(&w, i))
+        /* (a WAD that holds a piece twice: the last of a name is the one the game plays) */
+        if (strncasecmp(nm, pre, strlen(pre)) || lump_find(&w, nm) != (int)i || !lump_music(&w, i))
             continue;
         doom_label(nm, heretic, lab, sizeof lab);
         push_lump(L, path, &w, i, lab);
@@ -638,25 +662,31 @@ static void scan_hexen(const char *path, const char *base, ilist *L)
  * order, each by what it plays where the file's name says; a name not in it shows as itself. Capcom
  * vs. SNK 2's disc the same, with names of its own. */
 typedef struct { const char *file, *label; } adx_name;
+/* (the stages by the names players know them by: the game has no soundtrack album) */
 static const adx_name ADX_MVC2[] = {
-    { "ADX_OPEN", "Opening" }, { "ADX_MENU", "Menu" }, { "ADX_SELC", "Character select" },
-    { "ADX_S000", "Stage 1" }, { "ADX_S010", "Stage 2" }, { "ADX_S020", "Stage 3" }, { "ADX_S030", "Stage 4" },
-    { "ADX_S040", "Stage 5" }, { "ADX_S050", "Stage 6" }, { "ADX_S060", "Stage 7" }, { "ADX_S070", "Stage 8" },
-    { "ADX_S080", "Stage 9" }, { "ADX_S090", "Stage 10" }, { "ADX_S0A0", "Stage 11" }, { "ADX_S0B0", "Stage 12" },
+    { "ADX_CAPL", "Capcom logo" }, { "ADX_OPEN", "Opening" }, { "ADX_MENU", "Menu" }, { "ADX_SELC", "Character select" },
+    { "ADX_S000", "Airship stage" }, { "ADX_S010", "Desert stage" }, { "ADX_S020", "Factory stage" },
+    { "ADX_S030", "Carnival stage" }, { "ADX_S040", "Swamp stage" }, { "ADX_S050", "Cave stage" },
+    { "ADX_S060", "Clock tower stage" }, { "ADX_S070", "River stage" }, { "ADX_S080", "Abyss stage 1" },
+    { "ADX_S090", "Abyss stage 2" }, { "ADX_S0A0", "Abyss stage 3" }, { "ADX_S0B0", "Training stage" },
     { "ADX_HERE", "New challenger" }, { "ADX_WINS", "Win" }, { "ADX_CONT", "Continue" }, { "ADX_OVER", "Game over" },
     { "ADX_RANK", "Ranking" }, { "ADX_STAF", "Staff roll" }, { "ADX_NETW", "Network" }, { NULL, NULL },
 };
-/* Capcom vs. SNK 2's (its Japanese disc, T-1249M): the ones whose names say little as themselves */
+/* Capcom vs. SNK 2's (its Japanese disc, T-1249M): the stages by their place and the piece's title on the game's
+ * soundtrack album (CPCA-1055), which has none for the roof in Osaka and the training stage */
 static const adx_name ADX_CVS2[] = {
     { "ADX_OPEN", "Opening" }, { "ADX_MENU", "Menu" }, { "ADX_GRV", "Groove select" }, { "ADX_RATO", "Ratio select" },
     { "ADX_SEL1", "Character select 1" }, { "ADX_SEL2", "Character select 2" }, { "ADX_VS", "VS" },
-    { "ADX_ST00", "Stage 1" }, { "ADX_ST01", "Stage 2" }, { "ADX_ST02", "Stage 3" }, { "ADX_ST03", "Stage 4" },
-    { "ADX_ST04", "Stage 5" }, { "ADX_ST05", "Stage 6" }, { "ADX_ST06", "Stage 7" }, { "ADX_ST07", "Stage 8" },
-    { "ADX_ST08", "Stage 9" }, { "ADX_ST09", "Stage 10" }, { "ADX_ST0A", "Stage 11" }, { "ADX_ST0B", "Stage 12" },
+    { "ADX_ST00", "Aomori: NEBUTA" }, { "ADX_ST01", "Shanghai: Wicked Fight" }, { "ADX_ST02", "Nairobi: Find your way" },
+    { "ADX_ST03", "Kinderdijk: Fight with the wind" }, { "ADX_ST04", "London: This is true love makin'" },
+    { "ADX_ST05", "Barentsburg: Happiness" }, { "ADX_ST06", "New York: Stimulation" }, { "ADX_ST07", "Osaka: Wipe out" },
+    { "ADX_ST08", "Osaka, the roof" }, { "ADX_ST09", "Shin Gouki: Theme of GOUKI remix" },
+    { "ADX_ST0A", "God Rugal: The lord GOD" }, { "ADX_ST0B", "Training stage" },
     { "ADX_FNAL", "Final battle" }, { "ADX_HER1", "New challenger 1" }, { "ADX_HER2", "New challenger 2" },
     { "ADX_WIN1", "Win 1" }, { "ADX_WIN2", "Win 2" }, { "ADX_WIN3", "Win 3" }, { "ADX_WIN4", "Win 4" },
     { "ADX_WIN5", "Win 5" }, { "ADX_CONT", "Continue" }, { "ADX_OVER", "Game over" }, { "ADX_NAME", "Name entry" },
     { "ADX_RANK", "Ranking" }, { "ADX_END1", "Ending 1" }, { "ADX_END2", "Ending 2" }, { "ADX_ROLL", "Staff roll" },
+    { "ADX_DM01", "Story 1" }, { "ADX_DM02", "Story 2" }, { "ADX_NEWS", "News" }, { "ADX_NOIS", "Win screen noise" },
     { NULL, NULL },
 };
 
@@ -689,6 +719,7 @@ static void adx_found(const char *name, const gd_file *f, void *ctx)
         ;
     snprintf(it->t.label, sizeof it->t.label, "%s", k < nn ? s->names[k].label : base);
     snprintf(it->key, sizeof it->key, "%03d %s", k, base);
+    snprintf(it->nm, sizeof it->nm, "%s", base);
     it->t.adx = 1;
     if (f->path[0]) {                   /* the disc's files: a file of its own */
         it->t.kind = MT_FILE;
@@ -705,6 +736,8 @@ static void scan_adx(const char *disc, const char *id, ilist *L)
 {
     gd *g = gd_open(disc);
     if (!g)
+        g = gd_files(disc);             /* a folder of an arcade disc's files (Border Down's romfs) */
+    if (!g)
         return;
     int first = L->n;
     adxscan s = { g, disc, L, !strcmp(id, "cvs2") ? ADX_CVS2 : ADX_MVC2 };
@@ -714,7 +747,11 @@ static void scan_adx(const char *disc, const char *id, ilist *L)
     qsort(L->v + first, (size_t)(L->n - first), sizeof *L->v, by_key);
 }
 
-/* The PC game's GMD files wrap a Standard MIDI File in a short iMUSE header. */
+/* The PC game's GMD files wrap a Standard MIDI File in a short iMUSE header: "MIDI" and its length, then
+ * an "MDpg" chunk whose length differs (the MIDI file begins at byte 30 in most pieces, a few bytes
+ * earlier or later in the opening's, some cutscenes' and the ending's). The few files of under a kilobyte
+ * are sketches of some notes. */
+#define DF_MIN_GMD 1024
 static void scan_df(const char *path, ilist *L)
 {
     FILE *f = fopen(path, "rb");
@@ -725,20 +762,25 @@ static void scan_df(const char *path, ilist *L)
     for (unsigned i = 0; i < count; i++) {
         df_entry *e = entries + i;
         char *dot = strrchr(e->name, '.');
-        uint8_t h[44];
-        if (!dot || strcasecmp(dot, ".GMD") || e->len < sizeof h || e->len > (1u << 20) ||
-            fseek(f, e->off, SEEK_SET) || fread(h, 1, sizeof h, f) != sizeof h ||
-            memcmp(h, "MIDI", 4) || memcmp(h + 30, "MThd", 4))
+        uint8_t h[128];
+        unsigned at = 8;
+        if (!dot || strcasecmp(dot, ".GMD") || e->len < DF_MIN_GMD || e->len > (1u << 20) ||
+            fseek(f, e->off, SEEK_SET) || fread(h, 1, sizeof h, f) != sizeof h || memcmp(h, "MIDI", 4))
+            continue;
+        if (!memcmp(h + at, "MDpg", 4) && be32(h + at + 4) <= sizeof h - 20)
+            at += 8 + be32(h + at + 4);
+        if (memcmp(h + at, "MThd", 4))
             continue;
         item *it = push(L);
         if (!it)
             break;
         *dot = 0;
         title_case(e->name, it->t.label, sizeof it->t.label);
+        snprintf(it->nm, sizeof it->nm, "%s", e->name);
         snprintf(it->t.path, sizeof it->t.path, "%s", path);
         it->t.kind = MT_RANGE;
-        it->t.off = e->off + 30;
-        it->t.len = e->len - 30;
+        it->t.off = e->off + at;
+        it->t.len = e->len - at;
         it->t.midi = 1;
     }
     free(entries);
@@ -773,6 +815,7 @@ static void scan_grp(const char *path, int midi_ok, ilist *L)
                 snprintf(it->t.path, sizeof it->t.path, "%s", path);
                 snprintf(it->t.label, sizeof it->t.label, "%s", lab);
                 snprintf(it->key, sizeof it->key, "%s", nm);
+                snprintf(it->nm, sizeof it->nm, "%s", b);
                 it->t.kind = MT_RANGE;
                 it->t.off = off, it->t.len = len;
                 it->t.midi = 1;
@@ -787,9 +830,12 @@ static void scan_grp(const char *path, int midi_ok, ilist *L)
 
 /* Ikaruga (hust's port): its music is no audio file but sequences that the arcade's sound driver plays on its sound
  * chip (the AICA), so its port's ikaruga-music plays them, the driver on the chip emulated as in the game, beside it
- * in bin/. Its list ("-l": a line a piece, its number, length and fade in ms, its name) in the port's order */
-static void ika_exe(const char *disc, char *out, size_t n)
+ * in bin/. Its list ("-l": a line a piece, its number, length and fade in ms, its name) in the port's order.
+ * Under Defeat (his port too) has underdefeat-music in the same place, which plays the disc's ADX files with
+ * their loops the same way. The program found: 1 Ikaruga's, 2 Under Defeat's, 0 none (out Ikaruga's then) */
+static int ika_exe(const char *disc, char *out, size_t n)
 {
+    static const char *const PROG[] = { "ikaruga-music", "underdefeat-music" };
     char up[600];
     snprintf(up, sizeof up, "%s", disc);
     for (int k = 0; k < 2; k++) {       /* data/romfs: the game's folder two up */
@@ -797,11 +843,18 @@ static void ika_exe(const char *disc, char *out, size_t n)
         if (sl)
             *sl = 0;
     }
-    snprintf(out, n, "%s/bin/ikaruga-music", up);
+    for (int k = 0; k < 2; k++) {
+        snprintf(out, n, "%s/bin/%s", up, PROG[k]);
+        if (access(out, X_OK) == 0)
+            return k + 1;
+    }
+    snprintf(out, n, "%s/bin/%s", up, PROG[0]);
+    return 0;
 }
 
 /* a port's music program's list ("-l": a line a piece, its number, length and fade in ms, its name) for the
- * file or folder at path: Ikaruga's ikaruga-music (aica) or Tyrian's tyrian-music (tyr) */
+ * file or folder at path: Ikaruga's ikaruga-music (aica), Tyrian's tyrian-music (tyr 1) or Homeworld's
+ * homeworld-music (tyr 2) */
 static void scan_prog(const char *exe, const char *path, int tyr, ilist *L)
 {
     if (access(exe, X_OK) != 0)
@@ -841,6 +894,7 @@ static void scan_prog(const char *exe, const char *path, int tyr, ilist *L)
         it->t.off = (unsigned long)num;
         it->t.len = ms, it->t.ulen = fade;
         snprintf(it->t.label, sizeof it->t.label, "%s", name);
+        snprintf(it->nm, sizeof it->nm, "%s", name);
         snprintf(it->key, sizeof it->key, "%03d", k++);
     }
     if (f)
@@ -853,8 +907,238 @@ static void scan_prog(const char *exe, const char *path, int tyr, ilist *L)
 static void scan_ika(const char *disc, ilist *L)
 {
     char exe[700];
-    ika_exe(disc, exe, sizeof exe);
+    int first = L->n, which = ika_exe(disc, exe, sizeof exe);
     scan_prog(exe, disc, 0, L);
+    for (int i = first; which == 2 && i < L->n; i++)
+        L->v[i].t.aica = 2;
+}
+
+/* ---- a CRI AFS archive's music (Crazy Taxi's Dreamcast disc, Chaos Field) ---------------------
+ * "AFS", the number of its entries, then each one's offset and length. The entries are ADX (above), without
+ * names: the list has those of AFS_MIN_S seconds and more, the shorter ones being jingles */
+#define AFS_MIN_S 20
+static void scan_afs(const char *path, ilist *L)
+{
+    FILE *f = fopen(path, "rb");
+    uint8_t h[8], *tab = NULL;
+    unsigned n = 0;
+    if (!f)
+        return;
+    if (fread(h, 1, 8, f) == 8 && !memcmp(h, "AFS", 4) && (n = rd32(h + 4)) > 0 && n <= 4096 &&
+        (tab = read_at(f, 8, n * 8u)))
+        for (unsigned i = 0; i < n; i++) {
+            unsigned off = rd32(tab + 8 * i), len = rd32(tab + 8 * i + 4);
+            uint8_t a[16];
+            if (len < 64 || fseek(f, (long)off, SEEK_SET) != 0 || fread(a, 1, 16, f) != 16 || a[0] != 0x80 || a[1] != 0 ||
+                a[4] != 3 || a[5] != 18 || a[6] != 4 || (a[7] != 1 && a[7] != 2) || !be32(a + 8) ||
+                be32(a + 12) / be32(a + 8) < AFS_MIN_S)
+                continue;
+            item *it = push(L);
+            if (!it)
+                break;
+            snprintf(it->t.path, sizeof it->t.path, "%s", path);
+            snprintf(it->t.label, sizeof it->t.label, "Song %u", i + 1);
+            snprintf(it->nm, sizeof it->nm, "%u", i);
+            it->t.kind = MT_RANGE;
+            it->t.adx = 1;
+            it->t.off = off, it->t.len = len;
+        }
+    free(tab);
+    fclose(f);
+}
+
+/* ---- a GameMaker game's music (Maldita Castilla) -----------------------------------------------
+ * The game's data file (game.droid) is an IFF: "FORM", then chunks of a name, a length and that many bytes.
+ * SOND lists the sounds: a count and that many offsets, at each the offset of its name (a string, its length in
+ * the four bytes before it) and, in the ninth word, the number of its audio. AUDO holds the audio the same way:
+ * a count, the offsets, at each a length and the bytes. The music: the sounds named msc_..., Ogg Vorbis */
+static void scan_gm(const char *path, ilist *L)
+{
+    FILE *f = fopen(path, "rb");
+    uint8_t h[40], *sp = NULL, *ap = NULL;
+    struct stat st;
+    if (!f)
+        return;
+    if (fstat(fileno(f), &st) != 0 || fread(h, 1, 8, f) != 8 || memcmp(h, "FORM", 4))
+        goto out;
+    unsigned long pos = 8, sond = 0, audo = 0;
+    while (pos + 8 <= (unsigned long)st.st_size && fseek(f, (long)pos, SEEK_SET) == 0 && fread(h, 1, 8, f) == 8) {
+        if (!memcmp(h, "SOND", 4))
+            sond = pos + 8;
+        else if (!memcmp(h, "AUDO", 4))
+            audo = pos + 8;
+        pos += 8ul + rd32(h + 4);
+    }
+    unsigned sn = 0, an = 0;
+    if (!sond || !audo || fseek(f, (long)sond, SEEK_SET) != 0 || fread(h, 1, 4, f) != 4 || (sn = rd32(h)) == 0 ||
+        sn > 65536 || !(sp = read_at(f, sond + 4, sn * 4u)) || fseek(f, (long)audo, SEEK_SET) != 0 ||
+        fread(h, 1, 4, f) != 4 || (an = rd32(h)) == 0 || an > 65536 || !(ap = read_at(f, audo + 4, an * 4u)))
+        goto out;
+    for (unsigned i = 0; i < sn; i++) {
+        char name[64];
+        unsigned so = rd32(sp + 4 * i), no, nl, id, ao, len;
+        if (fseek(f, (long)so, SEEK_SET) != 0 || fread(h, 1, 36, f) != 36 || (no = rd32(h)) < 4 ||
+            (id = rd32(h + 32)) >= an || fseek(f, (long)no - 4, SEEK_SET) != 0 || fread(h, 1, 4, f) != 4 ||
+            (nl = rd32(h)) < 5 || nl >= sizeof name || fread(name, 1, nl, f) != nl)
+            continue;
+        name[nl] = 0;
+        ao = rd32(ap + 4 * id);
+        if (strncmp(name, "msc_", 4) || fseek(f, (long)ao, SEEK_SET) != 0 || fread(h, 1, 8, f) != 8 ||
+            (len = rd32(h)) < MIN_AUDIO || len > (64u << 20) || memcmp(h + 4, "OggS", 4) ||
+            (unsigned long long)ao + 4 + len > (unsigned long long)st.st_size)
+            continue;
+        item *it = push(L);
+        if (!it)
+            break;
+        /* msc_town_of_tolomera_1: Town of Tolomera 1 */
+        char up[64];
+        size_t k = 0;
+        for (const char *c = name + 4; *c; c++)
+            up[k++] = *c == '_' ? ' ' : (char)toupper((unsigned char)*c);
+        up[k] = 0;
+        title_case(up, it->t.label, sizeof it->t.label);
+        snprintf(it->nm, sizeof it->nm, "%s", name);
+        snprintf(it->t.path, sizeof it->t.path, "%s", path);
+        it->t.kind = MT_RANGE;
+        it->t.fmt = MF_OGG;
+        it->t.off = ao + 4, it->t.len = len;
+    }
+out:
+    free(sp);
+    free(ap);
+    fclose(f);
+}
+
+/* ---- Touhou 7's music (Perfect Cherry Blossom) -------------------------------------------------
+ * thbgm.dat holds every piece as plain sound (16-bit stereo, 44100 Hz), one after the other. Where each lies
+ * says thbgm.fmt, a file of the game's archive th07.dat: records of 52 bytes, a name (th07_01.wav), the piece's
+ * offset in thbgm.dat, a word not used here, the bytes before its loop, its length, and the sound's format.
+ * The archive: "PBG4", the number of files, the offset and the unpacked size of its table, which lies packed
+ * at its end: per file a name, its offset, its unpacked size and a zero. A file's packed bytes reach to the
+ * next one's offset. Packed is the games' LZSS: bits from each byte's top, 1 and a byte, or 0, 13 bits of a
+ * place in the last 8192 bytes (0: the end) and 4 bits of a length less 3 */
+static uint8_t *th_unlz(const uint8_t *src, size_t n, size_t usz)
+{
+    uint8_t *out = malloc(usz ? usz : 1), dict[0x2000] = { 0 };
+    size_t o = 0, bit = 0;
+    unsigned di = 1;
+    if (!out)
+        return NULL;
+#define TH_BITS(k, v) do { v = 0; for (int q_ = 0; q_ < (k); q_++, bit++) \
+        v = v << 1 | (bit >> 3 < n ? src[bit >> 3] >> (7 - (bit & 7)) & 1u : 0u); } while (0)
+    while (o < usz && bit >> 3 < n) {
+        unsigned flag, c, off, len;
+        TH_BITS(1, flag);
+        if (flag) {
+            TH_BITS(8, c);
+            out[o++] = dict[di] = (uint8_t)c;
+            di = (di + 1) & 0x1fff;
+            continue;
+        }
+        TH_BITS(13, off);
+        if (!off)
+            break;
+        TH_BITS(4, len);
+        for (len += 3; len && o < usz; len--, off++) {
+            out[o++] = dict[di] = dict[off & 0x1fff];
+            di = (di + 1) & 0x1fff;
+        }
+    }
+#undef TH_BITS
+    if (o != usz) {
+        free(out);
+        return NULL;
+    }
+    return out;
+}
+
+static void scan_th7(const char *bgm, const char *dat, ilist *L)
+{
+    FILE *f = fopen(dat, "rb");
+    uint8_t h[16], *pk = NULL, *tab = NULL, *fmt = NULL;
+    struct stat st, sb;
+    if (!f)
+        return;
+    if (fstat(fileno(f), &st) != 0 || stat(bgm, &sb) != 0 || fread(h, 1, 16, f) != 16 || memcmp(h, "PBG4", 4))
+        goto out;
+    unsigned cnt = rd32(h + 4), toff = rd32(h + 8), tsz = rd32(h + 12), fsz = 0;
+    if (!cnt || cnt > 4096 || toff < 16 || toff >= (unsigned long)st.st_size || tsz < 13 || tsz > (1u << 20) ||
+        (unsigned long)st.st_size - toff > (4u << 20) || !(pk = read_at(f, toff, (size_t)st.st_size - toff)) ||
+        !(tab = th_unlz(pk, (size_t)st.st_size - toff, tsz)))
+        goto out;
+    free(pk);
+    pk = NULL;
+    for (unsigned i = 0, p = 0; i < cnt && p < tsz; i++) {
+        const char *name = (const char *)tab + p;
+        size_t nl = strnlen(name, tsz - p);
+        if (p + nl + 13 > tsz)
+            break;
+        unsigned off = rd32(tab + p + nl + 1), sz = rd32(tab + p + nl + 5);
+        p += (unsigned)nl + 13;
+        if (strcasecmp(name, "thbgm.fmt"))
+            continue;
+        /* its packed bytes: up to the next file, the table after the last */
+        unsigned end = toff;
+        size_t nn = p < tsz ? strnlen((const char *)tab + p, tsz - p) : 0;
+        if (i + 1 < cnt && p + nn + 13 <= tsz)
+            end = rd32(tab + p + nn + 1);
+        if (end > off && end <= toff && sz >= 52 && sz <= 65536 && (pk = read_at(f, off, end - off)))
+            fmt = th_unlz(pk, end - off, sz), fsz = sz;
+        break;
+    }
+    for (unsigned r = 0; fmt && r + 52 <= fsz && fmt[r]; r += 52) {
+        const uint8_t *e = fmt + r;
+        unsigned start = rd32(e + 16), intro = rd32(e + 24), len = rd32(e + 28);
+        /* plain 16-bit stereo at 44100 Hz, whole frames, inside the file */
+        if (rd16(e + 32) != 1 || rd16(e + 34) != 2 || rd32(e + 36) != 44100 || rd16(e + 46) != 16 || len < 4 * 44100 ||
+            (len & 3) || (unsigned long long)start + len > (unsigned long long)sb.st_size)
+            continue;
+        item *it = push(L);
+        if (!it)
+            break;
+        char name[17];
+        snprintf(name, sizeof name, "%.16s", (const char *)e);
+        own_name(name, it->nm, sizeof it->nm);
+        file_label(name, it->t.label, sizeof it->t.label);
+        snprintf(it->t.path, sizeof it->t.path, "%s", bgm);
+        it->t.kind = MT_RANGE;
+        it->t.pcm = 1;
+        it->t.fmt = MF_WAV;
+        it->t.off = start, it->t.len = len, it->t.ulen = intro < len ? intro & ~3u : 0;
+    }
+out:
+    free(pk);
+    free(tab);
+    free(fmt);
+    fclose(f);
+}
+
+/* ---- Cave Story's songs: the .org files of data/org, which organya.h plays ---------------------- */
+static void scan_org(const char *path, ilist *L)
+{
+    DIR *d = opendir(path);
+    if (!d)
+        return;
+    char wt[1100];
+    snprintf(wt, sizeof wt, "%s/../wavetable.dat", path);
+    int first = L->n;
+    struct dirent *e;
+    while (access(wt, R_OK) == 0 && (e = readdir(d))) {
+        const char *x = strrchr(e->d_name, '.');
+        if (e->d_name[0] == '.' || !x || strcasecmp(x, ".org"))
+            continue;
+        item *it = push(L);
+        if (!it)
+            break;
+        snprintf(it->t.path, sizeof it->t.path, "%.*s/%s", (int)(sizeof it->t.path - 260), path, e->d_name);
+        snprintf(it->key, sizeof it->key, "%.199s", e->d_name);
+        own_name(e->d_name, it->nm, sizeof it->nm);
+        file_label(e->d_name, it->t.label, sizeof it->t.label);
+        it->t.kind = MT_FILE;
+        it->t.org = 1;
+    }
+    closedir(d);
+    qsort(L->v + first, (size_t)(L->n - first), sizeof *L->v, by_key);
 }
 
 /* where each game's music lies, in its data folder: sources between ';', each a kind and a place
@@ -863,9 +1147,16 @@ static void scan_ika(const char *disc, ilist *L)
  *   wd a Doom WAD (D_ lumps)      wh Heretic's WAD (MUS_)
  *   wx Hexen's WAD (GAME+BASE: the names in GAME, the music in BASE too)
  *   g  Duke Nukem 3D's GRP
- *   i  Ikaruga's disc folder, played by its port's ikaruga-music (scan_ika)
+ *   i  Ikaruga's or Under Defeat's disc folder, played by the port's own music program (scan_ika)
  *   t  Tyrian's music.mus, played by its port's tyrian-music (music_set_tyrian)
- * Not here: Cave Story (Organya) */
+ *   hw Homeworld's HW_Music.wxd, played by its port's homeworld-music (music_set_homeworld)
+ *   afs a CRI AFS archive of ADX pieces     gm  a GameMaker game's data file
+ *   th7 Touhou 7's thbgm.dat (+ its archive, whose thbgm.fmt says where the pieces lie)
+ *   org Cave Story's folder of Organya songs
+ * A place that is there but holds no music gives way to the next alternative.
+ * Not here: games whose music is no file but notes for a console's or an arcade board's sound chip with no
+ * player of their own (Pilotwings 64, Animal Crossing, Giga Wing 2, Zero Gunner 2, Crazy Taxi's arcade
+ * version) */
 static const struct { const char *id, *src; } SRC[] = {
     { "quake", "d id1/music" },
     { "armagon", "d hipnotic/music" },
@@ -897,16 +1188,446 @@ static const struct { const char *id, *src; } SRC[] = {
     { "tyrian", "t music.mus|tyrian21/music.mus" },
     { "mdk", "sni TRAVERSE" },
     { "darkforces", "gob SOUNDS.GOB" },
+    /* Under Defeat (hust's port, as his Ikaruga): the arcade disc's ADX files through its underdefeat-music */
+    { "underdefeat", "i data/romfs" },
+    /* kimchiman52's ports: Touhou 6's music as the WAV files its setup puts in bgm/, Touhou 7's in the game's own
+     * thbgm.dat */
+    { "th06", "d bgm" },
+    { "th07", "th7 thbgm.dat+th07.dat" },
+    /* Cave Story: the songs nxextract takes out of the game at its first start */
+    { "cavestory", "org data/org" },
+    /* Super Geometry Dust: its songs lie beside its sounds, which the titles' table leaves out (MN_ONLY) */
+    { "super-geometry-dust", "d ." },
+    /* Crazy Taxi's Dreamcast version and Chaos Field: the songs of the disc's AFS archive */
+    { "crazytaxi", "afs dc/SONG01.AFS" },
+    { "chaosfield", "afs data/romfs/CHAOSSONG.AFS" },
+    /* Border Down (hust's port): the arcade disc's ADX files, among the files its prepare.sh takes out of it. The
+     * three short ones are sounds, which the titles' table leaves out (MN_ONLY) */
+    { "borderdown", "a data/romfs" },
+    { "maldita", "gm game.droid" },
+    /* Homeworld: the streams of its music file, in the engine's own format, through its port's homeworld-music */
+    { "homeworld", "hw HW_Music.wxd" },
+    /* Power Stone 2 (kimchiman52's port): the disc's ADX files, at the top of the files prepare.sh takes out of it.
+     * Most are voices and sounds, which the titles' table leaves out (MN_ONLY) */
+    { "powerstone2", "a data" },
 #ifdef PND_OVERLAY
 #include "overlay/music_src.inc"
 #endif
 };
 
+/* ---- the tracks' titles -----------------------------------------------------------------------
+ * Where a game's files say only a number, a map or a short file name, the titles the pieces have on the game's
+ * soundtrack or in its composer's own lists: by the game and by the track's own name (item.nm: a file's or an
+ * archive entry's without its ending, a WAD's lump, the name a port's music program lists), in either case. A
+ * track the table does not name keeps the label its scan gave it. MN_ORDER: the named ones first, in the table's
+ * order. MN_ONLY: the named ones alone (a folder that holds sounds too). */
+typedef struct { const char *nm, *label; } mname;
+enum { MN_ORDER = 1, MN_ONLY = 2 };
+/* Quake: the CD's tracks by the titles of the soundtrack's 2020 release (Trent Reznor and Nine Inch Nails) */
+static const mname N_QUAKE[] = {
+    { "track02", "Quake Theme" }, { "track03", "Aftermath" }, { "track04", "The Hall of Souls" },
+    { "track05", "It Is Raped" }, { "track06", "Parallel Dimensions" }, { "track07", "Life" },
+    { "track08", "Damnation" }, { "track09", "Focus" }, { "track10", "Falling" }, { "track11", "The Reaction" },
+    { NULL, NULL } };
+/* Quake II (Sonic Mayhem; Climb is Jer Sypult's): the CD's tracks 2 to 11, and GOG's 12 to 21, which are Ground
+ * Zero's CD in its order, by the titles of the soundtrack's 2024 release */
+static const mname N_Q2[] = {
+    { "track02", "Operation Overlord" }, { "track03", "Rage" }, { "track04", "Kill Ratio" },
+    { "track05", "March of the Stroggs" }, { "track06", "The Underworld" }, { "track07", "Quad Machine" },
+    { "track08", "Big Gun" }, { "track09", "Descent Into Cerberon" }, { "track10", "Climb" },
+    { "track11", "Showdown" }, { "track12", "ETF" }, { "track13", "Gravity Well" }, { "track14", "Counter Attack" },
+    { "track15", "Crashed Up Again" }, { "track16", "Stealth Frag" }, { "track17", "Complex 13" },
+    { "track18", "Adrenaline Junkie" }, { "track19", "Pressure Point I" }, { "track20", "Pressure Point II" },
+    { "track21", "Ground Zero" },
+    { NULL, NULL } };
+/* The Reckoning's CD: pieces of the game's and of Ground Zero's, in an order of its own (Yamagi Quake II's ogg.c
+ * has it track for track) */
+static const mname N_RECKONING[] = {
+    { "track02", "Descent Into Cerberon" }, { "track03", "Gravity Well" }, { "track04", "Counter Attack" },
+    { "track05", "Quad Machine" }, { "track06", "Stealth Frag" }, { "track07", "Operation Overlord" },
+    { "track08", "Crashed Up Again" }, { "track09", "Rage" }, { "track10", "Kill Ratio" },
+    { "track11", "Adrenaline Junkie" },
+    { NULL, NULL } };
+/* Ground Zero's CD */
+static const mname N_GROUNDZERO[] = {
+    { "track02", "ETF" }, { "track03", "Gravity Well" }, { "track04", "Counter Attack" },
+    { "track05", "Crashed Up Again" }, { "track06", "Stealth Frag" }, { "track07", "Complex 13" },
+    { "track08", "Adrenaline Junkie" }, { "track09", "Pressure Point I" }, { "track10", "Pressure Point II" },
+    { "track11", "Ground Zero" },
+    { NULL, NULL } };
+/* Quake III Arena: Sonic Mayhem's pieces by the titles of his album Quake III Arena Noise (sonic3 by the title of
+ * its 2018 release); the others have none, so they go by who made them */
+static const mname N_Q3[] = {
+    { "fla22k_01_intro", "Front Line Assembly 1 (intro)" }, { "fla22k_01_loop", "Front Line Assembly 1" },
+    { "fla22k_02", "Front Line Assembly 2" }, { "fla22k_03", "Front Line Assembly 3" },
+    { "fla22k_04_intro", "Front Line Assembly 4 (intro)" }, { "fla22k_04_loop", "Front Line Assembly 4" },
+    { "fla22k_05", "Front Line Assembly 5" }, { "fla22k_06", "Front Line Assembly 6" },
+    { "sonic1", "Sonic Mayhem 1" }, { "sonic2", "Noise Purge" }, { "sonic3", "Fyu!" }, { "sonic4", "Fuel My Game" },
+    { "sonic5", "Digital Distress" }, { "sonic6", "Bass Attack" }, { "win", "Win" }, { "loss", "Loss" },
+    { NULL, NULL } };
+/* Team Arena: Front Line Assembly's six pieces, without titles */
+static const mname N_TEAMARENA[] = {
+    { "fla_mp01", "Front Line Assembly 1" }, { "fla_mp02", "Front Line Assembly 2" },
+    { "fla_mp03", "Front Line Assembly 3" }, { "fla_mp04", "Front Line Assembly 4" },
+    { "fla_mp05", "Front Line Assembly 5" }, { "fla_mp06", "Front Line Assembly 6" },
+    { NULL, NULL } };
 /* GLExcess's tracks by the titles glexcess.com gives them, in the demo's order */
-static const struct { const char *file, *label; } GLXS_TRACKS[] = {
-    { "intro.mp3", "Intro" }, { "ingame.mp3", "Ingame" }, { "trpintsp.mp3", "Trip into space" },
-    { "fall.mp3", "Fall" }, { "lasersho.mp3", "Lasershow" }, { "endcred.mp3", "End credits" },
-    { "outro.mp3", "Outro" } };
+static const mname N_GLEXCESS[] = {
+    { "intro", "Intro" }, { "ingame", "Ingame" }, { "trpintsp", "Trip into space" }, { "fall", "Fall" },
+    { "lasersho", "Lasershow" }, { "endcred", "End credits" }, { "outro", "Outro" },
+    { NULL, NULL } };
+/* Doom (Bobby Prince), by lump: the maps' pieces by the titles of his own lists (doomwiki.org's Doom music has them
+ * with their sources). E2M9 and E3M1 share a piece without a title */
+static const mname N_DOOM[] = {
+    { "D_E1M1", "E1M1: At Doom's Gate" }, { "D_E1M2", "E1M2: The Imp's Song" }, { "D_E1M3", "E1M3: Dark Halls" },
+    { "D_E1M4", "E1M4: Kitchen Ace (And Taking Names)" }, { "D_E1M5", "E1M5: Suspense" },
+    { "D_E1M6", "E1M6: On the Hunt" }, { "D_E1M7", "E1M7: Demons on the Prey" }, { "D_E1M8", "E1M8: Sign of Evil" },
+    { "D_E1M9", "E1M9: Hiding the Secrets" }, { "D_E2M1", "E2M1: I Sawed the Demons" },
+    { "D_E2M2", "E2M2: The Demons from Adrian's Pen" }, { "D_E2M3", "E2M3: Intermission from DOOM" },
+    { "D_E2M4", "E2M4: They're Going to Get You" }, { "D_E2M5", "E2M5: Demons on the Prey" },
+    { "D_E2M6", "E2M6: Sinister" }, { "D_E2M7", "E2M7: Waltz of the Demons" },
+    { "D_E2M8", "E2M8: Nobody Told Me About id" }, { "D_E3M2", "E3M2: Donna to the Rescue" },
+    { "D_E3M3", "E3M3: Deep into the Code" }, { "D_E3M4", "E3M4: Sign of Evil" },
+    { "D_E3M5", "E3M5: Demons on the Prey" }, { "D_E3M6", "E3M6: On the Hunt" },
+    { "D_E3M7", "E3M7: Waltz of the Demons" }, { "D_E3M8", "E3M8: Facing the Spider" },
+    { "D_E3M9", "E3M9: Hiding the Secrets" }, { "D_VICTOR", "Victory: The End of DOOM" },
+    { "D_BUNNY", "Bunny: Sweet Little Dead Bunny" },
+    { NULL, NULL } };
+/* Doom II (Bobby Prince): a piece under each of the maps that play it */
+static const mname N_DOOM2[] = {
+    { "D_RUNNIN", "MAP01: Running from Evil" }, { "D_STALKS", "MAP02: The Healer Stalks" },
+    { "D_COUNTD", "MAP03: Countdown to Death" }, { "D_BETWEE", "MAP04: Between Levels" }, { "D_DOOM", "MAP05: DOOM" },
+    { "D_THE_DA", "MAP06: In the Dark" }, { "D_SHAWN", "MAP07: Shawn's Got the Shotgun" },
+    { "D_DDTBLU", "MAP08: The Dave D. Taylor Blues" }, { "D_IN_CIT", "MAP09: Into Sandy's City" },
+    { "D_DEAD", "MAP10: The Demon's Dead" }, { "D_STLKS2", "MAP11: The Healer Stalks" },
+    { "D_THEDA2", "MAP12: In the Dark" }, { "D_DOOM2", "MAP13: DOOM" },
+    { "D_DDTBL2", "MAP14: The Dave D. Taylor Blues" }, { "D_RUNNI2", "MAP15: Running from Evil" },
+    { "D_DEAD2", "MAP16: The Demon's Dead" }, { "D_STLKS3", "MAP17: The Healer Stalks" },
+    { "D_ROMERO", "MAP18: Waiting for Romero to Play" }, { "D_SHAWN2", "MAP19: Shawn's Got the Shotgun" },
+    { "D_MESSAG", "MAP20: Message for the Archvile" }, { "D_COUNT2", "MAP21: Countdown to Death" },
+    { "D_DDTBL3", "MAP22: The Dave D. Taylor Blues" }, { "D_AMPIE", "MAP23: Bye Bye American Pie" },
+    { "D_THEDA3", "MAP24: In the Dark" }, { "D_ADRIAN", "MAP25: Adrian's Asleep" },
+    { "D_MESSG2", "MAP26: Message for the Archvile" }, { "D_ROMER2", "MAP27: Waiting for Romero to Play" },
+    { "D_TENSE", "MAP28: Getting Too Tense" }, { "D_SHAWN3", "MAP29: Shawn's Got the Shotgun" },
+    { "D_OPENIN", "MAP30: Opening to Hell" }, { "D_EVIL", "MAP31: Evil Incarnate" },
+    { "D_ULTIMA", "MAP32: The Ultimate Challenge" }, { "D_READ_M", "Story text: Read Me While Listening to This" },
+    { NULL, NULL } };
+/* TNT: Evilution has Doom II's lump names with music of its own (L.A. Sieben, Tom Mustaine, Jonathan El-Bizri) and
+ * some of Bobby Prince's: Mustaine's titles are his, the others' the community's, which Sieben has taken up */
+static const mname N_TNT[] = {
+    { "D_RUNNIN", "MAP01: Sadistic" }, { "D_STALKS", "MAP02: Smells like Burning Corpse" },
+    { "D_COUNTD", "MAP03: Message for the Archvile" }, { "D_BETWEE", "MAP04: Death's Bells" },
+    { "D_DOOM", "MAP05: More" }, { "D_THE_DA", "MAP06: Agony Rhapsody" }, { "D_SHAWN", "MAP07: Soldier of Chaos" },
+    { "D_DDTBLU", "MAP08: Into the Beast's Belly" }, { "D_IN_CIT", "MAP09: Sadistic" },
+    { "D_DEAD", "MAP10: Infinite" }, { "D_STLKS2", "MAP11: Let's Kill at Will" },
+    { "D_THEDA2", "MAP12: The Dave D. Taylor Blues" }, { "D_DOOM2", "MAP13: Death's Bells" },
+    { "D_DDTBL2", "MAP14: Cold Subtleness" }, { "D_RUNNI2", "MAP15: Smells like Burning Corpse" },
+    { "D_DEAD2", "MAP16: Blood Jungle" }, { "D_STLKS3", "MAP17: More" }, { "D_ROMERO", "MAP18: Infinite" },
+    { "D_SHAWN2", "MAP19: Countdown to Death" }, { "D_MESSAG", "MAP20: Horizon" },
+    { "D_COUNT2", "MAP21: Into Sandy's City" }, { "D_DDTBL3", "MAP22: AimShootKill" },
+    { "D_AMPIE", "MAP23: Bye Bye American Pie" }, { "D_THEDA3", "MAP24: Between Levels" },
+    { "D_ADRIAN", "MAP25: DOOM" }, { "D_MESSG2", "MAP26: Blood Jungle" },
+    { "D_ROMER2", "MAP27: Into the Beast's Belly" }, { "D_TENSE", "MAP28: AimShootKill" },
+    { "D_SHAWN3", "MAP29: Death's Bells" }, { "D_OPENIN", "MAP30: Into the Beast's Belly" },
+    { "D_EVIL", "MAP31: Legion of the Lost" }, { "D_ULTIMA", "MAP32: Into Sandy's City" },
+    { "D_DM2INT", "Intermission: Legion of the Lost" },
+    { NULL, NULL } };
+/* The Plutonia Experiment: Doom II's lump names again, each with a piece of Doom's or Doom II's (MAP16's is the
+ * one without a title) */
+static const mname N_PLUTONIA[] = {
+    { "D_RUNNIN", "MAP01: The Imp's Song" }, { "D_STALKS", "MAP02: Dark Halls" },
+    { "D_COUNTD", "MAP03: On the Hunt" }, { "D_BETWEE", "MAP04: Kitchen Ace (And Taking Names)" },
+    { "D_DOOM", "MAP05: Hiding the Secrets" }, { "D_THE_DA", "MAP06: Sign of Evil" },
+    { "D_SHAWN", "MAP07: I Sawed the Demons" }, { "D_DDTBLU", "MAP08: The Demons from Adrian's Pen" },
+    { "D_IN_CIT", "MAP09: Deep into the Code" }, { "D_DEAD", "MAP10: Demons on the Prey" },
+    { "D_STLKS2", "MAP11: Sweet Little Dead Bunny" }, { "D_THEDA2", "MAP12: Facing the Spider" },
+    { "D_DOOM2", "MAP13: Donna to the Rescue" }, { "D_DDTBL2", "MAP14: Nobody Told Me About id" },
+    { "D_RUNNI2", "MAP15: Waltz of the Demons" }, { "D_STLKS3", "MAP17: At Doom's Gate" },
+    { "D_ROMERO", "MAP18: Demons on the Prey" }, { "D_SHAWN2", "MAP19: Suspense" },
+    { "D_MESSAG", "MAP20: Message for the Archvile" }, { "D_COUNT2", "MAP21: Read Me While Listening to This" },
+    { "D_DDTBL3", "MAP22: The Dave D. Taylor Blues" }, { "D_AMPIE", "MAP23: Bye Bye American Pie" },
+    { "D_THEDA3", "MAP24: In the Dark" }, { "D_ADRIAN", "MAP25: Adrian's Asleep" },
+    { "D_MESSG2", "MAP26: Message for the Archvile" }, { "D_ROMER2", "MAP27: I Sawed the Demons" },
+    { "D_TENSE", "MAP28: The Demons from Adrian's Pen" }, { "D_SHAWN3", "MAP29: At Doom's Gate" },
+    { "D_OPENIN", "MAP30: The End of DOOM" }, { "D_EVIL", "MAP31: Sign of Evil" },
+    { "D_ULTIMA", "MAP32: Nobody Told Me About id" }, { "D_READ_M", "Story text: Read Me While Listening to This" },
+    { NULL, NULL } };
+/* Heretic (Kevin Schilder): the names he worked under, which the game's 2025 release shows too */
+static const mname N_HERETIC[] = {
+    { "MUS_E1M1", "E1M1: Dark" }, { "MUS_E1M2", "E1M2: Fred" }, { "MUS_E1M3", "E1M3: Ded" },
+    { "MUS_E1M4", "E1M4: Elf" }, { "MUS_E1M5", "E1M5: Marek" }, { "MUS_E1M6", "E1M6: Mist" },
+    { "MUS_E1M7", "E1M7: Mole" }, { "MUS_E1M8", "E1M8: John" }, { "MUS_E1M9", "E1M9: Atcoty" },
+    { "MUS_E2M1", "E2M1: Acacia" }, { "MUS_E2M2", "E2M2: Atlas" }, { "MUS_E2M3", "E2M3: Bluroc" },
+    { "MUS_E2M4", "E2M4: Build" }, { "MUS_E2M6", "E2M6: Onyx" }, { "MUS_E2M7", "E2M7: Wait" },
+    { "MUS_E2M8", "E2M8: Arpo" }, { "MUS_E2M9", "E2M9: Olkin" }, { "MUS_E3M2", "E3M2: Drive" },
+    { "MUS_E3M3", "E3M3: Watch" },
+    { NULL, NULL } };
+/* Duke Nukem 3D (Lee Jackson and Bobby Prince): the MIDI files by the titles of the game's own song list */
+static const mname N_DUKE3D[] = {
+    { "233C", "233.778 Celsius" }, { "AHGEEZ", "Ah, Geez!" }, { "ALFREDH", "Alfred H. (My Family's Plot)" },
+    { "ALIENZ", "Aliens, Say Your Prayers!" }, { "BAKEDGDS", "Baked Goods" }, { "BRIEFING", "Briefing Room" },
+    { "CF", "Calypso Facto" }, { "DEPART", "Departure" }, { "DETHTOLL", "Taking the Death Toll" },
+    { "FATCMDR", "Going After the Fat Commander" }, { "FLOGHORN", "Floghorn" },
+    { "FUTURMIL", "Future Military Conquests" }, { "GLOOMY", "Gloomy" }, { "GOTHAM", "Gotham" },
+    { "GRABBAG", "Grabbag" }, { "GUTWRNCH", "Gut Wrencher" }, { "INHIDING", "In Hiding" }, { "INTENTS", "In Tents" },
+    { "INVADER", "Invader" }, { "LAYERS", "Layers of Dust" }, { "LEMCHILL", "Lemon Chilllllllllllllllll" },
+    { "LORDOFLA", "Lord of L.A." }, { "MISSIMP", "Missing? Impossible!" }, { "NAMES", "Taking Names" },
+    { "PIZZED", "Pissed!" }, { "POB", "Pissed Office Box" }, { "PREPD", "Preparation D" },
+    { "RESTRICT", "Restricted Area" }, { "ROBOCREP", "RoboCreeping" }, { "SNAKE1", "Sneaky Snake" },
+    { "SPOOK", "Spook" }, { "STALAG", "Stalag 3-D" }, { "STALKER", "Stalker" }, { "STORM", "Space Storm" },
+    { "STREETS", "The City Streets" }, { "SUBWAY", "Subway" }, { "THECALL", "The Call of Death" },
+    { "URBAN", "Urban Jungle" }, { "WAREHAUS", "Warehaus" }, { "WATRWLD1", "Water World" }, { "WHOMP", "Whomp" },
+    { "XPLASMA", "Plasma" },
+    { NULL, NULL } };
+/* Touhou 6, the Embodiment of Scarlet Devil (ZUN): the music room's titles in the English of the Touhou Wiki */
+static const mname N_TH06[] = {
+    { "th06_01", "A Dream More Scarlet than Red" }, { "th06_02", "A Soul as Scarlet as a Ground Cherry" },
+    { "th06_03", "Apparitions Stalk the Night" }, { "th06_04", "Lunate Elf" },
+    { "th06_05", "Tomboyish Girl in Love" }, { "th06_06", "Shanghai Scarlet Teahouse ~ Chinese Tea" },
+    { "th06_07", "Shanghai Alice of Meiji 17" }, { "th06_08", "Voile, the Magic Library" },
+    { "th06_09", "Locked Girl ~ The Girl's Sealed Room" }, { "th06_10", "The Maid and the Pocket Watch of Blood" },
+    { "th06_11", "Lunar Clock ~ Luna Dial" }, { "th06_12", "The Young Descendant of Tepes" },
+    { "th06_13", "Septette for a Dead Princess" }, { "th06_14", "The Centennial Festival for Magical Girls" },
+    { "th06_15", "U.N. Owen Was Her?" }, { "th06_16", "An Eternity More Transient than Scarlet" },
+    { "th06_17", "Scarlet Chamber ~ Eastern Dream..." },
+    { NULL, NULL } };
+/* Touhou 7, Perfect Cherry Blossom (ZUN): the same, in the music room's order, which is not the files' (th07.dat's
+ * musiccmt.txt has it: the ending's two pieces are files 14 and 15) */
+static const mname N_TH07[] = {
+    { "th07_01", "Ghostly Dream ~ Snow or Cherry Petal" }, { "th07_02", "Paradise ~ Deep Mountain" },
+    { "th07_03", "Crystallized Silver" }, { "th07_04", "The Fantastic Tales from Tono" },
+    { "th07_05", "Diao Ye Zong (withered leaf)" }, { "th07_06", "The Doll Maker of Bucuresti" },
+    { "th07_07", "Doll Judgement ~ The Girl Who Played with People's Shapes" },
+    { "th07_08", "The Capital City of Flowers in the Sky" }, { "th07_09", "Phantom Band ~ Phantom Ensemble" },
+    { "th07_10", "Eastern Ghostly Dream ~ Ancient Temple" },
+    { "th07_11", "Hiroari Shoots a Strange Bird ~ Till When?" }, { "th07_12", "Ultimate Truth" },
+    { "th07_13", "Bloom Nobly, Ink-Black Cherry Blossom ~ Border of Life" }, { "th07_13b", "Border of Life" },
+    { "th07_16", "Spiritual Domination" }, { "th07_17", "A Maiden's Illusionary Funeral ~ Necro-Fantasy" },
+    { "th07_18", "Spiritual Domination ~ Who done it!" }, { "th07_19", "Necrofantasia" },
+    { "th07_14", "Dream of a Spring Breeze" }, { "th07_15", "Sakura, Sakura ~ Japanize Dream..." },
+    { NULL, NULL } };
+/* Cave Story (Daisuke "Pixel" Amaya): the songs' titles in the English of the soundtrack's listings, in its order */
+static const mname N_CAVESTORY[] = {
+    { "access", "Access" }, { "vivi", "Gestation" }, { "mura", "Mimiga Town" }, { "plant", "Plant" },
+    { "ginsuke", "Balrog's Theme" }, { "gravity", "Gravity" }, { "cemetery", "Cemetery" }, { "anzen", "Safety" },
+    { "wanpaku", "Mischievous Robot" }, { "kodou", "Pulse" }, { "weed", "On to Grasstown" },
+    { "fireeye", "Eyes of Flame" }, { "mdown2", "Meltdown 2" }, { "dr", "Tyrant" }, { "escape", "Run!" },
+    { "jenka", "Jenka 1" }, { "jenka2", "Jenka 2" }, { "maze", "Labyrinth Fight" }, { "grand", "Geothermal" },
+    { "ironh", "Oppression" }, { "marine", "Living Waterway" }, { "quiet", "Quiet" }, { "wanpak2", "Scorching Back" },
+    { "oside", "Moonsong" }, { "requiem", "Hero's End" }, { "curly", "Cave Story" }, { "lastcave", "Last Cave" },
+    { "balcony", "Balcony" }, { "lastbtl", "Charge" }, { "zonbie", "Zombie" }, { "lastbt3", "Last Battle" },
+    { "bdown", "Break Down" }, { "hell", "Running Hell" }, { "ballos", "Seal Chamber" },
+    { "ending", "The Way Back Home" }, { "fanfale1", "Got Item!" }, { "fanfale2", "Get Heart Tank!" },
+    { "fanfale3", "Victory!" }, { "gameover", "Game Over" }, { "toroko", "Toroko's Theme" }, { "white", "White" },
+    { NULL, NULL } };
+/* Tomb Raider's PC CD: one piece of music, four loops of a place's sound and the four cutscenes' sound (which
+ * cutscene by OpenLara's and TR1X's track tables) */
+static const mname N_OPENLARA[] = {
+    { "002", "Tomb Raider Theme" }, { "003", "Ambience: Caves" }, { "004", "Ambience: The Cistern" },
+    { "005", "Ambience: Wind" }, { "006", "Ambience: Atlantis" }, { "007", "Cutscene: After Atlantis" },
+    { "008", "Cutscene: After the Tomb of Qualopec" }, { "009", "Cutscene: After Natla's Mines" },
+    { "010", "Cutscene: After the Tomb of Tihocan" },
+    { NULL, NULL } };
+/* Dark Forces (Clint Bajakian): the pieces have no titles, so each goes by the mission it plays in (JEDI.LVL's
+ * names; missions 7 to 12 play the first six's again) or the cutscene (CUTMUSE.TXT's sequences) */
+static const mname N_DARKFORCES[] = {
+    { "STAR-THM", "Opening" }, { "STALK-01", "Mission 1: Secret Base" },
+    { "FIGHT-01", "Mission 1: Secret Base (fight)" }, { "STALK-02", "Mission 2: Talay: Tak Base" },
+    { "FIGHT-02", "Mission 2: Talay: Tak Base (fight)" }, { "STALK-03", "Mission 3: Anoat City" },
+    { "FIGHT-03", "Mission 3: Anoat City (fight)" }, { "STALK-04", "Mission 4: Research Facility" },
+    { "FIGHT-04", "Mission 4: Research Facility (fight)" }, { "STALK-05", "Mission 5: Gromas Mines" },
+    { "FIGHT-05", "Mission 5: Gromas Mines (fight)" }, { "BOSS-05", "Mission 5: Gromas Mines (boss)" },
+    { "STALK-06", "Mission 6: Detention Center" }, { "FIGHT-06", "Mission 6: Detention Center (fight)" },
+    { "STALK-07", "Mission 7: Ramsees Hed" }, { "FIGHT-07", "Mission 7: Ramsees Hed (fight)" },
+    { "STALK-08", "Mission 8: Robotics Facility" }, { "FIGHT-08", "Mission 8: Robotics Facility (fight)" },
+    { "BOSS-08", "Mission 8: Robotics Facility (boss)" }, { "STALK-09", "Mission 9: Nar Shaddaa" },
+    { "FIGHT-09", "Mission 9: Nar Shaddaa (fight)" }, { "STALK-10", "Mission 10: Jabba's Ship" },
+    { "FIGHT-10", "Mission 10: Jabba's Ship (fight)" }, { "BOSS-10", "Mission 10: Jabba's Ship (boss)" },
+    { "STALK-11", "Mission 11: Imperial City" }, { "FIGHT-11", "Mission 11: Imperial City (fight)" },
+    { "BOSS-11", "Mission 11: Imperial City (boss)" }, { "STALK-12", "Mission 12: Fuel Station" },
+    { "FIGHT-12", "Mission 12: Fuel Station (fight)" }, { "STALK-13", "Mission 13: The Executor" },
+    { "FIGHT-13", "Mission 13: The Executor (fight)" }, { "STALK-14", "Mission 14: The Arc Hammer" },
+    { "FIGHT-14", "Mission 14: The Arc Hammer (fight)" }, { "BOSS-14", "Mission 14: The Arc Hammer (boss)" },
+    { "EXECMUS", "Cutscene after mission 1" }, { "FRIGMUS", "Cutscene after mission 1 (briefing)" },
+    { "GROMAS1", "Cutscene before mission 5" }, { "GROMAS2", "Cutscene after mission 5" },
+    { "CRIXMUS", "Cutscene before mission 6" }, { "ROBOT1", "Cutscene before mission 8" },
+    { "ROBOT2", "Cutscene after mission 8" }, { "JABBAMUS", "Cutscene before mission 10" },
+    { "CARGO", "Cutscene before mission 14" }, { "VICTORY", "Ending" }, { "CLOSCRED", "End credits" },
+    { NULL, NULL } };
+/* Tyrian: the seven pieces its jukebox shows by a file's name, by the titles of Alexander Brandon's soundtrack album */
+static const mname N_TYRIAN[] = {
+    { "CAMANIS", "Camanis" }, { "CAMANISE", "Camanis Boss" }, { "START5", "Secret Level" },
+    { "TRANSON", "Transon Lohk" }, { "ZANAC3", "Power Up" }, { "ZANACS", "Secret Level 2" }, { "BEER", "Beer" },
+    { NULL, NULL } };
+/* Super Geometry Dust: the songs its credits name, by mode (the folder holds the sounds too, and the MP3 files
+ * a second time as WAV) */
+static const mname N_SGD[] = {
+    { "menuLoop", "Menu" }, { "musicLoop", "Arcade Mode: Deenbee (Mojave Storm)" },
+    { "Sawtooth_Carcinogens", "Survival Mode: Carcinogens (Sawtooth)" },
+    { "George_Ellinas_-_Pulse_(George_Ellinas_remix)", "Scavenger Mode: Pulse (George Ellinas Remix)" },
+    { "morgantj_pROgraM_vs_Us3R", "Meteor Shower Mode: pROgraM vs. Us3R (morgantj)" },
+    { NULL, NULL } };
+/* Ikaruga (Hiroshi Iuchi): the port's list says where a piece plays, the soundtrack album what it is called */
+static const mname N_IKARUGA[] = {
+    { "Music 1", "Cirrus" }, { "Chapter 1", "Chapter 1: Ideal" }, { "Boss", "Chapter 1 boss: Butsutekkai" },
+    { "Chapter 2", "Chapter 2: Trial" }, { "Chapter 2 boss", "Chapter 2 boss: Recapture" },
+    { "Chapter 3", "Chapter 3: Faith" }, { "Chapter 4", "Chapter 4: Reality" },
+    { "Chapter 5", "Chapter 5: Metempsychosis" }, { "Last boss", "Last boss: The Stone-Like" },
+    { "Ending", "Ending: Spirit Being" },
+    { NULL, NULL } };
+/* Under Defeat (Shinji Hosoe): the same, with the titles of its soundtrack album (SRIN-1026) */
+static const mname N_UNDERDEFEAT[] = {
+    { "Mode select", "Mode select: Dispatch preparations" }, { "Stage 1: Bridgehead", "Stage 1: Can't come back?" },
+    { "Stage 1 boss", "Stage 1 boss: Death valley" }, { "Stage clear", "Stage clear: Rest of the shade" },
+    { "Stage 2: Battleship", "Stage 2: Toward a mistake" }, { "Stage 2 boss", "Stage 2 boss: Blue wall" },
+    { "Stage 3: Front Line", "Stage 3: Way back that was shut" },
+    { "Stage 3 boss", "Stage 3 boss: Farthest wasteland" }, { "Stage 4: Fortress", "Stage 4: Storm of fine weather" },
+    { "Stage 4 boss", "Stage 4 boss: Distance of jet black" }, { "Stage 5: Graveyard", "Stage 5: Tears which died" },
+    { "Stage 5: Graveyard (second part)", "Stage 5: Tears which died (second part)" },
+    { "Stage 5 boss", "Stage 5 boss: Huge dead end" }, { "Game over", "Game over: Disappears" },
+    { "Ending", "Ending: To the far-off sky" },
+    { NULL, NULL } };
+/* Chaos Field: CHAOSSONG.AFS's songs by their place in the archive, which is the order of the GameCube version's
+ * file names (they say where each plays), with the titles of the soundtrack album (STRV-001), in the game's order */
+static const mname N_CHAOSFIELD[] = {
+    { "2", "Opening: in to the machine" }, { "9", "Select: 25mg" }, { "19", "Tutorial: change the phase" },
+    { "10", "Phase 1: not back to time" }, { "11", "Phase 2: coccus" }, { "13", "Phase 3: human's figure" },
+    { "1", "Boss: spray" }, { "15", "Phase 4: spinout" }, { "17", "Phase 5: back in to the machine" },
+    { "5", "Last boss: despair" }, { "3", "Ending" },
+    { NULL, NULL } };
+/* Crazy Taxi's Dreamcast disc: SONG01.AFS's songs by their place in the archive */
+static const mname N_CRAZYTAXI[] = {
+    { "1", "The Offspring: Change the World (menu)" }, { "2", "Bad Religion: Hear It (driver select)" },
+    { "3", "Bad Religion: Inner Logic (credits)" }, { "4", "Bad Religion: Ten in 2010" },
+    { "5", "Bad Religion: Them and Us" }, { "6", "The Offspring: Way Down the Line" },
+    { "7", "The Offspring: All I Want" }, { "8", "Bad Religion: Hear It (driver select, again)" },
+    { NULL, NULL } };
+/* Border Down: the disc's ADX files by their names, which say where each plays, with the titles of the soundtrack
+ * album (SRIN-1009), whose notes name the same places ("stage3G", "boss C1", "ending B"), in the game's order. The
+ * album has the red and the yellow stage 3 as one piece and the two parts of the stage 6 boss as one; its second
+ * stage 3 boss piece ("boss C2") is the file BOSS_C. No title is known for STAGE4V2 and BOSS_E2. Left out: TAKEOFF,
+ * DASH1 and DASH2, sounds of a few seconds */
+static const mname N_BORDERDOWN[] = {
+    { "ATRACT", "Attract: Last News" }, { "SELECT", "Select: S.D.F." },
+    { "STAGE1", "Stage 1: Upon the new raid" }, { "BOSS_A", "Stage 1 boss: Prot #1 'Eyes'" },
+    { "STAGE2", "Stage 2: Girl of Power" }, { "BOSS_B", "Stage 2 boss: Prot #5 'Blade Action'" },
+    { "STAGE3G", "Stage 3 (green): Bye-bye Mars -take.II-" }, { "STAGE3Y", "Stage 3 (yellow): Fleet Game" },
+    { "STAGE3R", "Stage 3 (red): Fleet Game" }, { "BOSS_C1", "Stage 3 boss: Prot #7 'Illusion'" },
+    { "BOSS_C", "Stage 3 boss: Prot #2 'Defensive Style'" }, { "STAGE4A", "Stage 4A: Lost Temple" },
+    { "STAGE4B", "Stage 4B: Border Line" }, { "STAGE4V2", "Stage 4 (second version)" },
+    { "BOSS_D", "Stage 4 boss: Prot #11 'Cage'" }, { "STAGE5", "Stage 5: Snow Fox" },
+    { "BOSS_E", "Stage 5 boss: Prot #9 'Dragons Lair'" }, { "BOSS_E2", "Stage 5 boss (short piece)" },
+    { "STAGE6AB", "Stage 6A and 6B: Crushing Blow" }, { "BOSS_F1", "Stage 6 boss: Last Prot 'Bloom' (part 1)" },
+    { "BOSS_F2", "Stage 6 boss: Last Prot 'Bloom' (part 2)" }, { "STAGE6CD", "Stage 6C and 6D: Rain" },
+    { "LASTBOSS", "Last boss: Morning Kisses" }, { "ENDING", "Ending A: Why do you come back?" },
+    { "END_B", "Ending B: Shower the Dreams" }, { "STAFF", "Staff roll: Upon the new raid -reprise-" },
+    { "NAME", "Name entry: Walk in the park" },
+    { NULL, NULL } };
+/* Power Stone 2: the disc keeps its music twice, as the files the game plays (ST_00_0, P_SELE, STAFF: with loops)
+ * and as BGM_00 to BGM_26, the same pieces played out, in the order of the game's own list. Those are listed here,
+ * with the titles of Capcom's album of the game's music (CPDA-10189), in the album's order: the two lists pair off
+ * one to one (the three parts of the first stage, the three endings, the pieces around a lost round). Extra Stage
+ * 1 to 3 are the pieces of the stage files ST_07 to ST_09. Not on the album: the Adventure mode's piece, the item
+ * shop's and the network mode's (NET, which has no BGM file). Left out: the voices and sounds, the jingles of a
+ * few seconds and BGM_26, which is BGM_24 again */
+static const mname N_POWERSTONE2[] = {
+    { "BGM_00", "Opening~Title" }, { "BGM_15", "Ranking Display" }, { "BGM_22", "Released Items Display" },
+    { "BGM_0F", "Player Select" }, { "BGM_10", "Stage Select" }, { "BGM_01", "Blue sky area 1" },
+    { "BGM_02", "Blue sky area 2" }, { "BGM_03", "Blue sky area 3" }, { "BGM_04", "Dark castle area 1" },
+    { "BGM_05", "Dark castle area 2" }, { "BGM_06", "Tomb area" }, { "BGM_07", "Iceberg area 1" },
+    { "BGM_08", "Iceberg area 2" }, { "BGM_09", "Space station area 1" }, { "BGM_0A", "Space station area 2" },
+    { "BGM_11", "Here Comes A New Challenger" }, { "BGM_0B", "Desert area" }, { "BGM_0C", "Chaos area 1" },
+    { "BGM_0D", "Boss Demo" }, { "BGM_0E", "Chaos area 2" }, { "BGM_16", "Winning" }, { "BGM_19", "Ending 1" },
+    { "BGM_1A", "Ending 2" }, { "BGM_1B", "Ending 3" }, { "BGM_1C", "Staff Roll" }, { "BGM_12", "Suddendeath" },
+    { "BGM_17", "Lose 1" }, { "BGM_18", "Lose 2" }, { "BGM_13", "Continue" }, { "BGM_14", "Game Over" },
+    { "BGM_24", "Extra Stage 1" }, { "BGM_25", "Extra Stage 2" }, { "BGM_1E", "Extra Stage 3" },
+    { "BGM_23", "Adventure" }, { "BGM_1D", "Item Shop" }, { "NET", "Network" },
+    { NULL, NULL } };
+/* Homeworld: its port's music program lists the streams of HW_Music.wxd by their place. The titles of Paul
+ * Ruskay's soundtrack CD (1999), which names a mission's music by the mission and a place, for the streams
+ * the engine plays in those missions (SoundMusic.h); mission 3's is Barber's Adagio for Strings in its choral
+ * setting. The others by where they play: the cutscenes in the missions, the drawn scenes between them */
+static const mname N_HOMEWORLD[] = {
+    { "Track 30", "Opening" }, { "Track 11", "Mission 1: Kharak System" }, { "Track 01", "Mission 2: Great Wastelands" },
+    { "Track 12", "Mission 3: Adagio for Strings" }, { "Track 02", "Mission 5: Garden View" },
+    { "Track 03", "Mission 6: Diamond Shoals" }, { "Track 04", "Mission 7: Garden of Kadesh" },
+    { "Track 05", "Mission 9: Whispering Ocean" }, { "Track 06", "Mission 10: Super Nova Station" },
+    { "Track 07", "Missions 11 and 15" }, { "Track 08", "Mission 13: Ship Graveyard" },
+    { "Track 09", "Mission 14: Bridge of Sighs" }, { "Track 10", "Tutorial" },
+    { "Track 13", "Turanic Raiders Battle Music" }, { "Track 14", "Turanic Raiders Battle Music (short)" },
+    { "Track 15", "Swarmer Battle Music" }, { "Track 16", "Imperial Battle Music" },
+    { "Track 18", "Cutscene 1 (Kushan)" }, { "Track 19", "Cutscene 1 (Taiidan)" }, { "Track 20", "Cutscene 2" },
+    { "Track 21", "Cutscene 3" }, { "Track 22", "Cutscene 4" }, { "Track 23", "Cutscene 5" },
+    { "Track 24", "Cutscene 6" }, { "Track 25", "Cutscene 7" }, { "Track 26", "Cutscene 8" },
+    { "Track 27", "Cutscene 9" }, { "Track 28", "Cutscene 10" }, { "Track 17", "Cutscene (short)" },
+    { "Track 33", "Before mission 2" }, { "Track 34", "Before mission 3" }, { "Track 35", "Before mission 4" },
+    { "Track 36", "Before mission 5" }, { "Track 37", "Before mission 6" }, { "Track 38", "Before mission 7" },
+    { "Track 39", "Before mission 8" }, { "Track 40", "Before mission 9" }, { "Track 41", "Before mission 10" },
+    { "Track 42", "Before mission 11" }, { "Track 43", "Before mission 12" }, { "Track 44", "Before mission 13" },
+    { "Track 45", "Before mission 14" }, { "Track 46", "Before mission 15" }, { "Track 47", "Before mission 16" },
+    { "Track 48", "Ending" }, { "Track 29", "Credits" },
+    { NULL, NULL } };
+#ifdef PND_OVERLAY
+#include "overlay/music_names_defs.inc"
+#endif
+static const struct { const char *id; const mname *names; int flags; } NAMES[] = {
+    { "quake", N_QUAKE, 0 },
+    { "q2", N_Q2, 0 },
+    { "reckoning", N_RECKONING, 0 },
+    { "groundzero", N_GROUNDZERO, 0 },
+    { "q3", N_Q3, 0 },
+    { "teamarena", N_TEAMARENA, 0 },
+    { "glexcess", N_GLEXCESS, MN_ORDER },
+    { "doom", N_DOOM, 0 },
+    { "doom2", N_DOOM2, 0 },
+    { "tnt", N_TNT, 0 },
+    { "plutonia", N_PLUTONIA, 0 },
+    { "heretic", N_HERETIC, 0 },
+    { "duke3d", N_DUKE3D, 0 },
+    { "th06", N_TH06, 0 },
+    { "th07", N_TH07, MN_ORDER },
+    { "cavestory", N_CAVESTORY, MN_ORDER },
+    { "openlara", N_OPENLARA, 0 },
+    { "darkforces", N_DARKFORCES, MN_ORDER },
+    { "tyrian", N_TYRIAN, 0 },
+    { "super-geometry-dust", N_SGD, MN_ORDER | MN_ONLY },
+    { "ikaruga", N_IKARUGA, 0 },
+    { "underdefeat", N_UNDERDEFEAT, 0 },
+    { "chaosfield", N_CHAOSFIELD, MN_ORDER },
+    { "borderdown", N_BORDERDOWN, MN_ORDER | MN_ONLY },
+    { "powerstone2", N_POWERSTONE2, MN_ORDER | MN_ONLY },
+    { "crazytaxi", N_CRAZYTAXI, 0 },
+    { "homeworld", N_HOMEWORLD, MN_ORDER },
+#ifdef PND_OVERLAY
+#include "overlay/music_names_rows.inc"
+#endif
+};
+
+static void music_names(const char *id, ilist *L)
+{
+    for (size_t g = 0; g < sizeof NAMES / sizeof NAMES[0]; g++) {
+        if (strcmp(NAMES[g].id, id))
+            continue;
+        const mname *N = NAMES[g].names;
+        int flags = NAMES[g].flags, o = 0;
+        for (int i = 0; i < L->n; i++) {
+            int k = 0;
+            while (N[k].nm && strcasecmp(N[k].nm, L->v[i].nm))
+                k++;
+            if (N[k].nm)
+                snprintf(L->v[i].t.label, sizeof L->v[i].t.label, "%s", N[k].label);
+            else if (flags & MN_ONLY)
+                continue;
+            if (flags & MN_ORDER)       /* (the ones not named after them, as they came) */
+                snprintf(L->v[i].key, sizeof L->v[i].key, "%04d%04d", N[k].nm ? k : 9999, i);
+            L->v[o++] = L->v[i];
+        }
+        L->n = o;
+        if ((flags & MN_ORDER) && L->n > 1)
+            qsort(L->v, (size_t)L->n, sizeof *L->v, by_key);
+        return;
+    }
+}
 
 int music_known(const char *id)
 {
@@ -914,6 +1635,48 @@ int music_known(const char *id)
         if (!strcmp(SRC[i].id, id))
             return 1;
     return 0;
+}
+
+/* the tracks of one source: kind's scan of the place p (base: Hexen's second WAD, Touhou 7's archive) */
+static void scan_source(const char *kind, const char *p, const char *base, const char *id, int midi_ok, ilist *L)
+{
+    int first = L->n;
+    if (!strcmp(kind, "d"))
+        scan_dir(p, midi_ok, L);
+    else if (!strcmp(kind, "gob") && midi_ok)
+        scan_df(p, L);
+    else if (!strcmp(kind, "sni"))
+        scan_mdk(p, L);
+    else if (!strcmp(kind, "z"))
+        scan_zips(p, midi_ok, L);
+    else if (!strcmp(kind, "wd") && midi_ok)
+        scan_wad(p, 0, L);
+    else if (!strcmp(kind, "wh") && (midi_ok || opl_exe[0]))
+        scan_wad(p, 1, L);
+    else if (!strcmp(kind, "wx") && (midi_ok || opl_exe[0]))
+        scan_hexen(p, base, L);
+    else if (!strcmp(kind, "g"))
+        scan_grp(p, midi_ok, L);
+    else if (!strcmp(kind, "a"))
+        scan_adx(p, id, L);
+    else if (!strcmp(kind, "i"))
+        scan_ika(p, L);
+    else if (!strcmp(kind, "t") && tyr_exe[0])
+        scan_prog(tyr_exe, p, 1, L);
+    else if (!strcmp(kind, "hw") && hw_exe[0])
+        scan_prog(hw_exe, p, 2, L);
+    else if (!strcmp(kind, "afs"))
+        scan_afs(p, L);
+    else if (!strcmp(kind, "gm"))
+        scan_gm(p, L);
+    else if (!strcmp(kind, "th7") && base)
+        scan_th7(p, base, L);
+    else if (!strcmp(kind, "org"))
+        scan_org(p, L);
+    /* Heretic's and Hexen's music as their engine plays it: its OPL player (0.20.0) */
+    if ((!strcmp(kind, "wh") || !strcmp(kind, "wx")) && opl_exe[0])
+        for (int i = first; i < L->n; i++)
+            L->v[i].t.opl = 1;
 }
 
 int music_tracks(const char *dir, const char *id, int midi_ok, mtrack **out)
@@ -939,51 +1702,16 @@ int music_tracks(const char *dir, const char *id, int midi_ok, mtrack **out)
             *plus = 0;
         }
         char p[1024] = "", bp[1024] = "", *s2 = NULL;
-        int found = 0;
-        for (char *alt = strtok_r(place, "|", &s2); alt && !found; alt = strtok_r(NULL, "|", &s2))
-            found = ci_path(dir, alt, p, sizeof p);
-        if (!found || (base[0] && !ci_path(dir, base, bp, sizeof bp)))
+        if (base[0] && !ci_path(dir, base, bp, sizeof bp))
             continue;
+        /* the first alternative that is there and holds music (a folder of music still being made is there
+         * and empty: Abuse's music/fluidr3 before its first piece is done) */
         int first = L.n;
-        if (!strcmp(kind, "d"))
-            scan_dir(p, midi_ok, &L);
-        else if (!strcmp(kind, "gob") && midi_ok)
-            scan_df(p, &L);
-        else if (!strcmp(kind, "sni"))
-            scan_mdk(p, &L);
-        else if (!strcmp(kind, "z"))
-            scan_zips(p, midi_ok, &L);
-        else if (!strcmp(kind, "wd") && midi_ok)
-            scan_wad(p, 0, &L);
-        else if (!strcmp(kind, "wh") && (midi_ok || opl_exe[0]))
-            scan_wad(p, 1, &L);
-        else if (!strcmp(kind, "wx") && (midi_ok || opl_exe[0]))
-            scan_hexen(p, base[0] ? bp : NULL, &L);
-        /* Heretic's and Hexen's music as their engine plays it: its OPL player (0.20.0) */
-        if ((!strcmp(kind, "wh") || !strcmp(kind, "wx")) && opl_exe[0])
-            for (int i = first; i < L.n; i++)
-                L.v[i].t.opl = 1;
-        else if (!strcmp(kind, "g"))
-            scan_grp(p, midi_ok, &L);
-        else if (!strcmp(kind, "a"))
-            scan_adx(p, id, &L);
-        else if (!strcmp(kind, "i"))
-            scan_ika(p, &L);
-        else if (!strcmp(kind, "t") && tyr_exe[0])
-            scan_prog(tyr_exe, p, 1, &L);
+        for (char *alt = strtok_r(place, "|", &s2); alt && L.n == first; alt = strtok_r(NULL, "|", &s2))
+            if (ci_path(dir, alt, p, sizeof p))
+                scan_source(kind, p, base[0] ? bp : NULL, id, midi_ok, &L);
     }
-    if (!strcmp(id, "glexcess")) {
-        for (int i = 0; i < L.n; i++) {
-            const char *b = strrchr(L.v[i].t.path, '/');
-            b = b ? b + 1 : L.v[i].t.path;
-            for (int k = 0; k < (int)(sizeof GLXS_TRACKS / sizeof GLXS_TRACKS[0]); k++)
-                if (!strcasecmp(b, GLXS_TRACKS[k].file)) {
-                    snprintf(L.v[i].t.label, sizeof L.v[i].t.label, "%s", GLXS_TRACKS[k].label);
-                    snprintf(L.v[i].key, sizeof L.v[i].key, "%d %s", k, b);
-                }
-        }
-        qsort(L.v, (size_t)L.n, sizeof *L.v, by_key);
-    }
+    music_names(id, &L);
     if (!L.n) {
         free(L.v);
         return 0;
@@ -1424,8 +2152,8 @@ static SDL_RWops *opl_rw(const mtrack *t, unsigned ms)
     return spawn_rw(argv, 48000, (unsigned)(((unsigned long long)ms * 48 + 48000 + 2048) * 4));
 }
 
-/* Ikaruga's piece through its port's ikaruga-music at 44100 Hz (scan_ika): as long as its list says, or
- * less if it ends first */
+/* Ikaruga's or Under Defeat's piece through its port's music program at 44100 Hz (scan_ika): as long as its
+ * list says, or less if it ends first */
 static SDL_RWops *aica_rw(const mtrack *t)
 {
     char exe[700], num[24], ms[24], fade[24];
@@ -1437,15 +2165,18 @@ static SDL_RWops *aica_rw(const mtrack *t)
     return spawn_rw(argv, 44100, (unsigned)((unsigned long long)t->len * 44100 / 1000 * 4));
 }
 
-/* Tyrian's song through its port's tyrian-music at 48000 Hz (music_set_tyrian): as long as its list says */
+/* Tyrian's song through its port's tyrian-music at 48000 Hz (music_set_tyrian), Homeworld's piece through
+ * its port's homeworld-music at 22050 Hz (music_set_homeworld): as long as its list says */
 static SDL_RWops *tyr_rw(const mtrack *t)
 {
+    char *exe = t->tyr == 2 ? hw_exe : tyr_exe;
+    unsigned rate = t->tyr == 2 ? 22050 : 48000;
     char num[24], ms[24], fade[24];
     snprintf(num, sizeof num, "%lu", t->off);
     snprintf(ms, sizeof ms, "%u", t->len);
     snprintf(fade, sizeof fade, "%u", t->ulen);
-    char *argv[] = { tyr_exe, (char *)t->path, num, ms, fade, NULL };
-    return tyr_exe[0] ? spawn_rw(argv, 48000, (unsigned)((unsigned long long)t->len * 48 * 4)) : NULL;
+    char *argv[] = { exe, (char *)t->path, num, ms, fade, NULL };
+    return exe[0] ? spawn_rw(argv, rate, (unsigned)((unsigned long long)t->len * rate / 1000 * 4)) : NULL;
 }
 
 /* an ADX track (gibletto's ports, 0.21.0) as a WAV of 16-bit stereo at its rate, decoded as the
@@ -1458,6 +2189,7 @@ typedef struct {
     gd *g;                              /* the source: a disc's file, or a file of its own */
     gd_file f;
     FILE *fp;
+    unsigned long base;                 /* where it starts in its file (an AFS archive's entry) */
     unsigned data, ch, rate, total, lbeg, lend;
     int loop, c1, c2;
     int hist[2][2];
@@ -1473,11 +2205,8 @@ static size_t adx_src(adxs *a, uint64_t off, void *buf, size_t n)
 {
     if (a->g)
         return gd_read(a->g, &a->f, off, buf, n);
-    return fseeko(a->fp, (off_t)off, SEEK_SET) == 0 ? fread(buf, 1, n, a->fp) : 0;
+    return fseeko(a->fp, (off_t)(a->base + off), SEEK_SET) == 0 ? fread(buf, 1, n, a->fp) : 0;
 }
-
-static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
-static unsigned be32(const uint8_t *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
 
 /* block B into blk, the prediction going on from the block before (a loop's jump back too, as
  * CRI's player does) */
@@ -1591,8 +2320,10 @@ static SDL_RWops *adx_rw(const mtrack *t)
         a->g = gd_open(t->path);
         a->f.lba = (uint32_t)t->off, a->f.size = t->len;
         ok = a->g != NULL;
-    } else
+    } else {
         ok = (a->fp = fopen(t->path, "rb")) != NULL;
+        a->base = t->kind == MT_RANGE ? t->off : 0;
+    }
     uint8_t h[0x40] = { 0 };
     if (ok)
         ok = adx_src(a, 0, h, sizeof h) >= 0x14;
@@ -1638,22 +2369,214 @@ static SDL_RWops *adx_rw(const mtrack *t)
     return c;
 }
 
+/* ---- music made as the mixer reads it ---------------------------------------------------------
+ * A WAV of 16-bit stereo whose frames a maker gives in order (Touhou 7's sound with its loop, Cave Story's
+ * songs), GEN_BLK at a time. As an ADX track's: the mixer seeks back to the data's start after its look at the
+ * header, and the maker starts over then; a seek forward makes the frames up to it. The last frames from
+ * fade on fade out. */
+#define GEN_BLK 1024
+typedef struct {
+    void *ctx;
+    void (*reset)(void *ctx);
+    void (*make)(void *ctx, int16_t *out, int frames);
+    void (*drop)(void *ctx);
+    uint64_t frames, fade;              /* all of them, the first of the fade (UINT64_MAX none) */
+    uint64_t oframe;                    /* the next the maker gives */
+    int16_t blk[2 * GEN_BLK];           /* the block made last, */
+    uint64_t blk0;                      /* its first frame */
+    int blkn;                           /* and how many it holds, 0 none */
+    Sint64 pos, size;
+    uint8_t head[44];
+} gens;
+
+static Sint64 gn_size(SDL_RWops *c) { return ((gens *)c->hidden.unknown.data1)->size; }
+
+static Sint64 gn_seek(SDL_RWops *c, Sint64 off, int whence)
+{
+    gens *g = c->hidden.unknown.data1;
+    Sint64 p = whence == RW_SEEK_SET ? off : whence == RW_SEEK_CUR ? g->pos + off : g->size + off;
+    g->pos = p < 0 ? 0 : p > g->size ? g->size : p;
+    return g->pos;
+}
+
+static size_t gn_read(SDL_RWops *c, void *ptr, size_t size, size_t num)
+{
+    gens *g = c->hidden.unknown.data1;
+    if (!size)
+        return 0;
+    size_t want = size * num, done = 0;
+    if ((Sint64)want > g->size - g->pos)
+        want = (size_t)(g->size - g->pos);
+    while (done < want) {
+        if (g->pos < 44) {
+            size_t k = (size_t)(44 - g->pos) < want - done ? (size_t)(44 - g->pos) : want - done;
+            memcpy((uint8_t *)ptr + done, g->head + g->pos, k);
+            g->pos += (Sint64)k, done += k;
+            continue;
+        }
+        uint64_t b = (uint64_t)g->pos - 44, fr = b / 4;
+        if (!g->blkn || fr < g->blk0 || fr >= g->blk0 + (uint64_t)g->blkn) {
+            if (fr < g->oframe) {
+                g->reset(g->ctx);
+                g->oframe = 0;
+            }
+            do {
+                uint64_t left = g->frames - g->oframe;
+                int n = left < GEN_BLK ? (int)left : GEN_BLK;
+                if (n <= 0)
+                    break;
+                g->make(g->ctx, g->blk, n);
+                for (int i = 0; i < n; i++) {
+                    uint64_t at = g->oframe + (uint64_t)i;
+                    if (at >= g->fade) {
+                        float k = (float)(g->frames - at) / (float)(g->frames - g->fade);
+                        g->blk[2 * i] = (int16_t)(g->blk[2 * i] * k), g->blk[2 * i + 1] = (int16_t)(g->blk[2 * i + 1] * k);
+                    }
+                }
+                g->blk0 = g->oframe, g->blkn = n, g->oframe += (uint64_t)n;
+            } while (fr >= g->blk0 + (uint64_t)g->blkn);
+            if (!g->blkn || fr < g->blk0 || fr >= g->blk0 + (uint64_t)g->blkn)
+                break;
+        }
+        size_t o = (size_t)(b - g->blk0 * 4), k = (size_t)g->blkn * 4 - o;
+        if (k > want - done)
+            k = want - done;
+        memcpy((uint8_t *)ptr + done, (const uint8_t *)g->blk + o, k);
+        g->pos += (Sint64)k, done += k;
+    }
+    return done / size;
+}
+
+static int gn_close(SDL_RWops *c)
+{
+    gens *g = c->hidden.unknown.data1;
+    g->drop(g->ctx);
+    free(g);
+    SDL_FreeRW(c);
+    return 0;
+}
+
+/* the frames of a maker as a WAV at rate (ctx is the maker's, dropped with the stream or here when there is none) */
+static SDL_RWops *gen_rw(void *ctx, void (*reset)(void *), void (*make)(void *, int16_t *, int), void (*drop)(void *),
+                         unsigned rate, uint64_t frames, uint64_t fade)
+{
+    SDL_RWops *c = frames && frames * 4 <= 0x7FFF0000u ? SDL_AllocRW() : NULL;
+    gens *g = c ? calloc(1, sizeof *g) : NULL;
+    if (!g) {
+        if (c)
+            SDL_FreeRW(c);
+        drop(ctx);
+        return NULL;
+    }
+    g->ctx = ctx, g->reset = reset, g->make = make, g->drop = drop, g->frames = frames, g->fade = fade;
+    unsigned data = (unsigned)(frames * 4);
+    static const uint8_t HEAD[44] = { 'R', 'I', 'F', 'F', 0, 0, 0, 0, 'W', 'A', 'V', 'E', 'f', 'm', 't', ' ', 16, 0, 0, 0,
+                                      1, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 16, 0, 'd', 'a', 't', 'a', 0, 0, 0, 0 };
+    memcpy(g->head, HEAD, 44);
+    put32(g->head + 4, 36 + data);
+    put32(g->head + 24, rate);
+    put32(g->head + 28, rate * 4);
+    put32(g->head + 40, data);
+    g->size = 44 + (Sint64)data;
+    reset(ctx);
+    c->size = gn_size, c->seek = gn_seek, c->read = gn_read, c->write = rg_write, c->close = gn_close;
+    c->type = SDL_RWOPS_UNKNOWN;
+    c->hidden.unknown.data1 = g;
+    return c;
+}
+
+/* plain sound in a file (Touhou 7's thbgm.dat), played as an ADX track is: the whole once, and one with a loop
+ * to its end, its loop once more and GEN_FADE_S more of it fading out */
+#define GEN_FADE_S 8
+typedef struct {
+    FILE *f;
+    unsigned long start;
+    uint64_t total, intro, at;          /* its frames, those before the loop, the next one */
+    int loop;
+} pcml;
+
+static void pc_reset(void *ctx) { ((pcml *)ctx)->at = 0; }
+
+static void pc_make(void *ctx, int16_t *out, int frames)
+{
+    pcml *p = ctx;
+    while (frames > 0) {
+        uint64_t src = p->at, run = p->total > p->at ? p->total - p->at : 0;
+        if (p->at >= p->total && p->loop) {
+            uint64_t in = (p->at - p->total) % (p->total - p->intro);
+            src = p->intro + in, run = p->total - p->intro - in;
+        }
+        int n = run < (uint64_t)frames ? (int)run : frames;
+        size_t got = n > 0 && fseeko(p->f, (off_t)(p->start + src * 4), SEEK_SET) == 0 ? fread(out, 4, (size_t)n, p->f) : 0;
+        if (n <= 0 || got < (size_t)n) {        /* past its end, or the file is short: silence */
+            memset(out + 2 * got, 0, ((size_t)frames - got) * 4);
+            p->at += (uint64_t)frames;
+            return;
+        }
+        out += 2 * n, frames -= n, p->at += (uint64_t)n;
+    }
+}
+
+static void pc_drop(void *ctx)
+{
+    pcml *p = ctx;
+    if (p->f)
+        fclose(p->f);
+    free(p);
+}
+
+static SDL_RWops *pcm_rw(const mtrack *t)
+{
+    pcml *p = calloc(1, sizeof *p);
+    if (!p || !(p->f = fopen(t->path, "rb"))) {
+        free(p);
+        return NULL;
+    }
+    p->start = t->off, p->total = t->len / 4, p->intro = t->ulen / 4;
+    p->loop = p->intro < p->total && p->total - p->intro >= 44100;
+    uint64_t frames = p->loop ? p->total + (p->total - p->intro) + GEN_FADE_S * 44100u : p->total;
+    return gen_rw(p, pc_reset, pc_make, pc_drop, 44100, frames, p->loop ? frames - GEN_FADE_S * 44100u : UINT64_MAX);
+}
+
+/* Cave Story's song (organya.h), played the same way: with its loop once more and a fade */
+static void og_reset(void *ctx) { org_reset(ctx); }
+static void og_make(void *ctx, int16_t *out, int frames) { org_make(ctx, out, frames); }
+static void og_drop(void *ctx) { org_free(ctx); }
+
+static SDL_RWops *org_rw(const mtrack *t)
+{
+    org_song *s = org_load(t->path);
+    if (!s)
+        return NULL;
+    uint64_t frames = org_frames(s, GEN_FADE_S * ORG_RATE);
+    return gen_rw(s, og_reset, og_make, og_drop, ORG_RATE, frames,
+                  s->loops ? frames - (uint64_t)GEN_FADE_S * ORG_RATE : UINT64_MAX);
+}
+
 /* the track opened for playing; *mem the bytes it plays from, freed after it (NULL: its file) */
 static Mix_Music *open_track(const mtrack *t, void **mem, char *err, size_t en)
 {
     *mem = NULL;
+    if (t->org || t->pcm) {
+        SDL_RWops *rw = t->org ? org_rw(t) : pcm_rw(t);
+        Mix_Music *m = rw ? xLoadMUS_RW(rw, 1) : NULL;
+        if (!m)
+            snprintf(err, en, "%s", rw ? SDL_GetError() : "Couldn't read the music");
+        return m;
+    }
     if (t->aica) {
         SDL_RWops *rw = aica_rw(t);
         Mix_Music *m = rw ? xLoadMUS_RW(rw, 1) : NULL;
         if (!m)
-            snprintf(err, en, "%s", rw ? SDL_GetError() : "Couldn't start Ikaruga's music player");
+            snprintf(err, en, "%s", rw ? SDL_GetError() : "Couldn't start the game's music player");
         return m;
     }
     if (t->tyr) {
         SDL_RWops *rw = tyr_rw(t);
         Mix_Music *m = rw ? xLoadMUS_RW(rw, 1) : NULL;
         if (!m)
-            snprintf(err, en, "%s", rw ? SDL_GetError() : "Couldn't start Tyrian's music player");
+            snprintf(err, en, "%s", rw ? SDL_GetError() : t->tyr == 2 ? "Couldn't start Homeworld's music player"
+                                                                         : "Couldn't start Tyrian's music player");
         return m;
     }
     if (t->adx) {
@@ -1777,6 +2700,27 @@ static char dev_cfg[600];
 static Mix_Music *ld_m, *cur;
 static void *ld_mem, *cur_mem;
 static int pend, cancel;
+
+/* a title the list can show: UTF-8, and no writing the list's font has no letters for (Touhou 6's WAV files
+ * carry their Japanese titles in the encoding of the game's time, which is neither) */
+static int showable(const char *t)
+{
+    const unsigned char *p = (const unsigned char *)t;
+    while (*p) {
+        unsigned c = *p, n = c < 0x80 ? 0 : (c & 0xE0) == 0xC0 ? 1 : (c & 0xF0) == 0xE0 ? 2 : (c & 0xF8) == 0xF0 ? 3 : 9;
+        if (n == 9 || c < 0x20)
+            return 0;
+        c = n == 0 ? c : n == 1 ? c & 0x1F : n == 2 ? c & 0x0F : c & 0x07;
+        for (p++; n; n--, p++) {
+            if ((*p & 0xC0) != 0x80)
+                return 0;
+            c = c << 6 | (*p & 0x3F);
+        }
+        if (c >= 0x2E80)
+            return 0;
+    }
+    return 1;
+}
 
 /* a title that only counts: GOG's "AudioTrack 02", "Track 5" (the list says as much) */
 static int numbered(const char *t)
@@ -1927,7 +2871,15 @@ void music_tick(void)
         }
         cur = ld_m, cur_mem = ld_mem, ld_m = NULL, ld_mem = NULL;
         const char *tt = xGetMusicTitle ? xGetMusicTitle(cur) : NULL;
-        snprintf(title, sizeof title, "%s", tt && !numbered(tt) ? tt : "");
+        /* (not a title that the list's name already says, whole or as a part of it) */
+        snprintf(title, sizeof title, "%s", tt && !numbered(tt) && showable(tt) ? tt : "");
+        for (size_t n = strlen(title); n && title[n - 1] == ' '; n--)
+            title[n - 1] = 0;
+        for (const char *l = ld_t.label; title[0] && *l; l++)
+            if (!strncasecmp(l, title, strlen(title))) {
+                title[0] = 0;
+                break;
+            }
         atomic_store(&fin, 0);
         fading = 0;
         /* MIDI through Timidity at half the mixer's volume (0.22.2): at the whole one its loud parts

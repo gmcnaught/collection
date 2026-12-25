@@ -9,7 +9,7 @@ core needs. Read it before adding a title that does not draw through the GL driv
 |---|---|---|---|---|
 | Pinedra GPU, the GL core | `PNDR` | `pinedra/config/Pinedra Collection.rbf`, and `config/cores/Pinedra Collection 125 MHz.rbf` | Programs through the GL driver, `libGL.so.1` | Every title but the ones below |
 | Pinedra GPU with the OpenGL ES 2 profile | `PES2` | `pinedra/es2core/Pinedra ES2.rbf`, and `Pinedra ES2 100 MHz.rbf` beside it | Programs through Mesa with the profile's driver, `pinedra/es2core/lib`: OpenGL ES 2.0 and 1.1, desktop OpenGL 2.1 | Maldita Castilla |
-| Pinedra SPEC VR2 | `PVR2` | `pinedra/vr2core/Pinedra SPEC VR2.rbf` | A game's own program that writes the Dreamcast's and NAOMI's graphics chip's commands. No driver | Crazy Taxi, Giga Wing 2, Zero Gunner 2, Chaos Field, MechWarrior 2, and Ikaruga and Under Defeat, which have a MiSTer main program of their own |
+| Pinedra SPEC VR2 | `PVR2` | `pinedra/vr2core/Pinedra SPEC VR2.rbf` | A game's own program that writes the Dreamcast's and NAOMI's graphics chip's commands. No driver | Crazy Taxi, Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Chaos Field, Border Down, Power Stone 2, MechWarrior 2, and Ikaruga and Under Defeat, which have a MiSTer main program of their own |
 
 The GL core is shared: every game on it loads the same file under the game's own name, the shortcut's
 `<setname>`, `p_` and the game's name. A title on another core loads that core's file under its own name
@@ -51,7 +51,7 @@ titles. `ports/vr2core` is the one to copy.
   `WORKDIR/FOLDER-mister/`. Nothing is compiled here. `VERSION` is the core's own version.
 - **It may hold what the core brings for itself.** The SPEC VR2 core's folder also holds its adjust
   program (below, "A setting that is a core's own"), pinned in the same recipe. The ES2 profile's folder also holds
-  its driver, Mesa's libraries, which every title on that core draws through.
+  its driver, Mesa's libraries, which every title on that core draws through, and its start animation's program.
 
 ## What the daemon does at a core load
 
@@ -98,8 +98,8 @@ works only for a program that draws through that driver.
 | Resolution, 640 x 240 | `pnd_w`, `pnd_h`, `PND_240P` | Yes | `PND_240P` yes. The window's size is the start script's to pass on | No: the game's own 640 x 480 |
 | Vertical sync, Frame rate | `PND_VSYNC`, `PND_HZ` | Yes | Yes | No |
 | Textures, Mipmaps | `PND_TEX16`, `PND_MIPMAPS` | Yes | No | No |
-| Performance overlay | The driver reads `all.cfg`'s `overlay=` | Yes | Yes | A port's own, where it has one: both versions of Crazy Taxi, Giga Wing 2 and Zero Gunner 2 read the setting themselves. Chaos Field and MechWarrior 2 show none |
-| Start animation | The driver plays it. `PND_SPLASH=0` turns it off | Yes | No animation | The core's, off with the setting: Crazy Taxi's ports play it themselves, for a port without it the start script runs `vr2core/splash` before the program |
+| Performance overlay | The driver reads `all.cfg`'s `overlay=` | Yes | Yes | A port's own, where it has one: both versions of Crazy Taxi, Giga Wing 2, Zero Gunner 2, KOF Neowave and Virtua Tennis 2 read the setting themselves. Chaos Field, Border Down and MechWarrior 2 show none |
+| Start animation | The driver plays it. `PND_SPLASH=0` turns it off | Yes | The core's program, `es2core/splash`, which the start script runs before the title's own. Off with the setting | The core's, off with the setting: Crazy Taxi's ports play it themselves, for a port without it the start script runs `vr2core/splash` before the program |
 | TV game mode | The driver reads `all.cfg`'s `tv_game=` | Yes | Yes | No |
 | Processor clock | The GL driver reads `all.cfg`'s `cpu_mhz=` | Yes | Yes: its driver reads it too | The start script sets it (`crazytaxi/run.sh`) |
 | GPU clock | Which core file the shortcut loads | Yes | Yes, without the trial | No. The core has a clock of its own: GPU clock (SPEC VR2) |
@@ -115,7 +115,7 @@ A setting that does not reach a title's core must not look as if it did: see the
 `config.c` decides a game's settings rows by its kind (`nset`, `set_at`). A game on the shared core
 gets the common rows, Resolution, Vertical sync, Show FPS and Frame rate, then its own. A game on the
 SPEC VR2 core gets its Version row where it has two versions, Analog video and the rows its own
-program reads (Chaos Field's NAOMI BIOS), nothing else (`vr2_game`), because none of the common rows
+program reads (Chaos Field's and Border Down's NAOMI BIOS), nothing else (`vr2_game`), because none of the common rows
 reach it. Ikaruga and Under Defeat, on the same core with a main program of their own, have the rows
 of `main_rows`.
 
@@ -173,6 +173,7 @@ Its first title is Maldita Castilla (`ports/maldita`). The core and its driver a
 - A title on it gets the shared core's common rows (Resolution, Analog video, Vertical sync, Show FPS, Frame rate),
   which its driver honours, but no Textures row (`config.c`, `set_own`). Maldita Castilla has no Vertical sync and
   Frame rate rows either (`paced_game`): its logic takes one step a picture, so both would change its speed.
-- The driver has no start animation.
+- The driver has no start animation. The core's folder has it as a program, `splash`, which a title's start script
+  runs before its own (`ports/maldita/run.sh`).
 - The runtime's SDL2 makes a program's context through EGL when this core is loaded. Maldita Castilla makes its own
   and takes only the gamepad and the sound from SDL.

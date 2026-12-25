@@ -6,7 +6,11 @@
  * II's games, Tomb Raider), the music/ folder inside a game's zip archives (Quake III's and Team
  * Arena's .pk3), the music lumps of the Doom engine's WADs (MUS, which music.c turns into MIDI, or
  * MIDI) and Duke Nukem 3D's .MID files in its GRP. MIDI plays through SDL2_mixer's Timidity with the
- * instruments in pinedra/timidity (installed with Doom, Hexen or Duke Nukem 3D). */
+ * instruments in pinedra/timidity (installed with Doom, Hexen or Duke Nukem 3D). Single games' own
+ * formats too: a Dreamcast disc's CRI ADX songs, alone or in an AFS archive, GameMaker's game.droid,
+ * Touhou 7's thbgm.dat, Cave Story's Organya songs (organya.h).
+ *
+ * The list shows a track by its title where the piece has one (music.c's titles' tables). */
 #ifndef PND_MUSIC_H
 #define PND_MUSIC_H
 
@@ -24,19 +28,28 @@ typedef struct {
     unsigned char fmt;                  /* an audio file's MF_* by its name (music_format) */
     unsigned char aica;                 /* Ikaruga's music, played by its port's ikaruga-music (the game's own
                                          * sound driver on the arcade's sound chip, emulated): path the disc's
-                                         * folder, off the piece's number, len its length, ulen its fade (ms) */
+                                         * folder, off the piece's number, len its length, ulen its fade (ms).
+                                         * 2: Under Defeat's, which its port's underdefeat-music plays the same
+                                         * way from the disc's ADX files */
     unsigned char tyr;                  /* Tyrian's music, played by its port's tyrian-music (OpenTyrian's player on
                                          * its OPL emulator): path the game's music.mus, off the song's number,
-                                         * len its length, ulen its fade (ms) */
+                                         * len its length, ulen its fade (ms). 2: Homeworld's, which its port's
+                                         * homeworld-music plays the same way from the game's HW_Music.wxd (the
+                                         * engine's own decoder) */
+    unsigned char pcm;                  /* sound without a header, 16-bit stereo at 44100 Hz (Touhou 7's
+                                         * thbgm.dat): off and len its bytes in the file, ulen those before its
+                                         * loop */
+    unsigned char org;                  /* Cave Story's song (path its .org), made by music.c's Organya player */
 } mtrack;
 
 /* what a track holds, as the list's tag names it (0.24.5): Ogg Vorbis, MP3, WAV, MIDI (Doom's MUS too,
  * which plays as MIDI), CRI ADX, OPL for Heretic's and Hexen's MUS through their engine's player and
- * Tyrian's songs through OpenTyrian's, and AICA for Ikaruga's sequences on the arcade's sound chip */
-enum { MF_NONE, MF_OGG, MF_MP3, MF_WAV, MF_MIDI, MF_ADX, MF_OPL, MF_AICA, MF_N };
+ * Tyrian's songs through OpenTyrian's, AICA for Ikaruga's sequences on the arcade's sound chip, and ORG for
+ * Cave Story's Organya songs */
+enum { MF_NONE, MF_OGG, MF_MP3, MF_WAV, MF_MIDI, MF_ADX, MF_OPL, MF_AICA, MF_ORG, MF_WXD, MF_N };
 /* the track's MF_* */
 int music_format(const mtrack *t);
-/* an MF_*'s tag: "OGG", "MP3", "WAV", "MIDI", "ADX", "OPL", "AICA", "" for MF_NONE */
+/* an MF_*'s tag: "OGG", "MP3", "WAV", "MIDI", "ADX", "OPL", "AICA", "ORG", "WXD", "" for MF_NONE */
 const char *music_format_name(int f);
 
 /* the tracks of the game ID whose files lie in DIR (its data folder), in the game's order; MIDI ones
@@ -50,6 +63,9 @@ void music_set_opl(const char *exe);
 /* the program Tyrian's songs play through (ports/tyrian/tyrian-music.c, beside the engine), "" or NULL none
  * (no Tyrian music then). Set before music_tracks */
 void music_set_tyrian(const char *exe);
+/* the program Homeworld's music plays through (ports/homeworld/homeworld-music.c, beside the engine), "" or
+ * NULL none (no Homeworld music then). Set before music_tracks */
+void music_set_homeworld(const char *exe);
 
 /* the player: one track at a time, read and opened in a thread, then played once */
 enum { MS_IDLE, MS_LOADING, MS_PLAYING, MS_PAUSED, MS_FAILED };

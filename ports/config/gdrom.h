@@ -19,6 +19,9 @@ typedef struct {
  * 2352-byte sectors or 2048), an .iso of that track, or the disc's files themselves (1ST_READ.BIN);
  * NULL for none or a .chd alone (compressed: not read here) */
 gd *gd_open(const char *dir);
+/* the folder DIR as a disc's files, whatever it holds (an arcade GD-ROM's files have no 1ST_READ.BIN); NULL
+ * when it is no folder */
+gd *gd_files(const char *dir);
 void gd_close(gd *g);
 /* the file PATH ("DPWWW/TITLE.GIF", '/' between, any case); 1 when it is there */
 int gd_find(gd *g, const char *path, gd_file *f);

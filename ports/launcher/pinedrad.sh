@@ -92,7 +92,14 @@ LOCK=/tmp/pinedrad.lock
 # (with "plain" when it took CRs or a BOM out), or nothing when the file was right.
 STARTUP=${PND_STARTUP:-/media/fat/linux/user-startup.sh}
 STARTUP_CMT='# Pinedra GPU: starts Pinedra Collection and its games when their core loads (one instance)'
-STARTUP_LINE='[ -e /media/fat/pinedra/pinedrad.sh ] && /media/fat/pinedra/pinedrad.sh # Pinedra GPU'
+# The line waits for the daemon's file, in the background: with Pinedra's folder on a network drive (a share or a
+# drive mounted over /media/fat/pinedra by a later line of the same file, once the network is up) the file is not
+# there yet when the boot comes by, the old line ("[ -e FILE ] && FILE") then started nothing, and a Pinedra core
+# loaded from the menu stayed black until the daemon was started by hand. It looks once a second, for ten minutes
+# at most; with the file there it starts the daemon at once, as before. The boot is not held up either way, and
+# the waiting shell keeps none of the boot's output open (a reader of it would wait as long). The daemon started
+# late finds the core that is loaded by then (mode=start below), so a black Pinedra Collection comes up by itself.
+STARTUP_LINE='( n=0; until [ -e /media/fat/pinedra/pinedrad.sh ]; do [ $n -lt 600 ] || exit 0; n=$((n + 1)); sleep 1; done; /media/fat/pinedra/pinedrad.sh ) > /dev/null 2>&1 & # Pinedra GPU'
 startup_fix() {
     local mode=$1 f=$STARTUP plain= bom
     bom=$(printf '\357\273\277')
@@ -957,7 +964,7 @@ up() { local u; read -r u _ < /proc/uptime; echo "$u"; }
 since() { awk -v a="$1" -v b="$(up)" 'BEGIN { printf "%.1f", b - a }'; }
 keeps_bit() { case "$(stat -f -c %t "$PND" 2> /dev/null)" in 2011bab0 | 4d44) return 1 ;; esac; return 0; }
 if keeps_bit; then
-    _pnd_x="quakespasm quake2 ioquake3 OpenLara eduke32 prboom-plus pinedra-config innoextract lha 7zr cdrip mdk darkforces-mister pilotwings64 crzytaxi crazytaxi-dc gw2 zg2 chaosfield-vr2 chaosfield-naomi-vr2 chaosfield-test-vr2 gmloader mw2"
+    _pnd_x="quakespasm quake2 ioquake3 OpenLara eduke32 prboom-plus pinedra-config innoextract lha 7zr cdrip mdk darkforces-mister pilotwings64 crzytaxi crazytaxi-dc gw2 zg2 kofnw vt2 chaosfield-vr2 chaosfield-naomi-vr2 chaosfield-test-vr2 borderdown-vr2 borderdown-naomi-vr2 powerstone2 gmloader mw2"
     [ -f "$PND/overlay/executables" ] && _pnd_x="$_pnd_x $(cat "$PND/overlay/executables")"
     _pnd_f=
     for _pnd_n in $_pnd_x; do _pnd_f="$_pnd_f -o -name $_pnd_n"; done

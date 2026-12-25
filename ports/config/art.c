@@ -1099,8 +1099,19 @@ static const recipe RECIPES[] = {
     { "gigawing2@thumb", SP_NONE, { { "", "gigawing2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Zero Gunner 2 (Tourniquet's port for the SPEC VR2 core): as Giga Wing 2 */
     { "zerogunner2@thumb", SP_NONE, { { "", "zerogunner2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* KOF Neowave (Tourniquet's port for the SPEC VR2 core): as Giga Wing 2 */
+    { "kofneowave@thumb", SP_NONE, { { "", "kofneowave.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Chaos Field (hust's port for the SPEC VR2 core): its title screen, whole, as Crazy Taxi's */
     { "chaosfield@thumb", SP_NONE, { { "", "chaosfield.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* Virtua Tennis 2 (Tourniquet's port for the SPEC VR2 core): as Giga Wing 2 */
+    { "virtuatennis2@thumb", SP_NONE, { { "", "virtuatennis2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* Border Down (hust's port for the SPEC VR2 core): as Chaos Field */
+    { "borderdown@thumb", SP_NONE, { { "", "borderdown.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* Power Stone 2 (kimchiman52's port for the SPEC VR2 core): the game's logo, from its web pages' title picture on
+     * the disc (DPWWW/GIF/TITLE.GIF, 250 x 175, its "HOME PAGE" line below cut off), in the disc's files prepare.sh
+     * takes out */
+    { "powerstone2", SP_NONE, { { "", "data/DPWWW/GIF/TITLE.GIF", K_PIC, NULL, NULL, { 0.0f, 0.0f, 1.0f, 0.77f }, WHOLE,
+                FIT_CONTAIN } } },
     /* MechWarrior 2 (ports/mw2): its title screen, as Crazy Taxi's. The game's own pictures are in its CD's image */
     { "mw2@thumb", SP_NONE, { { "", "mw2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Homeworld: one of the game's own screenshots, the Mothership with a fighter wing (Homeworld.big's
@@ -1166,6 +1177,8 @@ const char *art_thumb(const char *id)
                        "Giga%20Wing%202.png" },
         { "zerogunner2", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
                          "Zero%20Gunner%202.png" },
+        { "kofneowave", "https://raw.githubusercontent.com/libretro-thumbnails/Atomiswave/master/Named_Titles/"
+                        "The%20King%20of%20Fighters%20Neowave.png" },
         { "chaosfield", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
                         "Chaos%20Field%20%28Japan%29%20%28GDL-0025%29.png" },
         { "mw2", "https://raw.githubusercontent.com/libretro-thumbnails/DOS/master/Named_Titles/"
@@ -1173,6 +1186,10 @@ const char *art_thumb(const char *id)
         { "mdk", "https://raw.githubusercontent.com/libretro-thumbnails/DOS/master/Named_Titles/MDK.png" },
         { "darkforces", "https://raw.githubusercontent.com/libretro-thumbnails/DOS/master/Named_Titles/"
                         "Star%20Wars_%20Dark%20Forces.png" },
+        { "virtuatennis2", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
+                           "Virtua%20Tennis%202%20_%20Power%20Smash%202%20%28Rev%20A%29%20%28GDS-0015A%29.png" },
+        { "borderdown", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
+                        "Border%20Down%20%28Rev%20A%29%20%28GDL-0023A%29.png" },
     };
     for (size_t i = 0; i < sizeof T / sizeof T[0]; i++)
         if (!strcmp(T[i].id, id))

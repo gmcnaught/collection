@@ -2,7 +2,7 @@
 # run.sh - Pinedra Collection's host tests, on a PC with a C compiler (CC, cc without): the Frame rate's and
 # the Resolution's offers (hztest, restest), GitHub's answers for a latest release (ghreltest), the background
 # check's reading of /proc (bgtest), the fade bands' cuts (fadetest), the dates that bring a theme (seasontest), a screen on its side (turntest), the add-on lists (addons_test), the install rules for GOG's
-# Heretic + Hexen (hh_install), Tomb Raider's (openlara_install) and Homeworld's (homeworld_install), Crazy Taxi's two (crazytaxi_install), Giga Wing 2's (gigawing2_install), Zero Gunner 2's (zerogunner2_install), Chaos Field's (chaosfield_install), MechWarrior 2's (mw2_install) and Maldita Castilla's (maldita_install), a game's program from its own repository's release (pinned), a game's start that waits for the engine at work on it (pins) and the game's files made after the install (prepare), the daemon's error screen for a game on a core of its own (start_failed), the ini file that names Pinedra's database (engine_db), the language asked of innoextract (gog_language), the daemon's reading of a core's interface level (core_interface), the tag it takes off the control block when MiSTer's menu comes (tag_off), its trial of the 125 MHz core (gpu_trial), the screenshots it replaces with the core's picture (shots), its analog word with the SPEC VR2 core's picture width (position), the picture formats and their scaling (artfmt, scaletest, which need stb: STB=DIR with
+# Heretic + Hexen (hh_install), Tomb Raider's (openlara_install) and Homeworld's (homeworld_install), Crazy Taxi's two (crazytaxi_install), Giga Wing 2's (gigawing2_install), Zero Gunner 2's (zerogunner2_install), KOF Neowave's (kofneowave_install), Chaos Field's (chaosfield_install), Border Down's (borderdown_install), Virtua Tennis 2's (virtuatennis2_install), Power Stone 2's (powerstone2_install), MechWarrior 2's (mw2_install) and Maldita Castilla's (maldita_install), a game's program from its own repository's release (pinned), a game's start that waits for the engine at work on it (pins) and the game's files made after the install (prepare), the daemon's error screen for a game on a core of its own (start_failed), the ini file that names Pinedra's database (engine_db), the language asked of innoextract (gog_language), the daemon's reading of a core's interface level (core_interface), the tag it takes off the control block when MiSTer's menu comes (tag_off), its trial of the 125 MHz core (gpu_trial), the screenshots it replaces with the core's picture (shots), its analog word with the SPEC VR2 core's picture width (position), the picture formats and their scaling (artfmt, scaletest, which need stb: STB=DIR with
 # stb_image.h and stb_image_write.h, else a checkout at build.sh's pin, which needs git). Status 0 when
 # every test passes.
 #
@@ -39,7 +39,11 @@ run darkforces_install bash tests/darkforces_install.sh
 run crazytaxi_install bash tests/crazytaxi_install.sh
 run gigawing2_install bash tests/gigawing2_install.sh
 run zerogunner2_install bash tests/zerogunner2_install.sh
+run kofneowave_install bash tests/kofneowave_install.sh
 run chaosfield_install bash tests/chaosfield_install.sh
+run virtuatennis2_install bash tests/virtuatennis2_install.sh
+run borderdown_install bash tests/borderdown_install.sh
+run powerstone2_install bash tests/powerstone2_install.sh
 run mw2_install bash tests/mw2_install.sh
 run pilotwings64_install bash tests/pilotwings64_install.sh
 run pilotwings64_display sh ../pilotwings64/test-display.sh
@@ -55,6 +59,7 @@ run gpu_trial bash tests/gpu_trial.sh
 run start_failed bash tests/start_failed.sh
 run shots bash tests/shots.sh
 run engine_db bash tests/engine_db.sh
+run startup_line bash tests/startup_line.sh
 if [ -z "${STB:-}" ]; then
     pin=$(sed -n 's/^STB=\([0-9a-f]*\).*/\1/p' build.sh)
     git clone -q https://github.com/nothings/stb.git "$T/stb" && git -C "$T/stb" checkout -q "$pin" && STB=$T/stb

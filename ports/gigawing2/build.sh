@@ -25,8 +25,8 @@ pin() {
     echo "$4  $W/$3" | sha256sum -c --quiet
     echo "$url $4 $(wc -c < "$W/$3") unpack $1" >> "$O/source.txt"
 }
-pin port 1.0.0 gigawing2-collection-1.0.0.tar.gz \
-    cc16db590465506567292a3d3bedc41a24ef67242711bc5273e883de602c9fc3
+pin port 1.0.1 gigawing2-collection-1.0.1.tar.gz \
+    b6fa550be8bf8cf94642cf078abecf9b22a4487fb7bca57b78697e77f1335bb4
 cp "$HERE/VERSION" "$O/VERSION"
 install -m 755 "$HERE/run.sh" "$O/run.sh"
 install -m 755 "$HERE/prepare.sh" "$O/prepare.sh"

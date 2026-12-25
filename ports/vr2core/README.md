@@ -34,6 +34,11 @@ choice into the titles' settings files (`config/NAME.CFG`, the option word's bit
 program gives the core at its load. Under those titles the OSD does not show the line (from core 0.2.2 on): the
 daemon's word that hides the analog video lines takes it out too, so that the clock has one place.
 
+From core 0.2.3 on, with `vga_mode=subcarrier` in `MiSTer.ini` the core puts the colour carrier on the vertical
+sync pin, for a board that makes composite and S-Video with an encoder chip of its own (the SuperStation One, where
+that is the default): the picture there was black and white before. With every other `vga_mode` the pins are as
+they were.
+
 ## The picture's width on a CRT
 
 Pinedra Collection's CRT visible area is made by the driver, which this core's games do not draw through: they

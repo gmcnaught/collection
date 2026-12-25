@@ -3,6 +3,35 @@ after an update and on its About page (ports/config/README.md, "What's new"). A 
 an ISO date and nothing else starts a release's entry, the newest first; the line right below it
 is the entry's title, then paragraphs and "- " items, in plain ASCII. Nothing above the first date is shown.
 
+2026-12-25
+Fixes for Virtua Tennis 2 and Giga Wing 2
+
+- Virtua Tennis 2 now finds the key file in vtennis2.zip whatever it is called there. Some sets name it 317-0318-exp.pic or keep it in a folder inside the zip, and the game then stopped with "vtennis2.zip has no 317-0318-com.pic". Thanks to Tourniquet.
+- If it still says so after this update, your vtennis2.zip is packed in a way the game cannot read, with zstd for example. Unpack the .pic file from it, make an ordinary zip with just that file and name it vtennis2.zip. Put it into the game's folder (games/pinedra/virtuatennis2) in place of the old one, then start the game again.
+- Giga Wing 2: the music no longer stops when a tune reaches its end and starts again. Thanks to Bitmapbilly for the report and to Tourniquet for the fix.
+- If you already have one of the two games, Pinedra Collection downloads its new program by itself the next time you start it.
+
+2026-12-24
+Five new games, and the new ES2 core
+
+- New game: Maldita Castilla, Locomalito's arcade platformer of 2012 with music by Gryzor87, ported by gmcnaught. It is freeware, so Get the game downloads it for you (64 MB). The MiSTer has to be online for that.
+- The left stick or the D-pad moves, A attacks, B jumps and Start opens the game's menu. To leave, open the OSD and choose Quit to Pinedra Collection.
+- It is the first game on Pinedra ES2, a variant of the Pinedra GPU core that gmcnaught built together with its driver. It draws with OpenGL ES 2: where the first core has its fixed functions, this one runs a small program for every pixel, a shader. In exchange it leaves out some parts of the first core, its anti-aliasing for example. It makes games possible that the first core cannot run. The core comes with the game, so you only get it when you install one of its games.
+- Games on the new core start with Pinedra's start animation too. The corner of the animation now names the core that draws: es2 on the new core and ogl on the first one.
+- If the game freezes or shows wrong pixels, set GPU clock to 100 MHz in Settings, General.
+- New game: Border Down, G.rev's arcade shooter of 2003, ported by hust, on the SPEC VR2 core. You need MAME's gdl-0023a.chd and bdrdown.zip, both.
+- New game: KOF Neowave, Sammy's and SNK Playmore's fighting game of 2004 for the Atomiswave board, ported by Tourniquet, on the same core. You need MAME's kofnw.zip.
+- New game: Virtua Tennis 2, Sega's arcade tennis game of 2001, also ported by Tourniquet. You need MAME's gds-0015a.chd and vtennis2.zip, both. For 60 frames a second in a match, set Processor clock to 1000 MHz in Settings, General. The title screen in its attract mode stays black for a few seconds, the matches are not affected.
+- New game: Power Stone 2, Capcom's four-player fighting game of 2000 for the Dreamcast, ported by kimchiman52. You need the image of your own USA disc (T-1211N, version 1.000) as a .gdi or .cue with its track files, or as a .chd with Power Stone 2 in its name.
+- The MiSTer has to be online when you install these four games.
+- The Music Player plays the music of nine more games: Cave Story, Homeworld, Maldita Castilla, Touhou 6 and 7, Under Defeat, Chaos Field, Super Geometry Dust and the Dreamcast version of Crazy Taxi. Start Cave Story and Under Defeat once so their music shows up.
+- The tracks in the Music Player now go by their real titles where they have one, instead of Track 2 or a file name: At Doom's Gate, Quad Machine, Septette for a Dead Princess. Dark Forces also got its opening and ending music, which were missing from the list.
+- Border Down and Power Stone 2 are in the Music Player too, with the titles of their soundtracks.
+- One naomi.zip in the install folder now serves Crazy Taxi, Chaos Field and Border Down. Pinedra Collection copies it and leaves it there for the next game. Until now the first game you installed took it along, and the next one no longer found it.
+- If Pinedra's folder is on a network drive (a NAS), Pinedra now waits for the drive when the MiSTer starts. Until now its cores stayed black after a restart, because the drive was not there yet when Pinedra tried to start. If they are still black after a restart with this update, run pinedra_setup once. Thanks to RealLarry, who found the cause.
+- SPEC VR2 core 0.2.3: on a SuperStation One, Crazy Taxi and the other games on this core should now be in colour over composite and S-Video. They were black and white there. We could not try it on the console itself, so please tell us how it looks.
+- MDK and Dark Forces now show their title screens on the Games page.
+
 2026-12-23
 Game updates in the background
 

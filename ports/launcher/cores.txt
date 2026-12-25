@@ -52,7 +52,11 @@ p_Maldita Castilla|maldita|run|pinedra/es2core/Pinedra ES2
 p_Crazy Taxi|crazytaxi|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Giga Wing 2|gigawing2|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Zero Gunner 2|zerogunner2|run|pinedra/vr2core/Pinedra SPEC VR2
+p_KOF Neowave|kofneowave|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Chaos Field|chaosfield|run|pinedra/vr2core/Pinedra SPEC VR2
+p_Virtua Tennis 2|virtuatennis2|run|pinedra/vr2core/Pinedra SPEC VR2
+p_Border Down|borderdown|run|pinedra/vr2core/Pinedra SPEC VR2
+p_Power Stone 2|powerstone2|run|pinedra/vr2core/Pinedra SPEC VR2
 p_MechWarrior 2|mw2|run|pinedra/vr2core/Pinedra SPEC VR2
 # Not a game: the SPEC VR2 core's own adjust program (its picture's width on a CRT), which Pinedra Collection's
 # Settings start on that core. It has no shortcut in MiSTer's menu.

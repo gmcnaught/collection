@@ -27,8 +27,10 @@
 #   sim-timer        the world update's time in the HW_PERF_LOG line ("sim X ms/s")
 #   settings-path    Homeworld.cfg read from /settingspath, where it is written (it was read from $HOME,
 #                    so the options went back to the defaults at every start)
+# homeworld-music.c: the game's music for Pinedra Collection's Music Player, the engine's own decoder
+# (fquant.c, fqcodec.c, dct.c, mixfft.c) on the streams of HW_Music.wxd.
 #
-# Out: WORKDIR/homeworld-mister/ with run.sh, VERSION, homeworld, lib/ (FFmpeg's four libraries under
+# Out: WORKDIR/homeworld-mister/ with run.sh, VERSION, homeworld, homeworld-music, lib/ (FFmpeg's four libraries under
 # their sonames), the upstream's licence files and FFmpeg's (its LGPL text and how it was built). The game
 # data (Homeworld.big, HW_Comp.vce, HW_Music.wxd: the English game, the Homeworld Remastered Collection's
 # classic one or a CD version at 1.05 with its Update.big; Movies/, the Bink videos, for the cutscenes) go
@@ -109,10 +111,17 @@ if [ \"\$(cat /w/homeworld-build/.armhf.ini 2> /dev/null)\" != \"\$(sha256sum < 
 fi
 python3 /w/$MESON/meson.py compile -C /w/homeworld-build homeworld
 arm-linux-gnueabihf-strip -o /w/homeworld-build/homeworld.stripped /w/homeworld-build/homeworld
+# the game's music for Pinedra Collection's Music Player: the engine's decoder on the game's music file
+arm-linux-gnueabihf-gcc -O2 -mcpu=cortex-a9 -mfpu=neon -mfloat-abi=hard -D_FILE_OFFSET_BITS=64 -Wall \\
+    -I/w/gardens-of-kadesh/src/SDL -I/w/gardens-of-kadesh/src/Game -I/w/runtime/sdl2/include \\
+    -o /w/homeworld-build/homeworld-music /recipe/homeworld-music.c /w/gardens-of-kadesh/src/SDL/fquant.c \\
+    /w/gardens-of-kadesh/src/SDL/fqcodec.c /w/gardens-of-kadesh/src/SDL/dct.c /w/gardens-of-kadesh/src/SDL/mixfft.c -lm
+arm-linux-gnueabihf-strip /w/homeworld-build/homeworld-music
 "
 
 rm -rf "$W/homeworld-mister" && mkdir -p "$W/homeworld-mister"
 cp "$W/homeworld-build/homeworld.stripped" "$W/homeworld-mister/homeworld"
+cp "$W/homeworld-build/homeworld-music" "$W/homeworld-mister/homeworld-music"
 cp "$HERE/run.sh" "$HERE/VERSION" "$W/homeworld-mister/"
 cp "$W/gardens-of-kadesh/COPYING.REULA" "$W/gardens-of-kadesh/COPYING.MIT" \
     "$W/gardens-of-kadesh/THIRD_PARTY_NOTICES.md" "$W/homeworld-mister/"

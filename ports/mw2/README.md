@@ -93,7 +93,7 @@ which takes the native commands of the Dreamcast's and NAOMI's graphics chip. `s
 writes tile accelerator parameters, twiddled 16-bit textures, the chip's fog table and its registers straight into the
 core's memory. There is no OpenGL in that build.
 
-**It needs a newer runtime:** the SDL 2 of Pinedra's runtime 0.5.83 opens on the GL core and the ES2 core alone. The change is
+**It needs a newer runtime:** the SDL 2 of Pinedra's runtime (0.5.84 at the time of writing) opens on the GL core and the ES2 core alone. The change is
 [pinedra-gpu #52](https://github.com/catallo/pinedra-gpu/pull/52); until a runtime has it, the game ends at its start.
 
 **When the core goes away** the program ends with 75, the daemon's code for that. When the core is there and has had a frame

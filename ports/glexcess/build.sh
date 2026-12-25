@@ -22,12 +22,15 @@ mkdir -p "$1"
 W=$(cd "$1" && pwd)
 [ -f "$W/runtime/lib/libGL.so.1" ] || { echo "no runtime in $W: the top-level build.sh puts it there (./build.sh WORKDIR TITLE)"; exit 1; }
 
-fetch() {   # URL FILE SHA256
-    [ -f "$W/$2" ] || curl -fsSL -m 300 -o "$W/$2" "$1"
+fetch() {   # URL FILE SHA256 [URL2: tried when the first does not answer]
+    [ -f "$W/$2" ] || curl -fsSL --connect-timeout 20 -m 300 -o "$W/$2" "$1" ||
+        { [ -n "${4:-}" ] && curl -fsSL --connect-timeout 20 -m 300 -o "$W/$2" "$4"; }
     echo "$3  $W/$2" | sha256sum -c --quiet
 }
+# glexcess.com does not always answer: the Internet Archive's copy of the same file then (the sum is the same)
 fetch http://www.glexcess.com/files/glexcess.tar.gz glexcess.tar.gz \
-    4110e721ca394aa28bc09fe398153bc6a42167d1089d7e910131299bd2da05fa
+    4110e721ca394aa28bc09fe398153bc6a42167d1089d7e910131299bd2da05fa \
+    http://web.archive.org/web/20260506110922id_/https://www.glexcess.com/files/glexcess.tar.gz
 fetch http://deb.debian.org/debian/pool/main/f/freeglut/freeglut_2.8.1.orig.tar.gz freeglut_2.8.1.orig.tar.gz \
     dde46626a62a1cd9cf48a11951cdd592e7067c345cffe193a149dfd47aef999a
 rm -rf "$W/glexcess-src" "$W/freeglut-2.8.1"

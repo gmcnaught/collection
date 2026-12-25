@@ -78,6 +78,7 @@ frame at 50 to 74 ships. 800 MHz is not measured with them.
 | `armhf.ini` | meson's cross file for the MiSTer's ARM and the runtime |
 | `homeworld-*.patch` | our changes to Gardens of Kadesh, one concern each (`build.sh` lists them), under its licence |
 | `run.sh` | the start script |
+| `homeworld-music.c` | the game's music for Pinedra Collection's Music Player: the engine's decoder on the streams of `HW_Music.wxd` (0.1.2). `build.sh` builds it with the engine's sources as `homeworld-music`, beside the game's program |
 
 The package's `lib/` holds FFmpeg 7.1.1's libavcodec, libavformat, libavutil and libswscale, built by
 `build.sh` from FFmpeg's source release with only what Bink needs, as shared libraries under the LGPL 2.1
@@ -87,5 +88,6 @@ them with their own build.
 ## Licence
 
 Gardens of Kadesh is under the Relic End-User License Agreement (non-commercial use), with MIT on top for
-contributed code; the patches are under the same terms. The build copies `COPYING.REULA`, `COPYING.MIT`
+contributed code; the patches are under the same terms, and so is `homeworld-music`, which is built with the
+engine's decoder. The build copies `COPYING.REULA`, `COPYING.MIT`
 and `THIRD_PARTY_NOTICES.md` next to the program.
