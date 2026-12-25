@@ -1,0 +1,1089 @@
+diff --git a/core/config/project_settings.cpp b/core/config/project_settings.cpp
+index 37a2608..5f31f93 100644
+--- a/core/config/project_settings.cpp
++++ b/core/config/project_settings.cpp
+@@ -556,6 +556,13 @@ Error ProjectSettings::_setup(const String &p_path, const String &p_main_pack, b
+ 			// Load override from location of the main pack
+ 			// Optional, we don't mind if it fails
+ 			_load_settings_text(p_main_pack.get_base_dir().path_join("override.cfg"));
++
++			// Pinedra port: the runtime patches (scripts beside the program) as the last autoload, without an
++			// override.cfg in the player's folder. Their loader takes its folder from the same variable.
++			const String patches = OS::get_singleton()->get_environment("MISTER_PATCHES_DIR");
++			if (!patches.is_empty()) {
++				set("autoload/MisterPatches", "*" + patches.path_join("mister_patches.gdc"));
++			}
+ 		}
+ 		return err;
+ 	}
+diff --git a/core/math/bvh_abb.h b/core/math/bvh_abb.h
+index 3d32c25..70d9a63 100644
+--- a/core/math/bvh_abb.h
++++ b/core/math/bvh_abb.h
+@@ -197,6 +197,23 @@ struct BVH_ABB {
+ 	}
+ 
+ 	bool intersects_segment(const Segment &p_s) const {
++		// Pinedra port: exact pre-tests before the general slab test (divide-free).
++		int moving_axes = 0;
++		for (int axis = 0; axis < POINT::AXIS_COUNT; ++axis) {
++			const real_t a = p_s.from[axis];
++			const real_t b = p_s.to[axis];
++			const real_t box_begin = min[axis];
++			const real_t box_end = box_begin + (-neg_max[axis] - box_begin); // as to() + BOUNDS: position + size
++			const real_t lo = a < b ? a : b;
++			const real_t hi = a < b ? b : a;
++			if (lo > box_end || hi < box_begin) {
++				return false;
++			}
++			moving_axes += (a != b) ? 1 : 0;
++		}
++		if (moving_axes <= 1) {
++			return true;
++		}
+ 		BOUNDS bb;
+ 		to(bb);
+ 		return bb.intersects_segment(p_s.from, p_s.to);
+diff --git a/core/object/worker_thread_pool.cpp b/core/object/worker_thread_pool.cpp
+index 56b9fa8..27284cb 100644
+--- a/core/object/worker_thread_pool.cpp
++++ b/core/object/worker_thread_pool.cpp
+@@ -181,7 +181,28 @@ void WorkerThreadPool::_process_task(Task *p_task) {
+ #endif
+ }
+ 
++#if defined(__linux__) && defined(__arm__)
++#include <sched.h>
++#include <sys/resource.h>
++#include <sys/syscall.h>
++#include <unistd.h>
++
++// Pinedra port: the MiSTer's ARM has two cores. The thread that draws has core 0 to itself, so the pool's threads
++// (they decode the sound effects while the game starts) stay on core 1, at the normal priority: below the GL driver's
++// thread and the sound's, which have to be on time there.
++static void _worker_to_second_core() {
++	cpu_set_t set;
++	CPU_ZERO(&set);
++	CPU_SET(1, &set);
++	sched_setaffinity(0, sizeof(set), &set);
++	setpriority(PRIO_PROCESS, syscall(SYS_gettid), 0);
++}
++#else
++static void _worker_to_second_core() {}
++#endif
++
+ void WorkerThreadPool::_thread_function(void *p_user) {
++	_worker_to_second_core();
+ 	ThreadData *thread_data = (ThreadData *)p_user;
+ 	while (true) {
+ 		Task *task_to_process = nullptr;
+diff --git a/core/templates/hashfuncs.h b/core/templates/hashfuncs.h
+index fc7a78b..d6c726a 100644
+--- a/core/templates/hashfuncs.h
++++ b/core/templates/hashfuncs.h
+@@ -517,8 +517,11 @@ static _FORCE_INLINE_ uint32_t fastmod(const uint32_t n, const uint64_t c, const
+ 	__extension__ typedef unsigned __int128 uint128;
+ 	return static_cast<uint64_t>(((uint128)lowbits * d) >> 64);
+ #else
+-	// Fallback to the slower method if no 128-bit unsigned integer type is available.
+-	return n % d;
++	// Pinedra port: 32-bit fastmod without __int128 (no hardware divide on Cortex-A9).
++	const uint64_t lowbits = c * n;
++	const uint64_t lo_d = (uint64_t)(uint32_t)lowbits * d;
++	const uint64_t hi_d = (uint64_t)(uint32_t)(lowbits >> 32) * d;
++	return static_cast<uint32_t>((hi_d + (lo_d >> 32)) >> 32);
+ #endif // __SIZEOF_INT128__
+ #endif // _MSC_VER
+ }
+diff --git a/drivers/gles3/rasterizer_canvas_gles3.cpp b/drivers/gles3/rasterizer_canvas_gles3.cpp
+index 941b1a1..03d8e22 100644
+--- a/drivers/gles3/rasterizer_canvas_gles3.cpp
++++ b/drivers/gles3/rasterizer_canvas_gles3.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "rasterizer_canvas_gles3.h"
++#include "canvas_gl1.h"
+ 
+ #ifdef GLES3_ENABLED
+ 
+@@ -352,6 +353,7 @@ void RasterizerCanvasGLES3::canvas_render_items(RID p_to_render_target, Item *p_
+ 
+ 		state_buffer.time = state.time;
+ 		state_buffer.use_pixel_snap = p_snap_2d_vertices_to_pixel;
++		CanvasGL1::begin_canvas(p_canvas_transform, p_modulate, p_snap_2d_vertices_to_pixel);
+ 
+ 		state_buffer.directional_light_count = directional_light_count;
+ 
+@@ -669,6 +671,13 @@ void RasterizerCanvasGLES3::_render_items(RID p_to_render_target, int p_item_cou
+ 		return;
+ 	}
+ 
++	if (CanvasGL1::active) {
++		// Pinedra port: the draws went to OpenGL 1.x in _record_item_commands.
++		state.current_batch_index = 0;
++		state.canvas_instance_batches.clear();
++		return;
++	}
++
+ 	// Copy over all data needed for rendering.
+ 	glBindBuffer(GL_ARRAY_BUFFER, state.canvas_instance_data_buffers[state.current_data_buffer_index].instance_buffers[state.current_instance_buffer_index]);
+ #ifdef WEB_ENABLED
+@@ -1016,11 +1025,19 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
+ 				state.instance_data_array[r_index].dst_rect[2] = dst_rect.size.width;
+ 				state.instance_data_array[r_index].dst_rect[3] = dst_rect.size.height;
+ 
++				if (CanvasGL1::active) {
++					const InstanceData &gi = state.instance_data_array[r_index];
++					const Batch &gb = state.canvas_instance_batches[state.current_batch_index];
++					CanvasGL1::rect(gi.world, gi.src_rect, gi.dst_rect, (gi.flags & FLAGS_TRANSPOSE_RECT) != 0, gi.modulation,
++							rect->texture, int(blend_mode), gb.material, gb.clip ? &gb.clip->final_clip_rect : nullptr);
++				}
++
+ 				_add_to_batch(r_index, r_batch_broken);
+ 			} break;
+ 
+ 			case Item::Command::TYPE_NINEPATCH: {
+ 				const Item::CommandNinePatch *np = static_cast<const Item::CommandNinePatch *>(c);
++				CanvasGL1::not_drawn("a nine-patch");
+ 
+ 				if (np->texture != state.canvas_instance_batches[state.current_batch_index].tex || state.canvas_instance_batches[state.current_batch_index].command_type != Item::Command::TYPE_NINEPATCH) {
+ 					_new_batch(r_batch_broken);
+@@ -1108,6 +1125,13 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
+ 					state.instance_data_array[r_index].ninepatch_margins[j] = 0;
+ 				}
+ 
++				if (CanvasGL1::active) {
++					const InstanceData &gi = state.instance_data_array[r_index];
++					const Batch &gb = state.canvas_instance_batches[state.current_batch_index];
++					CanvasGL1::polygon(gi.world, polygon->polygon.polygon_id, gi.modulation, polygon->texture, int(blend_mode),
++							gb.material, gb.clip ? &gb.clip->final_clip_rect : nullptr);
++				}
++
+ 				_add_to_batch(r_index, r_batch_broken);
+ 			} break;
+ 
+@@ -1125,6 +1149,12 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
+ 
+ 				_prepare_canvas_texture(state.canvas_instance_batches[state.current_batch_index].tex, state.canvas_instance_batches[state.current_batch_index].filter, state.canvas_instance_batches[state.current_batch_index].repeat, r_index, texpixel_size);
+ 
++				if (CanvasGL1::active) {
++					const Batch &gb = state.canvas_instance_batches[state.current_batch_index];
++					CanvasGL1::primitive(state.instance_data_array[r_index].world, primitive->points, primitive->uvs, primitive->colors, primitive->point_count,
++							base_color, primitive->texture, int(blend_mode), gb.material, gb.clip ? &gb.clip->final_clip_rect : nullptr);
++				}
++
+ 				for (uint32_t j = 0; j < MIN(3u, primitive->point_count); j++) {
+ 					state.instance_data_array[r_index].points[j * 2 + 0] = primitive->points[j].x;
+ 					state.instance_data_array[r_index].points[j * 2 + 1] = primitive->points[j].y;
+@@ -1161,6 +1191,7 @@ void RasterizerCanvasGLES3::_record_item_commands(const Item *p_item, RID p_rend
+ 			case Item::Command::TYPE_MESH:
+ 			case Item::Command::TYPE_MULTIMESH:
+ 			case Item::Command::TYPE_PARTICLES: {
++				CanvasGL1::not_drawn("a mesh, a multimesh or particles");
+ 				// Mesh's can't be batched, so always create a new batch
+ 				_new_batch(r_batch_broken);
+ 
+@@ -1531,6 +1562,15 @@ void RasterizerCanvasGLES3::_render_batch(Light *p_lights, uint32_t p_index, Ren
+ void RasterizerCanvasGLES3::_add_to_batch(uint32_t &r_index, bool &r_batch_broken) {
+ 	state.canvas_instance_batches[state.current_batch_index].instance_count++;
+ 	r_index++;
++	if (r_index + state.last_item_index >= data.max_instances_per_buffer && CanvasGL1::active) {
++		// Pinedra port: no GL instance buffers; just recycle the CPU array.
++		r_index = 0;
++		state.last_item_index = 0;
++		r_batch_broken = false;
++		_new_batch(r_batch_broken);
++		state.canvas_instance_batches[state.current_batch_index].start = 0;
++		return;
++	}
+ 	if (r_index + state.last_item_index >= data.max_instances_per_buffer) {
+ 		// Copy over all data needed for rendering right away
+ 		// then go back to recording item commands.
+@@ -2197,9 +2237,12 @@ void RasterizerCanvasGLES3::canvas_begin(RID p_to_render_target, bool p_to_backb
+ 
+ 	if (render_target && render_target->clear_requested) {
+ 		const Color &col = render_target->clear_color;
++		CanvasGL1::target_clear(col);
+ 		glClearColor(col.r, col.g, col.b, render_target->is_transparent ? col.a : 1.0f);
+ 
+-		glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++		if (!CanvasGL1::active) { // Pinedra port: skip the GL clear, CanvasGL1 owns the frame.
++			glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
++		}
+ 		render_target->clear_requested = false;
+ 	}
+ 
+@@ -2536,10 +2579,13 @@ RendererCanvasRender::PolygonID RasterizerCanvasGLES3::request_polygon(const Vec
+ 
+ 	polygon_buffers.polygons[id] = pb;
+ 
++	CanvasGL1::polygon_created(id, p_indices, p_points, p_colors, p_uvs); // Pinedra port: GL keeps no CPU copy
++
+ 	return id;
+ }
+ 
+ void RasterizerCanvasGLES3::free_polygon(PolygonID p_polygon) {
++	CanvasGL1::polygon_freed(p_polygon); // Pinedra port
+ 	PolygonBuffers *pb_ptr = polygon_buffers.polygons.getptr(p_polygon);
+ 	ERR_FAIL_NULL(pb_ptr);
+ 
+diff --git a/drivers/gles3/rasterizer_gles3.cpp b/drivers/gles3/rasterizer_gles3.cpp
+index 37e7256..1729190 100644
+--- a/drivers/gles3/rasterizer_gles3.cpp
++++ b/drivers/gles3/rasterizer_gles3.cpp
+@@ -29,6 +29,8 @@
+ /**************************************************************************/
+ 
+ #include "rasterizer_gles3.h"
++#include "null_gl.h" // Pinedra port
++#include "canvas_gl1.h"
+ #include "storage/utilities.h"
+ 
+ #ifdef GLES3_ENABLED
+@@ -232,6 +234,11 @@ RasterizerGLES3::RasterizerGLES3() {
+ #ifdef GLAD_ENABLED
+ 	bool glad_loaded = false;
+ 
++	// Pinedra port: the draws go to OpenGL 1.x (canvas_gl1.h); the GLES 3 calls have a null implementation.
++	if (!gles_over_gl && gladLoadGLES2((GLADloadfunc)&NullGL::get_proc)) {
++		glad_loaded = true;
++	}
++
+ #ifdef EGL_ENABLED
+ 	// There should be a more flexible system for getting the GL pointer, as
+ 	// different DisplayServers can have different ways. We can just use the GLAD
+@@ -428,6 +435,9 @@ void RasterizerGLES3::_blit_render_target_to_screen(RID p_render_target, Display
+ 
+ // is this p_screen useless in a multi window environment?
+ void RasterizerGLES3::blit_render_targets_to_screen(DisplayServer::WindowID p_screen, const BlitToScreen *p_render_targets, int p_amount) {
++	if (CanvasGL1::active) {
++		return; // Pinedra port: CanvasGL1 owns the frame.
++	}
+ 	for (int i = 0; i < p_amount; i++) {
+ 		const BlitToScreen &blit = p_render_targets[i];
+ 
+diff --git a/drivers/gles3/storage/texture_storage.cpp b/drivers/gles3/storage/texture_storage.cpp
+index 3b1373c..4c42165 100644
+--- a/drivers/gles3/storage/texture_storage.cpp
++++ b/drivers/gles3/storage/texture_storage.cpp
+@@ -31,6 +31,7 @@
+ #ifdef GLES3_ENABLED
+ 
+ #include "texture_storage.h"
++#include "../canvas_gl1.h"
+ 
+ #include "../effects/copy_effects.h"
+ #include "../rasterizer_gles3.h"
+@@ -716,6 +717,10 @@ void TextureStorage::texture_free(RID p_texture) {
+ 	ERR_FAIL_NULL(t);
+ 	ERR_FAIL_COND(t->is_render_target);
+ 
++	if (!t->is_proxy && t->tex_id != 0) {
++		CanvasGL1::texture_free(t->tex_id); // Proxies share the GL id.
++	}
++
+ 	if (t->canvas_texture) {
+ 		memdelete(t->canvas_texture);
+ 	}
+@@ -1470,6 +1475,10 @@ void TextureStorage::_texture_set_data(RID p_texture, const Ref<Image> &p_image,
+ 
+ 	Vector<uint8_t> read = img->get_data();
+ 
++	if (CanvasGL1::active && p_layer == 0 && !compressed) {
++		CanvasGL1::texture_set(texture->tex_id, img);
++	}
++
+ 	glActiveTexture(GL_TEXTURE0);
+ 	glBindTexture(texture->target, texture->tex_id);
+ 	_texture_set_swizzle(texture, real_format);
+@@ -2645,6 +2654,11 @@ void TextureStorage::render_target_do_clear_request(RID p_render_target) {
+ 	if (!rt->clear_requested) {
+ 		return;
+ 	}
++	CanvasGL1::target_clear(rt->clear_color);
++	if (CanvasGL1::active) {
++		rt->clear_requested = false; // Pinedra port: no GL clear, CanvasGL1 owns the frame.
++		return;
++	}
+ 	glBindFramebuffer(GL_FRAMEBUFFER, rt->fbo);
+ 
+ 	glClearBufferfv(GL_COLOR, 0, rt->clear_color.components);
+diff --git a/modules/gdscript/gdscript.cpp b/modules/gdscript/gdscript.cpp
+index eaf2565..c28e00b 100644
+--- a/modules/gdscript/gdscript.cpp
++++ b/modules/gdscript/gdscript.cpp
+@@ -799,12 +799,29 @@ Error GDScript::reload(bool p_keep_state) {
+ #endif
+ 
+ 	valid = false;
+-	GDScriptParser parser;
+-	Error err;
+-	if (!binary_tokens.is_empty()) {
+-		err = parser.parse_binary(binary_tokens, path);
+-	} else {
+-		err = parser.parse(source, path, false);
++	// Pinedra port: compile from the cache's complete analysis of this file (same tokens) instead of parsing again.
++	Ref<GDScriptParserRef> pp_ref;
++	{
++		const String pp_path = path.is_empty() ? get_path() : path;
++		if (!pp_path.is_empty() && GDScriptCache::has_parser(pp_path)) {
++			Error pp_err = OK;
++			pp_ref = GDScriptCache::get_parser(pp_path, GDScriptParserRef::EMPTY, pp_err);
++			// Dependents raise it only as far as they need (usually the interface): finish the analysis here.
++			if (pp_ref.is_valid() && (pp_err != OK || pp_ref->status < GDScriptParserRef::PARSED || pp_ref->result != OK || pp_ref->raising || pp_ref->parser == nullptr ||
++										pp_ref->raise_status(GDScriptParserRef::FULLY_SOLVED) != OK || pp_ref->analyzer == nullptr)) {
++				pp_ref.unref();
++			}
++		}
++	}
++	GDScriptParser pp_local_parser;
++	GDScriptParser &parser = pp_ref.is_valid() ? *pp_ref->parser : pp_local_parser;
++	Error err = OK;
++	if (pp_ref.is_null()) {
++		if (!binary_tokens.is_empty()) {
++			err = parser.parse_binary(binary_tokens, path);
++		} else {
++			err = parser.parse(source, path, false);
++		}
+ 	}
+ 	if (err) {
+ 		if (EngineDebugger::is_active()) {
+@@ -816,8 +833,12 @@ Error GDScript::reload(bool p_keep_state) {
+ 		return ERR_PARSE_ERROR;
+ 	}
+ 
+-	GDScriptAnalyzer analyzer(&parser);
+-	err = analyzer.analyze();
++	if (pp_ref.is_valid()) {
++		err = pp_ref->analyzer->resolve_dependencies(); // Pinedra port: the rest of analyze() is done.
++	} else {
++		GDScriptAnalyzer analyzer(&parser);
++		err = analyzer.analyze();
++	}
+ 
+ 	if (err) {
+ 		if (EngineDebugger::is_active()) {
+diff --git a/modules/gdscript/gdscript_cache.cpp b/modules/gdscript/gdscript_cache.cpp
+index 3b6526f..3ecf3a5 100644
+--- a/modules/gdscript/gdscript_cache.cpp
++++ b/modules/gdscript/gdscript_cache.cpp
+@@ -67,6 +67,13 @@ GDScriptAnalyzer *GDScriptParserRef::get_analyzer() {
+ Error GDScriptParserRef::raise_status(Status p_new_status) {
+ 	ERR_FAIL_COND_V(clearing, ERR_BUG);
+ 	ERR_FAIL_COND_V(parser == nullptr && status != EMPTY, ERR_BUG);
++	struct Raising { // Pinedra port: see GDScript::reload.
++		bool &flag;
++		bool old;
++		Raising(bool &p_flag) :
++				flag(p_flag), old(p_flag) { flag = true; }
++		~Raising() { flag = old; }
++	} mark_raising(raising);
+ 
+ 	while (result == OK && p_new_status > status) {
+ 		switch (status) {
+@@ -223,6 +230,7 @@ Ref<GDScriptParserRef> GDScriptCache::get_parser(const String &p_path, GDScriptP
+ 		ref.instantiate();
+ 		ref->path = p_path;
+ 		singleton->parser_map[p_path] = ref.ptr();
++		singleton->parser_keep[p_path] = ref; // Pinedra port
+ 	}
+ 	r_error = ref->raise_status(p_status);
+ 
+@@ -245,6 +253,10 @@ void GDScriptCache::remove_parser(const String &p_path) {
+ 
+ 	// Can't clear the parser because some other parser might be currently using it in the chain of calls.
+ 	singleton->parser_map.erase(p_path);
++	if (HashMap<String, Ref<GDScriptParserRef>>::Iterator K = singleton->parser_keep.find(p_path)) {
++		singleton->parser_dropped.push_back(K->value); // Pinedra port: not freed here, see above.
++		singleton->parser_keep.remove(K);
++	}
+ 
+ 	// Have to copy while iterating, because parser_inverse_dependencies is modified.
+ 	HashSet<String> ideps = singleton->parser_inverse_dependencies[p_path];
+@@ -471,6 +483,14 @@ void GDScriptCache::clear() {
+ 	}
+ 
+ 	parser_map_refs.clear();
++	for (KeyValue<String, Ref<GDScriptParserRef>> &E : singleton->parser_keep) {
++		E.value->clear();
++	}
++	for (Ref<GDScriptParserRef> &E : singleton->parser_dropped) {
++		E->clear();
++	}
++	singleton->parser_keep.clear(); // Pinedra port
++	singleton->parser_dropped.clear();
+ 	singleton->shallow_gdscript_cache.clear();
+ 	singleton->full_gdscript_cache.clear();
+ }
+diff --git a/modules/gdscript/gdscript_cache.h b/modules/gdscript/gdscript_cache.h
+index f7f2cd9..be0d814 100644
+--- a/modules/gdscript/gdscript_cache.h
++++ b/modules/gdscript/gdscript_cache.h
+@@ -60,6 +60,7 @@ private:
+ 	uint32_t source_hash = 0;
+ 	bool clearing = false;
+ 	bool abandoned = false;
++	bool raising = false; // Pinedra port: inside raise_status (the tree may be partly analyzed).
+ 
+ 	friend class GDScriptCache;
+ 	friend class GDScript;
+@@ -80,6 +81,8 @@ public:
+ class GDScriptCache {
+ 	// String key is full path.
+ 	HashMap<String, GDScriptParserRef *> parser_map;
++	HashMap<String, Ref<GDScriptParserRef>> parser_keep; // Pinedra port: owned, reused by later dependents.
++	Vector<Ref<GDScriptParserRef>> parser_dropped; // Pinedra port: removed while possibly in use; released in clear().
+ 	HashMap<String, Vector<ObjectID>> abandoned_parser_map;
+ 	HashMap<String, Ref<GDScript>> shallow_gdscript_cache;
+ 	HashMap<String, Ref<GDScript>> full_gdscript_cache;
+diff --git a/modules/vorbis/audio_stream_ogg_vorbis.cpp b/modules/vorbis/audio_stream_ogg_vorbis.cpp
+index ff032c8..da56fc6 100644
+--- a/modules/vorbis/audio_stream_ogg_vorbis.cpp
++++ b/modules/vorbis/audio_stream_ogg_vorbis.cpp
+@@ -31,6 +31,7 @@
+ #include "audio_stream_ogg_vorbis.h"
+ 
+ #include "core/io/file_access.h"
++#include "core/os/os.h"
+ #include "core/variant/typed_array.h"
+ 
+ #include "modules/vorbis/resource_importer_ogg_vorbis.h"
+@@ -175,7 +176,7 @@ int AudioStreamPlaybackOggVorbis::_mix_frames_vorbis(AudioFrame *p_buffer, int p
+ 		have_samples_left = false;
+ 	}
+ 
+-	if (info.channels > 1) {
++	if (vi->channels > 1) {
+ 		for (int frame = 0; frame < frames; frame++) {
+ 			p_buffer[frame].left = pcm[0][frame];
+ 			p_buffer[frame].right = pcm[1][frame];
+@@ -194,6 +195,42 @@ float AudioStreamPlaybackOggVorbis::get_stream_sampling_rate() {
+ 	return vorbis_data->get_sampling_rate();
+ }
+ 
++OggVorbisSharedSetup *OggVorbisSharedSetup::create(const Ref<OggPacketSequence> &p_sequence) {
++	OggVorbisSharedSetup *s = memnew(OggVorbisSharedSetup);
++	s->refs.init();
++	vorbis_info_init(&s->info);
++	vorbis_comment comment;
++	vorbis_comment_init(&comment);
++	Ref<OggPacketSequencePlayback> seq = p_sequence->instantiate_playback();
++	bool ok = true;
++	for (int i = 0; i < 3 && ok; i++) {
++		ogg_packet *packet;
++		ok = seq->next_ogg_packet(&packet) && vorbis_synthesis_headerin(&s->info, &comment, packet) == 0;
++	}
++	vorbis_comment_clear(&comment);
++	if (ok) {
++		// Build the codebooks now, on this thread, so playbacks never write the shared info.
++		vorbis_dsp_state warm;
++		ok = vorbis_synthesis_init(&warm, &s->info) == 0;
++		if (ok) {
++			vorbis_dsp_clear(&warm);
++		}
++	}
++	if (!ok) {
++		vorbis_info_clear(&s->info);
++		memdelete(s);
++		return nullptr;
++	}
++	return s;
++}
++
++void OggVorbisSharedSetup::unref() {
++	if (refs.unref()) {
++		vorbis_info_clear(&info);
++		memdelete(this);
++	}
++}
++
+ bool AudioStreamPlaybackOggVorbis::_alloc_vorbis() {
+ 	vorbis_info_init(&info);
+ 	info_is_allocated = true;
+@@ -203,6 +240,19 @@ bool AudioStreamPlaybackOggVorbis::_alloc_vorbis() {
+ 	ERR_FAIL_COND_V(vorbis_data.is_null(), false);
+ 	vorbis_data_playback = vorbis_data->instantiate_playback();
+ 
++	if (vorbis_stream.is_valid() && vorbis_stream->shared_setup != nullptr) {
++		// Pinedra port: shared setup, no header parse or codebook build. seek() positions
++		// the packet stream itself; header packets decode as OV_ENOTAUDIO there.
++		shared_setup = vorbis_stream->shared_setup->ref();
++		vi = &shared_setup->info;
++		ERR_FAIL_COND_V_MSG(vorbis_synthesis_init(&dsp_state, vi) != 0, false, "Error initializing dsp state");
++		dsp_state_is_allocated = true;
++		ERR_FAIL_COND_V_MSG(vorbis_block_init(&dsp_state, &block) != 0, false, "Error initializing block");
++		block_is_allocated = true;
++		ready = true;
++		return true;
++	}
++
+ 	ogg_packet *packet;
+ 	int err;
+ 
+@@ -405,9 +455,111 @@ AudioStreamPlaybackOggVorbis::~AudioStreamPlaybackOggVorbis() {
+ 	if (info_is_allocated) {
+ 		vorbis_info_clear(&info);
+ 	}
++	if (shared_setup != nullptr) {
++		shared_setup->unref(); // Pinedra port: after the dsp state that used it.
++	}
++}
++
++// Clips up to this many seconds are decoded once, at load.
++static const double PCM_CACHE_MAX_S = 3.0;
++
++void AudioStreamOggVorbis::_build_pcm_cache() {
++	_pcm_wait();
++	pcm_ready.clear();
++	pcm_cache.unref();
++	AudioServer *as = AudioServer::get_singleton();
++	const double len = get_length();
++	if (as == nullptr || len <= 0.0 || len > PCM_CACHE_MAX_S) {
++		return;
++	}
++	if (get_reference_count() > 0) {
++		reference(); // Released by the task after it publishes.
++		pcm_tasks.increment();
++		pcm_task = WorkerThreadPool::get_singleton()->add_native_task(&AudioStreamOggVorbis::_pcm_task, this, false, "Vorbis clip to PCM");
++		return;
++	}
++	pcm_cache = _decode_pcm(len);
++	if (pcm_cache.is_valid()) {
++		pcm_ready.set();
++	}
++}
++
++void AudioStreamOggVorbis::_pcm_task(void *p_stream) {
++	AudioStreamOggVorbis *s = (AudioStreamOggVorbis *)p_stream;
++	s->pcm_task_thread.set(Thread::get_caller_id());
++	if (!pcm_stop.is_set()) {
++		Ref<AudioStreamWAV> w = s->_decode_pcm(s->get_length());
++		if (w.is_valid()) {
++			s->pcm_cache = w;
++			s->pcm_ready.set();
++		}
++	}
++	if (s->unreference()) {
++		memdelete(s); // Last reference: nothing touches s after this.
++	}
++	pcm_tasks.decrement();
++}
++
++SafeNumeric<uint32_t> AudioStreamOggVorbis::pcm_tasks;
++SafeFlag AudioStreamOggVorbis::pcm_stop;
++
++void AudioStreamOggVorbis::stop_pcm_tasks() {
++	pcm_stop.set();
++	while (pcm_tasks.get() > 0) {
++		OS::get_singleton()->delay_usec(500);
++	}
++}
++
++void AudioStreamOggVorbis::_pcm_wait() {
++	if (pcm_task != WorkerThreadPool::INVALID_TASK_ID) {
++		WorkerThreadPool::get_singleton()->wait_for_task_completion(pcm_task);
++		pcm_task = WorkerThreadPool::INVALID_TASK_ID;
++	}
++}
++
++Ref<AudioStreamWAV> AudioStreamOggVorbis::_decode_pcm(double len) {
++	AudioServer *as = AudioServer::get_singleton();
++	Ref<AudioStreamPlaybackOggVorbis> pb = instantiate_playback();
++	if (pb.is_null()) {
++		return Ref<AudioStreamWAV>();
++	}
++	pb->looping_override = true; // Decode exactly once, whatever `loop` is set to later.
++	pb->looping = false;
++	pb->start(0.0);
++	const int rate = int(as->get_mix_rate());
++	const int max_frames = int(len * rate) + 8192;
++	const int chunk = 1024;
++	Vector<uint8_t> data;
++	data.resize((max_frames + chunk) * 4);
++	int16_t *dst = (int16_t *)data.ptrw();
++	AudioFrame buf[chunk];
++	int total = 0;
++	while (total < max_frames && !pcm_stop.is_set()) {
++		int n = pb->mix(buf, 1.0, chunk);
++		for (int i = 0; i < n; i++) {
++			dst[(total + i) * 2 + 0] = (int16_t)CLAMP(Math::fast_ftoi(buf[i].left * 32767.0f), -32768, 32767);
++			dst[(total + i) * 2 + 1] = (int16_t)CLAMP(Math::fast_ftoi(buf[i].right * 32767.0f), -32768, 32767);
++		}
++		total += n;
++		if (n < chunk) {
++			break; // End of stream.
++		}
++	}
++	data.resize(total * 4);
++	Ref<AudioStreamWAV> w;
++	w.instantiate();
++	w->set_format(AudioStreamWAV::FORMAT_16_BITS);
++	w->set_stereo(true);
++	w->set_mix_rate(rate);
++	w->set_loop_mode(AudioStreamWAV::LOOP_DISABLED);
++	w->set_data(data);
++	return w;
+ }
+ 
+ Ref<AudioStreamPlayback> AudioStreamOggVorbis::instantiate_playback() {
++	if (pcm_ready.is_set() && !loop) {
++		return pcm_cache->instantiate_playback(); // Pinedra port: decoded once at load.
++	}
+ 	Ref<AudioStreamPlaybackOggVorbis> ovs;
+ 
+ 	ERR_FAIL_COND_V(packet_sequence.is_null(), nullptr);
+@@ -459,11 +611,20 @@ void AudioStreamOggVorbis::maybe_update_info() {
+ 
+ 	packet_sequence->set_sampling_rate(info.rate);
+ 
++	// Pinedra port: rebuild the shared setup; running playbacks keep their own ref.
++	if (shared_setup != nullptr) {
++		shared_setup->unref();
++		shared_setup = nullptr;
++	}
++	shared_setup = OggVorbisSharedSetup::create(packet_sequence);
++	_build_pcm_cache(); // Pinedra port: after the shared setup, which makes the decode cheap.
++
+ 	vorbis_comment_clear(&comment);
+ 	vorbis_info_clear(&info);
+ }
+ 
+ void AudioStreamOggVorbis::set_packet_sequence(Ref<OggPacketSequence> p_packet_sequence) {
++	_pcm_wait(); // Pinedra port: the task reads packet_sequence and the shared setup.
+ 	packet_sequence = p_packet_sequence;
+ 	if (packet_sequence.is_valid()) {
+ 		maybe_update_info();
+@@ -577,7 +738,16 @@ void AudioStreamOggVorbis::_bind_methods() {
+ 
+ AudioStreamOggVorbis::AudioStreamOggVorbis() {}
+ 
+-AudioStreamOggVorbis::~AudioStreamOggVorbis() {}
++AudioStreamOggVorbis::~AudioStreamOggVorbis() {
++	// Pinedra port: reclaim the finished PCM task (it held a reference, so it is done), unless
++	// its own final unreference is running this destructor.
++	if (pcm_task != WorkerThreadPool::INVALID_TASK_ID && pcm_task_thread.get() != Thread::get_caller_id()) {
++		WorkerThreadPool::get_singleton()->wait_for_task_completion(pcm_task);
++	}
++	if (shared_setup != nullptr) {
++		shared_setup->unref(); // Pinedra port: release the shared setup.
++	}
++}
+ 
+ Ref<AudioStreamOggVorbis> AudioStreamOggVorbis::load_from_buffer(const Vector<uint8_t> &file_data) {
+ 	return ResourceImporterOggVorbis::load_from_buffer(file_data);
+diff --git a/modules/vorbis/audio_stream_ogg_vorbis.h b/modules/vorbis/audio_stream_ogg_vorbis.h
+index 6293951..a8707a7 100644
+--- a/modules/vorbis/audio_stream_ogg_vorbis.h
++++ b/modules/vorbis/audio_stream_ogg_vorbis.h
+@@ -34,9 +34,27 @@
+ #include "core/variant/variant.h"
+ #include "modules/ogg/ogg_packet_sequence.h"
+ #include "servers/audio/audio_stream.h"
++#include "scene/resources/audio_stream_wav.h" // Pinedra port: PCM cache
++#include "core/object/worker_thread_pool.h" // Pinedra port: PCM cache task
+ 
+ #include <vorbis/codec.h>
+ 
++#include "core/templates/safe_refcount.h"
++
++// Pinedra port: parsed Vorbis headers + decode codebooks, built once per stream and
++// shared read-only by its playbacks (libvorbis builds the codebooks on the first
++// vorbis_synthesis_init of a vorbis_info; decoding only reads it).
++struct OggVorbisSharedSetup {
++	vorbis_info info;
++	SafeRefCount refs;
++	static OggVorbisSharedSetup *create(const Ref<OggPacketSequence> &p_sequence);
++	OggVorbisSharedSetup *ref() {
++		refs.ref();
++		return this;
++	}
++	void unref();
++};
++
+ class AudioStreamOggVorbis;
+ 
+ class AudioStreamPlaybackOggVorbis : public AudioStreamPlaybackResampled {
+@@ -58,6 +76,8 @@ class AudioStreamPlaybackOggVorbis : public AudioStreamPlaybackResampled {
+ 	vorbis_comment comment;
+ 	vorbis_dsp_state dsp_state;
+ 	vorbis_block block;
++	OggVorbisSharedSetup *shared_setup = nullptr; // Pinedra port: playback holds a ref while alive.
++	vorbis_info *vi = &info; // Pinedra port: own info, or the stream's shared one.
+ 
+ 	bool info_is_allocated = false;
+ 	bool comment_is_allocated = false;
+@@ -129,6 +149,17 @@ class AudioStreamOggVorbis : public AudioStream {
+ 	void maybe_update_info();
+ 
+ 	Ref<OggPacketSequence> packet_sequence;
++	OggVorbisSharedSetup *shared_setup = nullptr; // Pinedra port: stream owns one ref.
++	Ref<AudioStreamWAV> pcm_cache; // Pinedra port: short clips, decoded once; valid once pcm_ready is set.
++	SafeFlag pcm_ready;
++	WorkerThreadPool::TaskID pcm_task = WorkerThreadPool::INVALID_TASK_ID;
++	SafeNumeric<uint64_t> pcm_task_thread; // Thread::ID that ran the task.
++	void _build_pcm_cache();
++	Ref<AudioStreamWAV> _decode_pcm(double p_len);
++	void _pcm_wait();
++	static void _pcm_task(void *p_stream);
++	static SafeNumeric<uint32_t> pcm_tasks; // Started and not ended yet, of all streams.
++	static SafeFlag pcm_stop;
+ 
+ 	double bpm = 0;
+ 	int beat_count = 0;
+@@ -138,6 +169,8 @@ protected:
+ 	static void _bind_methods();
+ 
+ public:
++	static void stop_pcm_tasks(); // Pinedra port: at the engine's end, perhaps while the game is still loading.
++
+ 	static Ref<AudioStreamOggVorbis> load_from_file(const String &p_path);
+ 	static Ref<AudioStreamOggVorbis> load_from_buffer(const Vector<uint8_t> &file_data);
+ 	void set_loop(bool p_enable);
+diff --git a/modules/vorbis/register_types.cpp b/modules/vorbis/register_types.cpp
+index def3422..3474a50 100644
+--- a/modules/vorbis/register_types.cpp
++++ b/modules/vorbis/register_types.cpp
+@@ -65,4 +65,5 @@ void uninitialize_vorbis_module(ModuleInitializationLevel p_level) {
+ 	if (p_level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+ 		return;
+ 	}
++	AudioStreamOggVorbis::stop_pcm_tasks(); // Pinedra port: they need the audio server, which goes next.
+ }
+diff --git a/platform/linuxbsd/SCsub b/platform/linuxbsd/SCsub
+index 0802b52..b9ed6b0 100644
+--- a/platform/linuxbsd/SCsub
++++ b/platform/linuxbsd/SCsub
+@@ -15,6 +15,10 @@ common_linuxbsd = [
+ if env["use_sowrap"]:
+     common_linuxbsd.append("xkbcommon-so_wrap.c")
+ 
++# Pinedra port: the window, the GL context, the sound and the gamepad through SDL2
++common_linuxbsd += ["pinedra/display_server_pinedra.cpp", "pinedra/audio_driver_pinedra.cpp"]
++env.Append(LIBS=["SDL2"])
++
+ if env["x11"]:
+     common_linuxbsd += SConscript("x11/SCsub")
+ 
+diff --git a/platform/linuxbsd/os_linuxbsd.cpp b/platform/linuxbsd/os_linuxbsd.cpp
+index 6355562..c5ee2be 100644
+--- a/platform/linuxbsd/os_linuxbsd.cpp
++++ b/platform/linuxbsd/os_linuxbsd.cpp
+@@ -29,6 +29,7 @@
+ /**************************************************************************/
+ 
+ #include "os_linuxbsd.h"
++#include "pinedra/display_server_pinedra.h"
+ 
+ #include "core/io/certs_compressed.gen.h"
+ #include "core/io/dir_access.h"
+@@ -141,9 +142,7 @@ void OS_LinuxBSD::initialize() {
+ }
+ 
+ void OS_LinuxBSD::initialize_joypads() {
+-#ifdef JOYDEV_ENABLED
+-	joypad = memnew(JoypadLinux(Input::get_singleton()));
+-#endif
++	// Pinedra port: the gamepads are SDL2's (DisplayServerPinedra). MiSTer's main program holds the devices themselves.
+ }
+ 
+ String OS_LinuxBSD::get_unique_id() const {
+@@ -956,9 +955,6 @@ void OS_LinuxBSD::run() {
+ 
+ 	while (true) {
+ 		DisplayServer::get_singleton()->process_events(); // get rid of pending events
+-#ifdef JOYDEV_ENABLED
+-		joypad->process_joypads();
+-#endif
+ 		if (Main::iteration()) {
+ 			break;
+ 		}
+@@ -1183,6 +1179,8 @@ String OS_LinuxBSD::get_system_ca_certificates() {
+ OS_LinuxBSD::OS_LinuxBSD() {
+ 	main_loop = nullptr;
+ 
++	AudioDriverManager::add_driver(&driver_pinedra);
++
+ #ifdef PULSEAUDIO_ENABLED
+ 	AudioDriverManager::add_driver(&driver_pulseaudio);
+ #endif
+@@ -1191,6 +1189,8 @@ OS_LinuxBSD::OS_LinuxBSD() {
+ 	AudioDriverManager::add_driver(&driver_alsa);
+ #endif
+ 
++	DisplayServerPinedra::register_pinedra_driver();
++
+ #ifdef X11_ENABLED
+ 	DisplayServerX11::register_x11_driver();
+ #endif
+diff --git a/platform/linuxbsd/os_linuxbsd.h b/platform/linuxbsd/os_linuxbsd.h
+index 9084061..917657c 100644
+--- a/platform/linuxbsd/os_linuxbsd.h
++++ b/platform/linuxbsd/os_linuxbsd.h
+@@ -33,6 +33,7 @@
+ 
+ #include "crash_handler_linuxbsd.h"
+ #include "joypad_linux.h"
++#include "pinedra/audio_driver_pinedra.h"
+ 
+ #include "core/input/input.h"
+ #include "drivers/alsa/audio_driver_alsa.h"
+@@ -65,6 +66,8 @@ class OS_LinuxBSD : public OS_Unix {
+ 	JoypadLinux *joypad = nullptr;
+ #endif
+ 
++	AudioDriverPinedra driver_pinedra;
++
+ #ifdef ALSA_ENABLED
+ 	AudioDriverALSA driver_alsa;
+ #endif
+diff --git a/scene/2d/animated_sprite_2d.cpp b/scene/2d/animated_sprite_2d.cpp
+index 0144195..1a46220 100644
+--- a/scene/2d/animated_sprite_2d.cpp
++++ b/scene/2d/animated_sprite_2d.cpp
+@@ -464,12 +464,17 @@ void AnimatedSprite2D::play(const StringName &p_name, float p_custom_scale, bool
+ 	}
+ 
+ 	ERR_FAIL_NULL_MSG(frames, vformat("There is no animation with name '%s'.", name));
+-	ERR_FAIL_COND_MSG(!frames->get_animation_names().has(name), vformat("There is no animation with name '%s'.", name));
++	ERR_FAIL_COND_MSG(!frames->has_animation(name), vformat("There is no animation with name '%s'.", name)); // Pinedra port: hash lookup.
+ 
+ 	if (frames->get_frame_count(name) == 0) {
+ 		return;
+ 	}
+ 
++	// Pinedra port: already playing this animation at this speed -> only the end-of-animation restart below can change state.
++	const bool pp_same = playing && name == animation && custom_speed_scale == p_custom_scale;
++	const int pp_frame = frame;
++	const float pp_progress = frame_progress;
++
+ 	playing = true;
+ 	custom_speed_scale = p_custom_scale;
+ 
+@@ -494,6 +499,9 @@ void AnimatedSprite2D::play(const StringName &p_name, float p_custom_scale, bool
+ 		}
+ 	}
+ 
++	if (pp_same && frame == pp_frame && frame_progress == pp_progress) {
++		return; // Pinedra port: nothing changed.
++	}
+ 	set_process_internal(true);
+ 	notify_property_list_changed();
+ 	queue_redraw();
+diff --git a/scene/2d/physics/collision_shape_2d.cpp b/scene/2d/physics/collision_shape_2d.cpp
+index 6fc29ff..8b5875d 100644
+--- a/scene/2d/physics/collision_shape_2d.cpp
++++ b/scene/2d/physics/collision_shape_2d.cpp
+@@ -197,6 +197,9 @@ PackedStringArray CollisionShape2D::get_configuration_warnings() const {
+ }
+ 
+ void CollisionShape2D::set_disabled(bool p_disabled) {
++	if (disabled == p_disabled && collision_object && collision_object->is_shape_owner_disabled(owner_id) == p_disabled) {
++		return; // Pinedra port: unchanged disabled state, nothing to push to the physics server.
++	}
+ 	disabled = p_disabled;
+ 	queue_redraw();
+ 	if (collision_object) {
+diff --git a/scene/gui/control.cpp b/scene/gui/control.cpp
+index d169e82..887b6db 100644
+--- a/scene/gui/control.cpp
++++ b/scene/gui/control.cpp
+@@ -2876,18 +2876,30 @@ void Control::add_theme_font_override(const StringName &p_name, const Ref<Font>
+ 
+ void Control::add_theme_font_size_override(const StringName &p_name, int p_font_size) {
+ 	ERR_MAIN_THREAD_GUARD;
++	const int *pp_old = data.theme_font_size_override.getptr(p_name);
++	if (pp_old && *pp_old == p_font_size) {
++		return; // Pinedra port: unchanged font_size override, nothing to notify.
++	}
+ 	data.theme_font_size_override[p_name] = p_font_size;
+ 	_notify_theme_override_changed();
+ }
+ 
+ void Control::add_theme_color_override(const StringName &p_name, const Color &p_color) {
+ 	ERR_MAIN_THREAD_GUARD;
++	const Color *pp_old = data.theme_color_override.getptr(p_name);
++	if (pp_old && *pp_old == p_color) {
++		return; // Pinedra port: unchanged color override, nothing to notify.
++	}
+ 	data.theme_color_override[p_name] = p_color;
+ 	_notify_theme_override_changed();
+ }
+ 
+ void Control::add_theme_constant_override(const StringName &p_name, int p_constant) {
+ 	ERR_MAIN_THREAD_GUARD;
++	const int *pp_old = data.theme_constant_override.getptr(p_name);
++	if (pp_old && *pp_old == p_constant) {
++		return; // Pinedra port: unchanged constant override, nothing to notify.
++	}
+ 	data.theme_constant_override[p_name] = p_constant;
+ 	_notify_theme_override_changed();
+ }
+diff --git a/scene/main/scene_tree.cpp b/scene/main/scene_tree.cpp
+index ced6d9a..adab0af 100644
+--- a/scene/main/scene_tree.cpp
++++ b/scene/main/scene_tree.cpp
+@@ -906,6 +906,47 @@ bool SceneTree::is_paused() const {
+ 	return paused;
+ }
+ 
++// Pinedra port: near-sorted fast path for the process lists (see _process_group).
++template <typename C>
++static void _sort_process_list(Vector<Node *> &r_nodes) {
++	const int n = r_nodes.size();
++	if (n < 2) {
++		return;
++	}
++	C comp;
++	Node **p = r_nodes.ptrw();
++	int k = 1;
++	while (k < n && !comp(p[k], p[k - 1])) {
++		k++;
++	}
++	if (k >= n) {
++		return;
++	}
++	const int tail = n - k;
++	if (tail > 16 && tail > n / 8) {
++		r_nodes.sort_custom<C>();
++		return;
++	}
++	SortArray<Node *, C> sorter;
++	sorter.sort(p + k, tail);
++	for (int i = k; i < n; i++) {
++		Node *x = p[i];
++		int lo = 0, hi = i;
++		while (lo < hi) {
++			const int mid = (lo + hi) / 2;
++			if (comp(x, p[mid])) {
++				hi = mid;
++			} else {
++				lo = mid + 1;
++			}
++		}
++		if (lo < i) {
++			memmove(p + lo + 1, p + lo, (i - lo) * sizeof(Node *));
++			p[lo] = x;
++		}
++	}
++}
++
+ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
+ 	// When reading this function, keep in mind that this code must work in a way where
+ 	// if any node is removed, this needs to continue working.
+@@ -919,12 +960,12 @@ void SceneTree::_process_group(ProcessGroup *p_group, bool p_physics) {
+ 
+ 	if (p_physics) {
+ 		if (p_group->physics_node_order_dirty) {
+-			nodes.sort_custom<Node::ComparatorWithPhysicsPriority>();
++			_sort_process_list<Node::ComparatorWithPhysicsPriority>(nodes); // Pinedra port
+ 			p_group->physics_node_order_dirty = false;
+ 		}
+ 	} else {
+ 		if (p_group->node_order_dirty) {
+-			nodes.sort_custom<Node::ComparatorWithPriority>();
++			_sort_process_list<Node::ComparatorWithPriority>(nodes); // Pinedra port
+ 			p_group->node_order_dirty = false;
+ 		}
+ 	}
+diff --git a/scene/resources/material.cpp b/scene/resources/material.cpp
+index 7d121c9..464b218 100644
+--- a/scene/resources/material.cpp
++++ b/scene/resources/material.cpp
+@@ -434,6 +434,9 @@ void ShaderMaterial::set_shader_parameter(const StringName &p_param, const Varia
+ 			remap_cache["shader_parameter/" + p_param.operator String()] = p_param;
+ 			param_cache.insert(p_param, p_value);
+ 		} else {
++			if (*v == p_value && v->get_type() == p_value.get_type()) {
++				return; // Pinedra port: unchanged shader parameter, nothing to upload.
++			}
+ 			*v = p_value;
+ 		}
+ 
+diff --git a/servers/rendering/renderer_canvas_cull.cpp b/servers/rendering/renderer_canvas_cull.cpp
+index c4286dc..f5a767f 100644
+--- a/servers/rendering/renderer_canvas_cull.cpp
++++ b/servers/rendering/renderer_canvas_cull.cpp
+@@ -47,8 +47,9 @@ const static float FEATHER_SIZE = 1.25f;
+ void RendererCanvasCull::_render_canvas_item_tree(RID p_to_render_target, Canvas::ChildItem *p_child_items, int p_child_item_count, const Transform2D &p_transform, const Rect2 &p_clip_rect, const Color &p_modulate, RendererCanvasRender::Light *p_lights, RendererCanvasRender::Light *p_directional_lights, RenderingServer::CanvasItemTextureFilter p_default_filter, RenderingServer::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_vertices_to_pixel, uint32_t p_canvas_cull_mask, RenderingMethod::RenderInfo *r_render_info) {
+ 	RENDER_TIMESTAMP("Cull CanvasItem Tree");
+ 
+-	memset(z_list, 0, z_range * sizeof(RendererCanvasRender::Item *));
+-	memset(z_last_list, 0, z_range * sizeof(RendererCanvasRender::Item *));
++	// Pinedra port: ranged z link — z_list/z_last_list are all-null here (cleared below after each use).
++	z_used_min = z_range;
++	z_used_max = -1;
+ 
+ 	for (int i = 0; i < p_child_item_count; i++) {
+ 		_cull_canvas_item(p_child_items[i].item, p_transform, p_clip_rect, Color(1, 1, 1, 1), 0, z_list, z_last_list, nullptr, nullptr, true, p_canvas_cull_mask, p_child_items[i].mirror, 1);
+@@ -57,7 +58,7 @@ void RendererCanvasCull::_render_canvas_item_tree(RID p_to_render_target, Canvas
+ 	RendererCanvasRender::Item *list = nullptr;
+ 	RendererCanvasRender::Item *list_end = nullptr;
+ 
+-	for (int i = 0; i < z_range; i++) {
++	for (int i = z_used_min; i <= z_used_max; i++) {
+ 		if (!z_list[i]) {
+ 			continue;
+ 		}
+@@ -69,6 +70,11 @@ void RendererCanvasCull::_render_canvas_item_tree(RID p_to_render_target, Canvas
+ 			list_end = z_last_list[i];
+ 		}
+ 	}
++	if (z_used_max >= z_used_min) { // Pinedra port: clear only the used range; the list chains through Item::next.
++		const int n = z_used_max - z_used_min + 1;
++		memset(z_list + z_used_min, 0, n * sizeof(RendererCanvasRender::Item *));
++		memset(z_last_list + z_used_min, 0, n * sizeof(RendererCanvasRender::Item *));
++	}
+ 
+ 	RENDER_TIMESTAMP("Render CanvasItems");
+ 
+@@ -214,6 +220,9 @@ void RendererCanvasCull::_attach_canvas_item_for_draw(RendererCanvasCull::Item *
+ 			} else {
+ 				r_z_list[zidx] = ci;
+ 				r_z_last_list[zidx] = ci;
++				// Pinedra port: record the z slot for the ranged link/clear in _render_canvas_item_tree.
++				z_used_min = MIN(z_used_min, zidx);
++				z_used_max = MAX(z_used_max, zidx);
+ 			}
+ 
+ 			ci->z_final = p_z;
+@@ -243,6 +252,16 @@ void RendererCanvasCull::_cull_canvas_item(Item *p_canvas_item, const Transform2
+ 		return;
+ 	}
+ 
++	if (ci->commands == nullptr && ci->child_items.is_empty() && !ci->visibility_notifier && !ci->vp_render &&
++			!ci->copy_back_buffer && !ci->canvas_group && !ci->sort_y && !ci->clip) {
++		// Pinedra port: empty leaf item, nothing to draw or notify.
++		if (!ci->repeat_source) {
++			ci->repeat_size = p_repeat_size;
++			ci->repeat_times = p_repeat_times;
++		}
++		return;
++	}
++
+ 	if (ci->children_order_dirty) {
+ 		ci->child_items.sort_custom<ItemIndexSort>();
+ 		ci->children_order_dirty = false;
+@@ -2576,6 +2595,9 @@ void RendererCanvasCull::InterpolationData::notify_free_canvas_light_occluder(RI
+ RendererCanvasCull::RendererCanvasCull() {
+ 	z_list = (RendererCanvasRender::Item **)memalloc(z_range * sizeof(RendererCanvasRender::Item *));
+ 	z_last_list = (RendererCanvasRender::Item **)memalloc(z_range * sizeof(RendererCanvasRender::Item *));
++	// Pinedra port: arrays start all-null and are kept so between tree renders.
++	memset(z_list, 0, z_range * sizeof(RendererCanvasRender::Item *));
++	memset(z_last_list, 0, z_range * sizeof(RendererCanvasRender::Item *));
+ 
+ 	disable_scale = false;
+ 
+diff --git a/servers/rendering/renderer_canvas_cull.h b/servers/rendering/renderer_canvas_cull.h
+index 9f8cbea..a4f4157 100644
+--- a/servers/rendering/renderer_canvas_cull.h
++++ b/servers/rendering/renderer_canvas_cull.h
+@@ -194,6 +194,8 @@ private:
+ 
+ 	RendererCanvasRender::Item **z_list;
+ 	RendererCanvasRender::Item **z_last_list;
++	int z_used_min = z_range; // Pinedra port: z slots written this tree render
++	int z_used_max = -1;
+ 
+ public:
+ 	void render_canvas(RID p_render_target, Canvas *p_canvas, const Transform2D &p_transform, RendererCanvasRender::Light *p_lights, RendererCanvasRender::Light *p_directional_lights, const Rect2 &p_clip_rect, RS::CanvasItemTextureFilter p_default_filter, RS::CanvasItemTextureRepeat p_default_repeat, bool p_snap_2d_transforms_to_pixel, bool p_snap_2d_vertices_to_pixel, uint32_t p_canvas_cull_mask, RenderingMethod::RenderInfo *r_render_info = nullptr);

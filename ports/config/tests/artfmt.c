@@ -400,6 +400,40 @@ int main(int argc, char **argv)
     if (make("homeworld36", "homeworld"))
         check("homeworld (the Remastered Collection's archive)", px, 0.5f, 0.5f, 30, 60, 200, 2);
 
+    /* a PNG stored in Godot 4's .pck (Cash Cow DX's icon): an entry before it, the names filled up with zeros, the
+     * places counted from the files' start */
+    {
+        static buf b;
+        static const char *nm[] = { "res://icon.svg.import", "res://icons/cash_cow_icon_256x256_01.png" };
+        membuf png = { 0 };
+        uint8_t rgb[16 * 16 * 3];
+        for (int i = 0; i < 16 * 16; i++)
+            rgb[3 * i] = 250, rgb[3 * i + 1] = 220, rgb[3 * i + 2] = 20;
+        stbi_write_png_to_func(mem_put, &png, 16, 16, 3, rgb, 16 * 3);
+        unsigned len[2] = { 7, (unsigned)png.n }, dir = 0;
+        for (int i = 0; i < 2; i++)
+            dir += 4 + ((unsigned)strlen(nm[i]) + 3) / 4 * 4 + 36;
+        b.n = 0;
+        wbytes(&b, "GDPC", 4), w32(&b, 2), w32(&b, 4), w32(&b, 3), w32(&b, 0), w32(&b, 0);
+        w32(&b, 100 + dir), w32(&b, 0);
+        for (int i = 0; i < 16; i++)
+            w32(&b, 0);
+        w32(&b, 2);
+        for (int i = 0; i < 2; i++) {
+            unsigned l = ((unsigned)strlen(nm[i]) + 3) / 4 * 4;
+            w32(&b, l), wname(&b, nm[i], (int)l);
+            w32(&b, i ? len[0] : 0), w32(&b, 0), w32(&b, len[i]), w32(&b, 0);
+            for (int k = 0; k < 5; k++)     /* the MD5, not read, and the flags */
+                w32(&b, 0);
+        }
+        wbytes(&b, "[remap]", 7), wbytes(&b, png.b, png.n);
+        free(png.b);
+        mkdirs("cashcowdx");
+        put_file("cashcowdx/CashCowDX.pck", b.b, b.n);
+        if (make("cashcowdx", "cashcowdx"))
+            check("cashcowdx", px, 0.5f, 0.5f, 250, 220, 20, 2);
+    }
+
     /* Abuse: an icon alone under data/, then the game's title screen beside it. Adding the
      * archive must replace the kept icon. A truncated archive still leaves the icon usable. */
     {

@@ -1156,7 +1156,7 @@ static void scan_org(const char *path, ilist *L)
  * A place that is there but holds no music gives way to the next alternative.
  * Not here: games whose music is no file but notes for a console's or an arcade board's sound chip with no
  * player of their own (Pilotwings 64, Animal Crossing, Giga Wing 2, Zero Gunner 2, Crazy Taxi's arcade
- * version) */
+ * version), and Cash Cow DX, whose music is inside its .pck in Godot's own form */
 static const struct { const char *id, *src; } SRC[] = {
     { "quake", "d id1/music" },
     { "armagon", "d hipnotic/music" },

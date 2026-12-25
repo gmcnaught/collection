@@ -54,6 +54,7 @@ This release has:
 - Abuse (Abuse 1.0.9, ported by Turbochop)
 - Cave Story (NXEngine-evo)
 - Maldita Castilla (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
+- Cash Cow DX (gmcnaught's port through Godot 4.3)
 - Tyrian (OpenTyrian)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
   Collection installs from his GitHub)
@@ -362,6 +363,18 @@ moves, A attacks, B jumps, and Start opens the game's menu. To leave, open the
 OSD and choose Quit to Pinedra Collection. The game's site:
 https://www.locomalito.com
 
+Cash Cow DX needs `CashCowDX.pck` from your own copy of the GOG release
+(24,861,488 bytes). In GOG's Linux installer it is
+`data/noarch/game/CashCowDX.pck`: unpack the installer on a PC with `unzip`
+and copy the file into the install folder. Pinedra Collection does not look
+into the installer itself. Only the version this port was made for works. Its
+SHA-256 is
+`4436b7509cab462f3efb1c56a0aba2997407ace231f6a16c35f4b1796d2d5b6c`. The file of
+another version stays in the install folder. The D-pad or the left stick
+moves, B jumps and confirms, A goes back and Start pauses. To leave, open the
+OSD and choose Quit to Pinedra Collection. gmcnaught's port:
+https://github.com/gmcnaught/cash.cow.dx-mister
+
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a
 `.deh` file of the same name if it comes with one), or a folder with one
 add-on's files, into `addons` in Doom's games folder
@@ -412,8 +425,8 @@ music: it needs Ikaruga 0.2.2 or later). Ikaruga, Under Defeat and Cave Story
 unpack their files at the game's first start, so start the game once to see its
 music here. Crazy Taxi's music is the Dreamcast version's. Some games keep their
 music in a form the Music Player cannot read: Pilotwings 64, Animal Crossing,
-Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2 and the arcade version
-of Crazy Taxi.
+Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Cash Cow DX and the
+arcade version of Crazy Taxi.
 
 Pinedra Collection's Settings, General, Processor clock sets how fast the
 MiSTer's processor runs while Pinedra's games run: 800 MHz as it comes, 1000

@@ -296,6 +296,10 @@ static const game GAMES[] = {
      * takes from the game's MiSTer release (install.c); its saves beside them */
     { "maldita", "Maldita Castilla", "maldita", "run", "gmloader", "gmloader-next",
       { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
+    /* Cash Cow DX through Godot 4.3 with the port's changes (ports/cashcowdx): the player's own CashCowDX.pck of the
+     * GOG release, of the one version the port knows (install.c) */
+    { "cashcowdx", "Cash Cow DX", "cashcowdx", "run", "cashcowdx", "gmcnaught's port (Godot 4.3)",
+      { "CashCowDX.pck" }, { "Full game" }, "", "CashCowDX.pck from your copy of the GOG release", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -3525,7 +3529,8 @@ static int fps_default(int g)
 static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
-                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita" };
+                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita",
+                                "cashcowdx" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3836,7 +3841,7 @@ static int own_240(int g)
 #include "overlay/config_own_240.inc"
 #endif
     return !strcmp(GAMES[g].id, "cavestory") || !strcmp(GAMES[g].id, "tyrian")
-           || !strcmp(GAMES[g].id, "abuse");
+           || !strcmp(GAMES[g].id, "abuse") || !strcmp(GAMES[g].id, "cashcowdx");
 }
 
 /* a game's window: the size the game keeps in its own configuration (gamecfg.c), else Pinedra's
@@ -3868,6 +3873,9 @@ static int res_ok(int g, int k)
     /* Maldita Castilla: drawn at 320 x 240 (its world is 288 x 216) whatever the setting, enlarged by the core */
     if (!strcmp(GAMES[g].id, "maldita"))
         return !strcmp(RES[k], "640x480");
+    /* Cash Cow DX: its 320 x 240 picture enlarged in whole steps, twice and three times */
+    if (!strcmp(GAMES[g].id, "cashcowdx"))
+        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "960x720");
     /* Tyrian: its 320 x 200 picture enlarged in whole steps, centred: twice in 640 x 480, three times in
      * 960 x 720 and 1280 x 720 */
     if (!strcmp(GAMES[g].id, "tyrian"))
@@ -3924,13 +3932,13 @@ static void size_scan(int g)
 
 /* a game's own setting, the row after the four every game has (-1: none). Quake III and Team Arena:
  * Auto download. Tyrian: Ship inertia. None where the switch does nothing: Duke Nukem 3D and Tomb Raider have no
- * mipmapped texture as they come (their textures take the same memory with every value), and a game
- * that stores its textures in 16 bits anyway. Tomb Raider: Mipmaps (0.7.11). Every other game:
+ * mipmapped texture as they come (their textures take the same memory with every value), Cash Cow DX has none
+ * either, and a game that stores its textures in 16 bits anyway. Tomb Raider: Mipmaps (0.7.11). Every other game:
  * Textures, a switch for every game that is not 16 bits anyway, but for the games on a core of their own
  * (CORE_FILES): the ES2 profile's driver has no PND_TEX16 */
 static int set_own(int g)
 {
-    static const char *none[] = { "duke3d", "cavestory", "abuse", "mdk", "darkforces", "pilotwings64" };
+    static const char *none[] = { "duke3d", "cavestory", "abuse", "mdk", "darkforces", "pilotwings64", "cashcowdx" };
     const char *id = GAMES[g].id;
     if (!strcmp(id, "q3") || !strcmp(id, "teamarena"))
         return SET_DL;
@@ -8884,6 +8892,12 @@ static const struct { const char *id, *text; } DESCS[] = {
                  "bosses of Spanish legend at the end of each stage. Music by Gryzor87. The left stick or D-pad moves, "
                  "A attacks, B jumps, Start opens the game's menu. Freeware: Get the game downloads it. "
                  "gmcnaught's port, through gmloader-next: github.com/gmcnaught/gmloader-next" },
+    { "cashcowdx", "Sebastian Kostka's arcade platformer in the manner of the 1980s, produced by Pixel Games: win Cash "
+                   "Cow's riches back from the Pig Pockets through five levels of several screens each, with bonus "
+                   "stages and secrets, and without continues. "
+                   "The D-pad or left stick moves, B jumps and confirms, A goes back, Start pauses. It needs "
+                   "CashCowDX.pck from your own copy of the GOG release. gmcnaught's port, through Godot 4.3: "
+                   "https://github.com/gmcnaught/cash.cow.dx-mister" },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "

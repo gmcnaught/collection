@@ -290,6 +290,42 @@ static uint8_t *zip_entry(FILE *f, const char *name, size_t *n)
     return r;
 }
 
+/* Godot's .pck: "GDPC", the format, the engine's version (three numbers). Format 1 (Godot 3, Donut Dodo) then has 64
+ * bytes unused, format 2 (Godot 4, Cash Cow DX) the flags (1: the directory is encrypted), where the files start (8
+ * bytes) and the 64 unused. The count follows, then an entry each: its name's length, the name ("res://...", zeros after
+ * it), its place (in format 2 from the files' start) and its size (8 bytes each), an MD5 and in format 2 its flags (1:
+ * encrypted). NAME goes without the res:// */
+static uint8_t *pck_entry(FILE *f, const char *name, size_t *n)
+{
+    uint8_t h[100], e[36] = { 0 };
+    char nm[1024];
+    if (fseek(f, 0, SEEK_SET) || fread(h, 1, 88, f) != 88)
+        return NULL;
+    unsigned fmt = rd32(h + 4), cnt = rd32(h + 84);
+    uint64_t base = 0;
+    if (fmt == 2) {
+        if (fread(h + 88, 1, 12, f) != 12 || (rd32(h + 20) & 1))
+            return NULL;
+        base = rd32(h + 24) | (uint64_t)rd32(h + 28) << 32, cnt = rd32(h + 96);
+    } else if (fmt != 1)
+        return NULL;
+    for (size_t en = fmt == 2 ? 36 : 32; cnt; cnt--) {
+        unsigned nl;
+        if (fread(e, 1, 4, f) != 4 || (nl = rd32(e)) >= sizeof nm || fread(nm, 1, nl, f) != nl ||
+            fread(e, 1, en, f) != en)
+            return NULL;
+        nm[nl] = 0;
+        if (strncmp(nm, "res://", 6) || !name_eq(nm + 6, strlen(nm + 6), name))
+            continue;
+        uint64_t off = base + (rd32(e) | (uint64_t)rd32(e + 4) << 32), len = rd32(e + 8) | (uint64_t)rd32(e + 12) << 32;
+        if ((en == 36 && (rd32(e + 32) & 1)) || off > 0x7fffffff || len > (64u << 20))
+            return NULL;
+        *n = (size_t)len;
+        return read_at(f, (long)off, *n);
+    }
+    return NULL;
+}
+
 /* the entry NAME of the archive at PATH, whichever kind it is by its first bytes */
 static uint8_t *arc_entry(const char *path, const char *name, size_t *n)
 {
@@ -329,6 +365,8 @@ static uint8_t *arc_entry(const char *path, const char *name, size_t *n)
         r = grp_entry(f, h, name, n);
     else if (hn >= 15 && !memcmp(h, "RBF1.23", 7))
         r = big_entry(f, h, name, n);
+    else if (hn >= 4 && !memcmp(h, "GDPC", 4))
+        r = pck_entry(f, name, n);
 #ifdef PND_OVERLAY
 #include "overlay/art_container_dispatch.inc"
 #endif
@@ -1088,6 +1126,10 @@ static const recipe RECIPES[] = {
     { "crazytaxi@thumb", SP_NONE, { { "", "crazytaxi.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Maldita Castilla: the title in the game's Android build, the 4:3 part around it */
     { "maldita", SP_NONE, { { "mygame.apk", "assets/splash.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* Cash Cow DX: the game's icon, 256 x 256, whole. The logo of its menu is a WebP in Godot's own texture file, which
+     * is not read here */
+    { "cashcowdx", SP_NONE, { { "CashCowDX.pck", "icons/cash_cow_icon_256x256_01.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
+                FIT_CONTAIN } } },
     { "pilotwings64@thumb", SP_NONE, { { "", "pilotwings64.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Animal Crossing (kimchiman52's port): the title screen from libretro-thumbnails */
     { "animalcrossing@thumb", SP_NONE, { { "", "animalcrossing.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
