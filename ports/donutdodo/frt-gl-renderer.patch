@@ -1,0 +1,37 @@
+diff --git a/frt.cc b/frt.cc
+index 826fa97..6671885 100644
+--- a/frt.cc
++++ b/frt.cc
+@@ -32,6 +32,7 @@ void warn(const char *format, ...) {
+ 
+ void fatal(const char *format, ...) {
+ 	va_list ap;
++	fflush(stdout); // the engine's own lines first, so that a log ends with this one
+ 	va_start(ap, format);
+ 	print_msg(format, ap);
+ 	va_end(ap);
+diff --git a/sdl2_adapter.h b/sdl2_adapter.h
+index 1ebf4b7..918ab6e 100644
+--- a/sdl2_adapter.h
++++ b/sdl2_adapter.h
+@@ -454,7 +454,20 @@ public:
+ #endif
+ 	void init_context_gl() {
+ 		context_ = SDL_GL_CreateContext(window_);
++		if (!context_)
++			fatal("no OpenGL ES context: %s.", SDL_GetError());
+ 		SDL_GL_MakeCurrent(window_, context_);
++		// The start script names what has to draw. Without the core Mesa would draw on the CPU, and nothing
++		// would reach the screen.
++		const char *wanted = getenv("FRT_GL_RENDERER");
++		if (!wanted || !*wanted)
++			return;
++		typedef const unsigned char *(*GetString)(unsigned int);
++		GetString get_string = (GetString)SDL_GL_GetProcAddress("glGetString");
++		const char *renderer = get_string ? (const char *)get_string(0x1F01) : 0; // GL_RENDERER
++		if (!renderer || !strstr(renderer, wanted))
++			fatal("OpenGL draws with \"%s\", not with \"%s\": the game's core is not loaded, or its driver did not start.",
++					renderer ? renderer : "nothing", wanted);
+ 	}
+ 	void init_window(GraphicsAPI api, int width, int height, bool resizable, bool borderless, bool always_on_top) {
+ 		setenv("SDL_VIDEO_RPI_OPTIONS", "gravity=center,scale=letterbox,background=1", 0);

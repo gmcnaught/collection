@@ -46,6 +46,7 @@ folder for the game (`crazytaxi/README.md` describes the pattern).
 | [MDK](mdk/) (`mdk`) | `mdk` | [MDK SDL](https://github.com/nautilusbits/mdk-sdl) (`367cc6fc`) from [asturur's fork](https://github.com/asturur/mdk-sdl) with MiSTer patches | your copy (GOG setup or installed game folder) |
 | [Dark Forces](darkforces/) (`darkforces`) | `darkforces` | [The Force Engine](https://github.com/asturur/TheForceEngine/tree/pinedra-mister) (`3b63814d`) | your installed PC game |
 | [Maldita Castilla](maldita/) (`maldita`) | `maldita` | gmloader-next (commit `c1ea1c1`), the game's Android build; on the ES2 profile's core | freeware: Get the game downloads it from the game's MiSTer release (v0.4.2) |
+| [Donut Dodo](donutdodo/) (`donutdodo`) | `donutdodo` | Godot 3.5.2 with FRT 2.1.0, [gmcnaught's port](https://github.com/gmcnaught/donut.dodo-mister); on the ES2 profile's core | your copy of the RetroPie Edition (itch.io): `DonutDodo.pck`, one version (SHA-256 in `config/install.c`) |
 | [Homeworld](homeworld/) (`homeworld`) | `homeworld` | Gardens of Kadesh (commit `0b843e9a`) | your copy (the Homeworld Remastered Collection's classic game, or a CD version at 1.05) |
 | [Crazy Taxi](crazytaxi/) (`crazytaxi`) | `crazytaxi` | Pinedra's ports of the arcade game and the Dreamcast game for the SPEC VR2 core, their releases (SHA-256 in `build.sh`) | your copy: the arcade's ROM set and the NAOMI BIOS set (MAME's `crzytaxi.zip` and `naomi.zip`), or your European Dreamcast disc's image |
 | [Giga Wing 2](gigawing2/) (`gigawing2`) | `gigawing2` | Tourniquet's port of the arcade game for the SPEC VR2 core, its release (SHA-256 in `build.sh`) | your copy: the arcade's ROM set (MAME's `gwing2.zip`) |
@@ -57,7 +58,7 @@ folder for the game (`crazytaxi/README.md` describes the pattern).
 
 The music player's visualizer is in `projectm` (projectM 2.2.1, `v2.2.1`). The core that Crazy Taxi's two versions,
 Giga Wing 2, Chaos Field, Border Down, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Power Stone 2, Ikaruga and Under Defeat run on is in [`vr2core`](vr2core/) (the Pinedra SPEC VR2 core, its release pinned by SHA-256).
-Maldita Castilla's is in [`es2core`](es2core/) (Pinedra GPU with the OpenGL ES 2 profile and its driver, pinned the same way).
+Maldita Castilla's and Donut Dodo's is in [`es2core`](es2core/) (Pinedra GPU with the OpenGL ES 2 profile and its driver, pinned the same way).
 
 A title on a core other than the shared one: [`CORES.md`](CORES.md) says how Pinedra Collection handles the
 cores, which settings reach which of them, and what such a title needs.

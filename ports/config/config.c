@@ -295,6 +295,11 @@ static const game GAMES[] = {
      * takes from the game's MiSTer release (install.c); its saves beside them */
     { "maldita", "Maldita Castilla", "maldita", "run", "gmloader", "gmloader-next",
       { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
+    /* Zapposh's Donut Dodo, the RetroPie Edition, through Godot 3.5.2 with FRT (ports/donutdodo), on Pinedra GPU's core
+     * with the OpenGL ES 2 profile (CORE_FILES): the player's own DonutDodo.pck, of the one version the port knows
+     * (install.c) */
+    { "donutdodo", "Donut Dodo", "donutdodo", "run", "donutdodo", "gmcnaught's port (Godot 3.5.2)",
+      { "DonutDodo.pck" }, { "RetroPie Edition" }, "", "DonutDodo.pck from your copy of the RetroPie Edition", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -341,6 +346,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "underdefeat", VR2_CORE },
     { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
+    { "donutdodo", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
 #ifdef PND_OVERLAY
 #include "overlay/config_core_files.inc"
@@ -3312,7 +3318,8 @@ static int fps_default(int g)
 static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
-                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita" };
+                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita",
+                                "donutdodo" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3623,7 +3630,7 @@ static int own_240(int g)
 #include "overlay/config_own_240.inc"
 #endif
     return !strcmp(GAMES[g].id, "cavestory") || !strcmp(GAMES[g].id, "tyrian")
-           || !strcmp(GAMES[g].id, "abuse");
+           || !strcmp(GAMES[g].id, "abuse") || !strcmp(GAMES[g].id, "donutdodo");
 }
 
 /* a game's window: the size the game keeps in its own configuration (gamecfg.c), else Pinedra's
@@ -3655,6 +3662,9 @@ static int res_ok(int g, int k)
     /* Maldita Castilla: drawn at 320 x 240 (its world is 288 x 216) whatever the setting, enlarged by the core */
     if (!strcmp(GAMES[g].id, "maldita"))
         return !strcmp(RES[k], "640x480");
+    /* Donut Dodo: its 320 x 240 picture enlarged in whole steps, twice and three times */
+    if (!strcmp(GAMES[g].id, "donutdodo"))
+        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "960x720");
     /* Tyrian: its 320 x 200 picture enlarged in whole steps, centred: twice in 640 x 480, three times in
      * 960 x 720 and 1280 x 720 */
     if (!strcmp(GAMES[g].id, "tyrian"))
@@ -8357,6 +8367,13 @@ static const struct { const char *id, *text; } DESCS[] = {
                  "bosses of Spanish legend at the end of each stage. Music by Gryzor87. The left stick or D-pad moves, "
                  "A attacks, B jumps, Start opens the game's menu. Freeware: Get the game downloads it. "
                  "gmcnaught's port, through gmloader-next: github.com/gmcnaught/gmloader-next" },
+    { "donutdodo", "Zapposh's arcade platformer, made as if it came from 1983: five single-screen levels and a bonus "
+                   "stage, each with rules of its own, in 16 colours, with a high score table and chiptunes by "
+                   "CosmicGem. The D-pad or left stick moves, B jumps and confirms, A goes back, X opens the "
+                   "options. Select or Start puts in a coin and pauses in a level, both together quit the game. It "
+                   "needs DonutDodo.pck from your own copy of the RetroPie Edition, version 1.39: "
+                   "https://zapposh.itch.io/donut-dodo-retropie-edition. gmcnaught's port, through Godot and FRT: "
+                   "https://github.com/gmcnaught/donut.dodo-mister" },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "

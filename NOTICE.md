@@ -21,6 +21,7 @@ folder. The patches are changes to those projects and are under the same licence
 | Tomb Raider | OpenLara | github.com/XProger/OpenLara | BSD 2-Clause |
 | Abuse | Abuse 1.0.9 | github.com/metinc/abuse | Mixed per upstream COPYING, including GPL 2 or later, WTFPL and public domain code. toml11 under MIT. |
 | Maldita Castilla | gmloader-next | github.com/gmcnaught/gmloader-next | GPL 2 |
+| Donut Dodo | Godot 3.5.2 with FRT 2.1.0 | github.com/godotengine/godot, github.com/efornara/frt | MIT |
 | Cave Story | NXEngine-evo | github.com/nxengine/nxengine-evo | GPL 3 |
 | GLExcess | GLExcess 1.0, with freeglut 2.8.1's shapes | glexcess.com | GPL 2; freeglut: X11 licence |
 | Voodoo Lights | Sérgio Duarte's screensaver of 1997, its sources as released | discmaster.textfiles.com (the CD "The Best of Down Under Games") | as stated there |
@@ -58,9 +59,9 @@ The Pinedra SPEC VR2 core, which Crazy Taxi's two versions, Giga Wing 2, Zero Gu
 repository releases it (github.com/pinedra-collection/pinedra-gpu-spec-vr2, the core file pinned by SHA-256 in
 `ports/vr2core`), under that repository's terms.
 
-Pinedra GPU's core with the OpenGL ES 2 profile, which Maldita Castilla runs on, comes with its driver as a release
-of its own (pinned by SHA-256 in `ports/es2core`): the core under GPL 3, the driver under LGPL 3, Mesa 21.3.9 around it
-mostly under MIT. Source: github.com/catallo/pinedra-gpu.
+Pinedra GPU's core with the OpenGL ES 2 profile, which Maldita Castilla and Donut Dodo run on, comes with its driver
+as a release of its own (pinned by SHA-256 in `ports/es2core`): the core under GPL 3, the driver under LGPL 3, Mesa
+21.3.9 around it mostly under MIT. Source: github.com/catallo/pinedra-gpu.
 
 ## Pinedra Collection's own components
 

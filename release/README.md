@@ -54,6 +54,8 @@ This release has:
 - Abuse (Abuse 1.0.9, ported by Turbochop)
 - Cave Story (NXEngine-evo)
 - Maldita Castilla (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
+- Donut Dodo (gmcnaught's port through Godot 3.5.2, drawn by Pinedra GPU's
+  OpenGL ES 2 core)
 - Tyrian (OpenTyrian)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
   Collection installs from his GitHub)
@@ -89,6 +91,7 @@ wrong"). News and new versions: https://www.patreon.com/pinedragpu
   Defeat: the arcade's GD-ROM. For Touhou 6 and 7: the files of your own copy
   of the Windows game. For Animal Crossing: an image of your own USA
   GameCube disc. For Power Stone 2: an image of your own USA Dreamcast disc.
+  For Donut Dodo: the RetroPie Edition from itch.io.
 - Keyboard and mouse, or a controller.
 - Any display the MiSTer can drive: HDMI, or analog video including 15 kHz
   CRTs. Games start at 640 × 480, which works everywhere.
@@ -362,6 +365,20 @@ moves, A attacks, B jumps, and Start opens the game's menu. To leave, open the
 OSD and choose Quit to Pinedra Collection. The game's site:
 https://www.locomalito.com
 
+Donut Dodo is Zapposh's arcade platformer. It needs `DonutDodo.pck` from your
+own copy of Donut Dodo - RetroPie Edition, which is sold at
+https://zapposh.itch.io/donut-dodo-retropie-edition. Unpack the download and
+copy the file from its folder `DonutDodo/gamedata` into the install folder: it
+is not found inside the zip. Only version 1.39 works, which this port was made
+for: the file has 32,821,568 bytes, and its SHA-256 is
+`b5b9cc58ef3d767d70cc3290924b5b34ef58caa8ef033b617db6e4530ee2b78d`. The file of
+another version, or of another edition such as Steam's, stays in the install
+folder. The D-pad or the left stick moves, B jumps and confirms, A goes back
+and X opens the options. Select or Start puts in a coin on the start screen and
+pauses in a level. To leave, press Select and Start together, or open the OSD
+and choose Quit to Pinedra Collection. gmcnaught's port:
+https://github.com/gmcnaught/donut.dodo-mister
+
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a
 `.deh` file of the same name if it comes with one), or a folder with one
 add-on's files, into `addons` in Doom's games folder
@@ -412,8 +429,8 @@ music: it needs Ikaruga 0.2.2 or later). Ikaruga, Under Defeat and Cave Story
 unpack their files at the game's first start, so start the game once to see its
 music here. Crazy Taxi's music is the Dreamcast version's. Some games keep their
 music in a form the Music Player cannot read: Pilotwings 64, Animal Crossing,
-Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2 and the arcade version
-of Crazy Taxi.
+Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Donut Dodo and the
+arcade version of Crazy Taxi.
 
 Pinedra Collection's Settings, General, Processor clock sets how fast the
 MiSTer's processor runs while Pinedra's games run: 800 MHz as it comes, 1000

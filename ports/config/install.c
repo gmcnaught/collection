@@ -331,20 +331,52 @@ static const rule PW64[] = {
     { "", "*.[zvn]64", "", 0, 0, PAK_ANY, NULL, NULL, NULL, NULL, PW64_SIZE, "pilotwings64.rom" },
 };
 
-static int pw64_cart(const char *path)
+/* a file's SHA-256 as sha256sum prints it, into SUM (80 bytes); 0 when it can't be read */
+static int file_sha256(const char *path, char *sum)
 {
     /* Pass only a numeric file descriptor to the shell. The filename can contain anything. */
     int fd = open(path, O_RDONLY);
     if (fd < 0)
         return 0;
-    char cmd[96], sum[80] = "";
+    char cmd[96];
     snprintf(cmd, sizeof cmd, "sha256sum < /proc/%ld/fd/%d", (long)getpid(), fd);
     FILE *f = popen(cmd, "r");
-    int ok = f && fgets(sum, sizeof sum, f);
+    int ok = f && fgets(sum, 80, f);
     if (f && pclose(f))
         ok = 0;
     close(fd);
-    return ok && (!strncmp(sum, "32e3056e854bda2e1d79ce5d050548ffcdef51003aacb0a0fd0328c70eff31b2", 64) ||
+    return ok;
+}
+
+/* whether a file is the one with the SHA-256 WANT. The last file's sum is kept while the file stays as it is: the
+ * install folder is looked through at every visit of the Games page, and a file of some 30 MB takes the ARM seconds */
+static int sha256_is(const char *path, const char *want)
+{
+    static struct {
+        char path[PATHLEN], sum[80];
+        struct timespec changed, modified;
+        off_t size;
+    } last;
+    struct stat st;
+    if (stat(path, &st))
+        return 0;
+    if (strcmp(last.path, path) || last.size != st.st_size ||
+        last.modified.tv_sec != st.st_mtim.tv_sec || last.modified.tv_nsec != st.st_mtim.tv_nsec ||
+        last.changed.tv_sec != st.st_ctim.tv_sec || last.changed.tv_nsec != st.st_ctim.tv_nsec) {
+        last.path[0] = 0;
+        if (!file_sha256(path, last.sum))
+            return 0;
+        snprintf(last.path, sizeof last.path, "%s", path);
+        last.size = st.st_size, last.modified = st.st_mtim, last.changed = st.st_ctim;
+    }
+    return !strncmp(last.sum, want, 64);
+}
+
+static int pw64_cart(const char *path)
+{
+    char sum[80] = "";
+    return file_sha256(path, sum) &&
+                 (!strncmp(sum, "32e3056e854bda2e1d79ce5d050548ffcdef51003aacb0a0fd0328c70eff31b2", 64) ||
                   !strncmp(sum, "ce2aec86fab0f082a20775082b894d8c3bfe3984efb33521f56096c1dd70ac70", 64) ||
                   !strncmp(sum, "5c4326a536d896c0e51521989e6a5c463c2b899198660ba8565bf76f52a6c739", 64));
 }
@@ -521,6 +553,17 @@ static const rule MALDITA[] = {
     RS(MALDITA_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
 };
 
+/* Donut Dodo (ports/donutdodo): DonutDodo.pck of the RetroPie Edition, version 1.39, which the port was made for, known
+ * by its size and its SHA-256. Another version's stays in the install folder, and so does one inside an archive, where
+ * it can't be read before it is unpacked. The tests give a sum of their own */
+#ifndef DONUTDODO_SHA256
+#define DONUTDODO_SHA256 "b5b9cc58ef3d767d70cc3290924b5b34ef58caa8ef033b617db6e4530ee2b78d"
+#endif
+static const long long DONUTDODO_PCK[] = { 32821568, 0 };
+static const rule DONUTDODO[] = {
+    { "", "donutdodo.pck", "", 1, 0, PAK_ANY, NULL, NULL, NULL, NULL, DONUTDODO_PCK, "DonutDodo.pck" },
+};
+
 #define G(id, rules, gog, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, gog, NULL }
 #define GS(id, rules, setup, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, 1, setup }
 /* GOG's setup files as they were installed here (a newer version's number differs): Quake II: Quad
@@ -661,6 +704,10 @@ static const game_rules GAMES[] = {
       "the folder with tyrian1.lvl (the freeware's tyrian21, or Tyrian 2000's)"),
     G("maldita", MALDITA, -1, "Maldita Castilla is freeware: Get the game downloads it.",
       "mygame.apk and game.droid from the game's MiSTer release (v0.4.2, its folder games/gmloader)"),
+    G("donutdodo", DONUTDODO, -1, "Donut Dodo needs your own copy of Donut Dodo - RetroPie Edition, which Zapposh sells "
+      "at zapposh.itch.io/donut-dodo-retropie-edition. Only version 1.39 works, which this port was made for: the "
+      "file of another version or edition is not taken and stays in the install folder.",
+      "DonutDodo.pck (32,821,568 bytes, unpacked from the download, where it is in DonutDodo/gamedata)"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",
@@ -1314,6 +1361,8 @@ static void scan_game(const char *root, const game_rules *g, const char *dir, in
                         continue;
                 }
                 if (r == PW64 && (fl[i].inst >= 0 || !pw64_cart(fl[i].path)))
+                    continue;
+                if (r == DONUTDODO && (fl[i].inst >= 0 || !sha256_is(fl[i].path, DONUTDODO_SHA256)))
                     continue;
                 if ((r == &POWERSTONE2[0] || r == &POWERSTONE2[1]) && (fl[i].inst >= 0 || !ps2_disc(fl[i].path)))
                     continue;
@@ -2044,6 +2093,7 @@ int install_size_mb(const char *game_id)
         { "mdk", 155 },
         { "darkforces", 70 }, { "pilotwings64", 20 },
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
+        { "donutdodo", 35 },
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
         { "virtuatennis2", 300 },
         { "borderdown", 420 },
