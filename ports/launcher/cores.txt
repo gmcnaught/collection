@@ -45,6 +45,7 @@ p_Abuse|abuse|run
 p_Tyrian|tyrian|run
 p_Voodoo Lights|voodoo-lights|run
 p_Homeworld|homeworld|run
+p_Sunstreak|sunstreak|run
 p_MDK|mdk|run
 p_Dark Forces|darkforces|run
 p_Pilotwings 64|pilotwings64|run

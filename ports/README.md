@@ -45,6 +45,7 @@ folder for the game (`crazytaxi/README.md` describes the pattern).
 | [Abuse](abuse/) (`abuse`) | `abuse` | metinc/abuse 1.0.9 (`fc0aa17`) | Get the game downloads the data from the upstream release |
 | Tyrian (`tyrian`) | `tyrian` | OpenTyrian (commit `26e40a2`) | freeware: Get the game downloads Tyrian 2.1, or your copy of Tyrian 2000 (GOG) |
 | Voodoo Lights (`voodoo-lights`) | `voodoo-lights` | Voodoo Lights 1997 (its sources as released), a Glide shim of ours. | the author's textures: Get the game downloads them from the CD's archive |
+| [Sunstreak](sunstreak/) (`sunstreak`) | `sunstreak` | [sukoshi1507's port](https://github.com/sukoshi1507/sunstreak-pinedra) 1.0.1 (commit `c38d44a8`), with quickjs-ng (commit `f7a7f074`): two programs, drawn at 320 x 200 and at 640 x 360 | free: Get the game downloads both editions' files from the port's release |
 | [MDK](mdk/) (`mdk`) | `mdk` | [MDK SDL](https://github.com/nautilusbits/mdk-sdl) (`367cc6fc`) from [asturur's fork](https://github.com/asturur/mdk-sdl) with MiSTer patches | your copy (GOG setup or installed game folder) |
 | [Dark Forces](darkforces/) (`darkforces`) | `darkforces` | [The Force Engine](https://github.com/asturur/TheForceEngine/tree/pinedra-mister) (`3b63814d`) | your installed PC game |
 | [Maldita Castilla](maldita/) (`maldita`) | `maldita` | gmloader-next (commit `c1ea1c1`), the game's Android build; on the ES2 profile's core | freeware: Get the game downloads it from the game's MiSTer release (v0.4.2) |

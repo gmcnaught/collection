@@ -61,6 +61,7 @@ This release has:
 - Donut Dodo (gmcnaught's port through Godot 3.5.2, drawn by Pinedra GPU's
   OpenGL ES 2 core)
 - Tyrian (OpenTyrian)
+- Sunstreak (sukoshi1507's own racing game, in their port)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
   Collection installs from his GitHub)
 - Ikaruga and Under Defeat (hust's ports, drawn by the Pinedra SPEC VR2 core,
@@ -77,8 +78,8 @@ This release has:
 Pinedra Collection downloads the Quake, Doom, Heretic and Duke Nukem 3D
 shareware episodes and the Quake III Arena demo for you ("Get the demo"), and
 Cave Story, Tyrian and Maldita Castilla, which are freeware, whole ("Get the
-game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights and Super
-Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
+game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights, Sunstreak and
+Super Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
 and in-game settings with the game. **Delete** removes them too. To keep them, use the
 [standalone uninstall script](https://github.com/Turbochop/super-geometry-dust-pinedra/releases/latest/download/uninstall_super_geometry_dust.sh)
 from the port's release instead.
@@ -392,6 +393,16 @@ Gryzor87: "Get the game" downloads it (64 MB). The left stick or the D-pad
 moves, A attacks, B jumps, and Start opens the game's menu. To leave, open the
 OSD and choose Quit to Pinedra Collection. The game's site:
 https://www.locomalito.com
+
+Sunstreak is sukoshi1507's own arcade racer of 2026, free, in two editions
+under one entry. The Resolution in its Settings picks one: 640 x 480 is the
+4:3 picture, drawn at 320 x 200 pixels, and 640 x 360 the 16:9 one. "Get the
+game" downloads both editions' files from the port's release 1.0.1 (14 MB),
+so the MiSTer has to be online for it. You need no files of your own, and
+other versions' files don't work. Both editions share their scores, records
+and ghosts. The left stick or the D-pad steers, A or R is the gas, B, X or L
+the brake, Start pauses and Select goes back. The port:
+https://github.com/sukoshi1507/sunstreak-pinedra
 
 Donut Dodo is Zapposh's arcade platformer. It needs `DonutDodo.pck` from your
 own copy of Donut Dodo - RetroPie Edition, which is sold at

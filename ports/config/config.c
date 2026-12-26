@@ -310,6 +310,15 @@ static const game GAMES[] = {
      * takes from the game's MiSTer release (install.c); its saves beside them */
     { "maldita", "Maldita Castilla", "maldita", "run", "gmloader", "gmloader-next",
       { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
+    /* sukoshi1507's Sunstreak (2026), their own racing game for the browser in their native port (ports/sunstreak).
+     * Its picture's size is fixed when it is compiled: two programs of the same source, one entry. The Resolution
+     * row picks the program (run.sh): a 16:9 size the one drawn at 640 x 360, any other the one drawn at 320 x 200
+     * in 4:3, so the picture fills the screen either way, and the row offers one size for each (res_ok). Get the
+     * game takes both editions' files from the port's release (install.c's DEMOS), each into a folder of its own,
+     * sd/ and hd/; the scores beside them are both editions' */
+    { "sunstreak", "Sunstreak", "sunstreak", "run", "sunstreak", "sukoshi1507's port 1.0.1",
+      { "sd/game.dat.gz" }, { "Free download" }, "", "the folders sd/ and hd/ (Get the game downloads them)", NULL,
+      NULL },
     /* Zapposh's Donut Dodo, the RetroPie Edition, through Godot 3.5.2 with FRT (ports/donutdodo), on Pinedra GPU's core
      * with the OpenGL ES 2 profile (CORE_FILES): the player's own DonutDodo.pck, of the one version the port knows
      * (install.c) */
@@ -3598,7 +3607,7 @@ static int fps_default(int g)
 static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
-                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita",
+                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita", "sunstreak",
                                 "donutdodo" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
@@ -3949,6 +3958,11 @@ static int res_ok(int g, int k)
     if (!strcmp(GAMES[g].id, "lumines") || !strcmp(GAMES[g].id, "lumines2"))
         return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "720x540") || !strcmp(RES[k], "800x600")
                || !strcmp(RES[k], "960x720");
+    /* Sunstreak: one size for each of its two programs, which the size's shape picks (its run.sh): 640 x 480 for
+     * the 4:3 picture drawn at 320 x 200, 640 x 360 for the 16:9 one drawn at that size. A larger size would
+     * show the same picture, only enlarged before the core does it */
+    if (!strcmp(GAMES[g].id, "sunstreak"))
+        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "640x360");
     /* Tyrian: its 320 x 200 picture enlarged in whole steps, centred: twice in 640 x 480, three times in
      * 960 x 720 and 1280 x 720 */
     if (!strcmp(GAMES[g].id, "tyrian"))
@@ -4011,7 +4025,8 @@ static void size_scan(int g)
  * (CORE_FILES): the ES2 profile's driver has no PND_TEX16 */
 static int set_own(int g)
 {
-    static const char *none[] = { "duke3d", "cavestory", "abuse", "mdk", "darkforces", "pilotwings64", "lumines", "lumines2" };
+    static const char *none[] = { "duke3d", "cavestory", "abuse", "mdk", "darkforces", "pilotwings64", "lumines", "lumines2",
+                                  "sunstreak" };
     const char *id = GAMES[g].id;
     if (!strcmp(id, "q3") || !strcmp(id, "teamarena"))
         return SET_DL;
@@ -8985,6 +9000,12 @@ static const struct { const char *id, *text; } DESCS[] = {
     { "voodoo-lights", "Sergio Duarte's screensaver for 3dfx's Voodoo from 1997: sparks, flares and streaks of light "
                        "drifting past in a slow flight, at the Voodoo's 25 frames a second. Get the game downloads its "
                        "textures from the archive of the CD it came on. Any button ends it." },
+    { "sunstreak", "sukoshi1507's arcade racer of 2026 in the style of the eighties: eight worlds against the clock, a "
+                   "Grand Tour with eight routes, rival races, sprints against your own ghost and five bonus games. "
+                   "It comes in two editions with the same scores, records and ghosts, and the Resolution in its "
+                   "Settings picks one: 640 x 480 is the 4:3 picture, drawn at 320 x 200 pixels, 640 x 360 the 16:9 "
+                   "one. A or R is the gas, B, X or L the brake, Start pauses, Select goes back. Get the game "
+                   "downloads its files from the port's GitHub: https://github.com/sukoshi1507/sunstreak-pinedra" },
     { "homeworld", "Relic's real-time strategy game of 1999 in full 3D space: the mothership's fleet, built and "
                    "researched on the way, crosses the galaxy back to its homeworld in sixteen missions, with "
                    "skirmishes against the computer. Gardens of Kadesh, the HomeworldSDL fork of Relic's released "
@@ -9872,6 +9893,9 @@ static void game_settings(int g, float x, float y, float iw, float bottom, float
                  : "For 15 kHz CRTs: the game's 640 x 480 drawn as 240 lines, progressive. No flicker and more FPS, "
                    "but half the vertical resolution: small text may be hard to read (experimental). HDMI shows "
                    "every line doubled.");
+    else if (res && !strcmp(GAMES[g].id, "sunstreak"))
+        snprintf(help, sizeof help, "640 x 480 is the game's 4:3 picture, drawn at 320 x 200 (works on 15 kHz CRTs). "
+                 "640 x 360 is its 16:9 picture, drawn at that size. 640 x 480 unless set here.");
     else if (res && gsz[g].game)
         snprintf(help, sizeof help, "Stored in the game's own config (%s). Changing it in the game's own menu works "
                  "too.", strrchr(f, '/') ? strrchr(f, '/') + 1 : f);
@@ -10414,6 +10438,11 @@ static void install_dialog(float dt)
             snprintf(t, sizeof t, "Its textures are Sergio Duarte's own, from the screensaver's folder on the CD \"The "
                      "Best of Down Under Games\" (1997): not part of the Pinedra package. Each file is checked to be the "
                      "one the port was made with.");
+            ui_text_wrap(F_BODY, px, yy, t, C(P_TEXT, 0.85f * a), iw);
+        } else if (!strcmp(GAMES[g].dir, "sunstreak")) {
+            /* its program is in the package, its files come from the release that program was made for */
+            snprintf(t, sizeof t, "Its pictures, music and rules are the author's own, from the port's release: not part "
+                     "of the Pinedra package. The download is checked to be the release the program was made for.");
             ui_text_wrap(F_BODY, px, yy, t, C(P_TEXT, 0.85f * a), iw);
         } else if (dl_full(g)) {
             snprintf(t, sizeof t, "%s is freeware, so it isn't part of the Pinedra package. The download is checked to be "
