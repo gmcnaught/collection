@@ -1,0 +1,8 @@
+# The unlocks in MiSTer's OSD. src/host/unlocks.c of the port's repository has the same names. New lines go at the end.
+[Unlocks]
+skins = Unlock all skins
+stages = Unlock all stages
+characters = Unlock all characters
+everything = Unlock everything
+[Lock everything again]
+lock = Really lock everything

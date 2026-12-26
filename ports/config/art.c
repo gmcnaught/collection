@@ -1147,6 +1147,9 @@ static const recipe RECIPES[] = {
     { "chaosfield@thumb", SP_NONE, { { "", "chaosfield.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Virtua Tennis 2 (Tourniquet's port for the SPEC VR2 core): as Giga Wing 2 */
     { "virtuatennis2@thumb", SP_NONE, { { "", "virtuatennis2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* Lumines and Lumines II: the games' boxes, libretro has no title pictures */
+    { "lumines@thumb", SP_NONE, { { "", "lumines.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    { "lumines2@thumb", SP_NONE, { { "", "lumines2.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Virtua Fighter 4 FT (Tourniquet's port for the SPEC VR2 core): the game's box, libretro has no title picture */
     { "virtuafighter4@thumb", SP_NONE, { { "", "virtuafighter4.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Border Down (hust's port for the SPEC VR2 core): as Chaos Field */
@@ -1228,6 +1231,10 @@ const char *art_thumb(const char *id)
                         "Star%20Wars_%20Dark%20Forces.png" },
         { "virtuatennis2", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
                            "Virtua%20Tennis%202%20_%20Power%20Smash%202%20%28Rev%20A%29%20%28GDS-0015A%29.png" },
+        { "lumines", "https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_Portable/master/"
+                     "Named_Boxarts/Lumines%20%28USA%29%20%28v1.01%29.png" },
+        { "lumines2", "https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_Portable/master/"
+                      "Named_Boxarts/Lumines%20II%20%28USA%29.png" },
         { "virtuafighter4", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Boxarts/"
                             "Virtua%20Fighter%204_%20Final%20Tuned%20%28Ver.%20B%29%20%28GDS-0036F%29.png" },
         { "borderdown", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
