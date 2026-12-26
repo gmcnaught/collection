@@ -10,7 +10,7 @@
 # GL call reaches Mesa. Three patches: gmloader-gl-dir.patch (Mesa's libraries from the core's folder, ports/es2core,
 # which the core's games share), gmloader-sdl-keymap.patch (the gamepad as a game's keyboard,
 # GMLOADER_JOY_KEYMAP, with SDL's gamepads: Cursed Castilla's) and gmloader-egl-pace-sound.patch (the screen paces
-# the game, GMLOADER_FRAME_SLEEP=0; the runner's sound mixed at 48 kHz, GMLOADER_AL_HZ).
+# the game, GMLOADER_FRAME_SLEEP=0; the runner's sound mixed at the sounds' 44.1 kHz, GMLOADER_AL_HZ).
 # The runner, for both games: GameMaker's Android runner of PortMaster's port of Cursed Castilla
 # (cursedcastilla.port, a zip with lib/ alone: here runner.apk), pinned by its SHA-256. It reads Maldita Castilla's
 # older data too; the runner in Maldita Castilla's own Android build does not read Cursed Castilla's.

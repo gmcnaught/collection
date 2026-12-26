@@ -71,8 +71,9 @@ export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 unset PND_HZ PND_VRR
 export PND_VSYNC=1 GMLOADER_FRAME_SLEEP=${GMLOADER_FRAME_SLEEP-0}
 # Sound: Pinedra's SDL driver for /dev/MrAudio, which the core paces (gmloader's default is ALSA, a second resampler
-# paced by a dummy card), and the runner's OpenAL mixing at 48 kHz in place of its 22,050 Hz, which sounds muffled
-export SDL_AUDIODRIVER=${SDL_AUDIODRIVER-mraudio} GMLOADER_AL_HZ=${GMLOADER_AL_HZ-48000}
+# paced by a dummy card), and the runner's OpenAL mixing at the sounds' own 44,100 Hz in place of its 22,050 Hz,
+# which sounds muffled (at 48,000 it would resample them itself, by straight lines; SDL does it better)
+export SDL_AUDIODRIVER=${SDL_AUDIODRIVER-mraudio} GMLOADER_AL_HZ=${GMLOADER_AL_HZ-44100}
 # Pinedra Collection's Show FPS: the driver's overlay (the game has no counter), unless Collection's Performance
 # overlay is on already: PND_HUD goes over it and would make its Detailed the compact one
 if [ "${pnd_fps:-0}" = 1 ] && ! grep -q '^overlay=[12]' /media/fat/pinedra/settings/all.cfg 2> /dev/null; then

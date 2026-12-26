@@ -17,9 +17,11 @@ script, which writes gmloader's settings for the game and starts it from here.
     waits for the screen's refresh, paces the game. With both, the game ran at 60.00 steps a second by the clock beside
     a screen at 59.9x, and about every 2 s a picture came one refresh late. If the swap does not wait (120 pictures
     in under 15 ms each), the runner's wait is put back.
-  - `GMLOADER_AL_HZ=48000`: the rate the runner's OpenAL mixes at, in place of the 22,050 Hz its Android output sets
+  - `GMLOADER_AL_HZ=44100`: the rate the runner's OpenAL mixes at, in place of the 22,050 Hz its Android output sets
     (one instruction of `libopenal.so`, changed after a check that it is the one expected). The games' sounds are
-    44,100 Hz; at 22,050 nothing over 11 kHz is left.
+    44,100 Hz; at 22,050 nothing over 11 kHz is left. At 44,100 the runner's output is the sounds themselves (a
+    recording of it against the files: the difference 64 to 80 dB below the signal); at 48,000 its OpenAL resamples
+    by straight lines (17 to 20 dB below). SDL converts to the 48 kHz of `/dev/MrAudio`.
   - The Android `AudioTrack`'s blocking write leaves one write's worth queued in SDL in place of waiting for an
     empty queue in a loop that never sleeps.
   `GMLOADER_EGL_STAT=1` prints the step's and the swap's time for every 600 pictures and for each one over 25 ms.
