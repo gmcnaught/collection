@@ -293,6 +293,12 @@ static const rule VIRTUATENNIS2[] = {
     R("", "gds-0015a.chd", "", 1, 1, PAK_ANY, NULL, NULL),
     R("", "vtennis2.zip", "", 1, 1, PAK_ANY, NULL, NULL),
 };
+/* Virtua Fighter 4 FT (ports/virtuafighter4, Tourniquet's port for the SPEC VR2 core), as Virtua Tennis 2: MAME's
+ * vf4tuned set, gds-0036f.chd with vf4tuned.zip (the PIC), both needed */
+static const rule VIRTUAFIGHTER4[] = {
+    R("", "gds-0036f.chd", "", 1, 1, PAK_ANY, NULL, NULL),
+    R("", "vf4tuned.zip", "", 1, 1, PAK_ANY, NULL, NULL),
+};
 /* Border Down (ports/borderdown, hust's port for the SPEC VR2 core), as Chaos Field: MAME's bdrdown set,
  * gdl-0023a.chd with bdrdown.zip (the PIC), both needed */
 static const rule BORDERDOWN[] = {
@@ -650,6 +656,8 @@ static const game_rules GAMES[] = {
       "set.", "kofnw.zip"),
     G("virtuatennis2", VIRTUATENNIS2, -1, "Virtua Tennis 2 needs the arcade's GD-ROM as MAME's vtennis2 set has it: "
       "gds-0015a.chd and vtennis2.zip, both. No BIOS set.", "gds-0015a.chd and vtennis2.zip"),
+    G("virtuafighter4", VIRTUAFIGHTER4, -1, "Virtua Fighter 4 - Final Tuned (Pinedra Edition) needs the arcade's GD-ROM "
+      "as MAME's vf4tuned set has it: gds-0036f.chd and vf4tuned.zip, both. No BIOS set.", "gds-0036f.chd and vf4tuned.zip"),
     GS("openlara", TR, GOG_TR, "Tomb Raider (1996) is on GOG and Steam (Tomb Raider I).",
       "GAME.GOG and GAME.DAT (the CD image, plus 02.mp3 to 10.mp3 for the music), or the CD's DATA and FMV folders"),
     G("homeworld", HOMEWORLD, 2, "Homeworld is sold in the Homeworld Remastered Collection on GOG and Steam, which "
@@ -2046,6 +2054,7 @@ int install_size_mb(const char *game_id)
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
         { "virtuatennis2", 300 },
+        { "virtuafighter4", 660 },
         { "borderdown", 420 },
         { "powerstone2", 1550 },
 #ifdef PND_OVERLAY

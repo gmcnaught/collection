@@ -606,8 +606,9 @@ def prepare(d, what=None):
     """A game folder's own step once the game's files and its program are there: pinedra/DIR/prepare.sh, where the
     folder has one. It makes what the program reads from the player's files, which would otherwise be the game's
     first start's work, before any picture. Its first line is "expect N", the lines to come, and each line after
-    it counts as a step of the progress; when it ends with a status that is not 0, its last line is why. `what` is
-    the script's own argument: the one version of the game to make the files of, where it has more than one."""
+    it counts as a step of the progress. "repack N" in its place, or after those lines, starts a step of its own with N
+    lines to come: the game's own data made over (Virtua Fighter 4 FT's models). When it ends with a status that is
+    not 0, its last line is why. `what` is the script's own argument: the one version of the game to make the files of, where it has more than one."""
     hook = os.path.join(PND, d, "prepare.sh")
     if not os.path.exists(hook):
         return
@@ -616,13 +617,14 @@ def prepare(d, what=None):
     expect, seen, last = 0, 0, ""
     for line in p.stdout:
         line = line.rstrip()
-        if line.startswith("expect "):
+        if line.startswith(("expect ", "repack ")):
+            seen = 0
             try:
                 expect = int(line.split()[1])
             except (IndexError, ValueError):
                 expect = 0
             if expect:
-                say("phase", 4)                 # the game's files are made
+                say("phase", 5 if line.startswith("repack ") else 4)    # the game's files are made, or made over
                 say("files", 0, expect, 0, expect)
             continue
         if not line:

@@ -282,6 +282,12 @@ static const game GAMES[] = {
     { "virtuatennis2", "Virtua Tennis 2", "virtuatennis2", "run", "port/vt2", "Tourniquet's port for the SPEC VR2 core",
       { "vt2.dec", "gds-0015a.chd" }, { "Arcade (NAOMI)", "Arcade (NAOMI)" }, "",
       "gds-0015a.chd and vtennis2.zip, as MAME names them", NULL, NULL },
+    /* Sega's Virtua Fighter 4: Final Tuned (NAOMI 2 GD-ROM, 2004), Tourniquet's port too, laid out as Virtua Tennis 2.
+     * The folder's prepare.sh makes the game's image and, from it, the models with fewer triangles (Detail). Its package
+     * brings a MiSTer main for the game's options on the OSD (osd_main). No colon in the name: it is a file's too */
+    { "virtuafighter4", "Virtua Fighter 4 FT (Pinedra Edition)", "virtuafighter4", "run", "port/vf4", "Tourniquet's re-spin of djanice1980's decompilation project for the SPEC VR2 core",
+      { "vf41_s.dec", "gds-0036f.chd" }, { "Arcade (NAOMI 2)", "Arcade (NAOMI 2)" }, "",
+      "gds-0036f.chd and vf4tuned.zip, as MAME names them", NULL, NULL },
     /* Capcom's Power Stone 2 (Dreamcast, 2000), kimchiman52's port for the SPEC VR2 core, laid out as Chaos Field: the
      * package's folder holds the start script and the pin of the port's release (source.txt, "URL SHA256 SIZE
      * unpack"), pinedra_engine.py fetches the program and unpacks it beside, the player's disc image goes into disc/
@@ -310,6 +316,8 @@ static const struct { const char *id, *core; } CORE_NAMES[] = {
     /* hust's Ikaruga: the setname its setup's MiSTer.ini section has for its program on the SPEC VR2 core (from its
      * 0.5; "Ikaruga Pinedra" is its program on Pinedra GPU, which its own entry under _Other still starts) */
     { "ikaruga", "Ikaruga VR2" },
+    /* the title is longer than the name MiSTer keeps for a core */
+    { "virtuafighter4", "p_Virtua Fighter 4 FT" },
     /* hust's Under Defeat: the same, its setup's [Under Defeat VR2] (from its 0.4) */
     { "underdefeat", "Under Defeat VR2" },
     /* kimchiman52's ports: their shortcuts' setname, as their setups' MiSTer.ini sections name them */
@@ -343,6 +351,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
+    { "virtuafighter4", VR2_CORE },
 #ifdef PND_OVERLAY
 #include "overlay/config_core_files.inc"
 #endif
@@ -2997,6 +3006,11 @@ static const setting SETTINGS[] = {
      * Defeat's their OSD's line of the same name (bios_path) */
     { "NAOMI BIOS", "naomi_bios", "Starts through the arcade board's BIOS (from the game's zip or naomi.zip). Test "
       "during its logo opens the system menu.", 2, 0, { "Off", "On" }, { "0", "1" } },
+    /* Virtua Fighter 4 FT's own: a line of Collection's file, which its run.sh reads */
+    { "Detail", "full_detail", "Reduced: fighters and stages with fewer triangles, a thinner crowd. Full: every model as "
+      "originally, will not hit a solid 30fps.", 2, 0, { "Reduced", "Full" }, { "0", "1" } },
+    { "VF.NET", "vfnet", "On reports your cards' records and matches to vfnet.cloud-ip.cc, a player site anyone can see. "
+      "It gets your internet address too. The OSD's card page has your login.", 2, 0, { "Off", "On" }, { "0", "1" } },
     /* The native Pilotwings launcher understands these rows when display.sh is installed. */
     { "Graphics", "pw_preset", "Enhanced gives you a sharper picture and more distant detail. Normal uses 640 x 480, "
       "original detail distances and MSAA.", 2, 0, { "Normal", "Enhanced" }, { "normal", "enhanced" } },
@@ -3051,7 +3065,9 @@ static const setting SETTINGS[] = {
 #define SET_IKA_SCALE 26                /* ... HDMI integer scale */
 #define SET_INERTIA 27                  /* Tyrian's Ship inertia */
 #define SET_BIOS 28                     /* hust's NAOMI ports' NAOMI BIOS */
-enum { SET_PW_PRESET = SET_BIOS + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
+#define SET_DETAIL 29                   /* Virtua Fighter 4 FT's Detail */
+#define SET_VFNET 30                    /* ... its VF.NET */
+enum { SET_PW_PRESET = SET_VFNET + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
        SET_PW_LOD, SET_PW_MIPS, SET_PW_MSAA, SET_PW_CAMERA, SET_PW_RESET };
 #define SET_LAST SET_PW_RESET            /* the last public row */
 #define MAX_ROWS 12                     /* rows a game's page shows at most */
@@ -4269,6 +4285,10 @@ static int invert_row(int g)
 /* hust's NAOMI ports: NAOMI BIOS on the page (SET_BIOS). Chaos Field's and Border Down's is a line of Collection's
  * file, which their run.sh reads; Ikaruga's and Under Defeat's is their own OSD's (bios_path) */
 static int bios_row(int g) { return !strcmp(GAMES[g].id, "chaosfield") || !strcmp(GAMES[g].id, "borderdown"); }
+/* the one row a game on the SPEC VR2 core has of its own, after Analog video (-1: none) */
+static int vr2_own(int g) { return bios_row(g) ? SET_BIOS : !strcmp(GAMES[g].id, "virtuafighter4") ? SET_DETAIL : -1; }
+/* ... and a second one, after it */
+static int vr2_own2(int g) { return !strcmp(GAMES[g].id, "virtuafighter4") ? SET_VFNET : -1; }
 
 /* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla (GameMaker). Faster
  * without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh sets both */
@@ -4283,7 +4303,7 @@ static int nset(int g)
     if (pw_game(g))
         return pw_rows(g, rows);
     return main_game(g) ? (main_set(g) >= 0) + main_rows(g, rows) : ext_game(g) ? ext_rows(g, rows)
-           : vr2_game(g) ? (vr2_set(g) >= 0) + 1 + bios_row(g) : NCOMMON - 2 * paced_game(g) + 1 + (set_own(g) >= 0)
+           : vr2_game(g) ? (vr2_set(g) >= 0) + 1 + (vr2_own(g) >= 0) + (vr2_own2(g) >= 0) : NCOMMON - 2 * paced_game(g) + 1 + (set_own(g) >= 0)
              + addon_row(g) + invert_row(g);
 }
 static int set_at(int g, int r)
@@ -4296,7 +4316,8 @@ static int set_at(int g, int r)
         return rows[r];
     }
     if (vr2_game(g))                    /* a game on the SPEC VR2 core: its Version where it has two, Analog video */
-        return vr2_set(g) >= 0 && r == 0 ? vr2_set(g) : r == (vr2_set(g) >= 0) ? SET_SCAN : SET_BIOS;
+        return vr2_set(g) >= 0 && r == 0 ? vr2_set(g) : r == (vr2_set(g) >= 0) ? SET_SCAN
+               : r == (vr2_set(g) >= 0) + 1 ? vr2_own(g) : vr2_own2(g);
     if (main_game(g)) {
         int rows[MAX_ROWS];
         main_rows(g, rows);
@@ -4664,7 +4685,7 @@ static int save_game(int g)
     }
     if (vr2_game(g)) {                  /* a game on the SPEC VR2 core: version= where it has two, and Analog video */
         for (int s = 0; s < NSET; s++)
-            if (s != vr2_set(g) && !(s == SET_SCAN && v[s] > 0) && !(s == SET_BIOS && v[s] > 0 && bios_row(g)))
+            if (s != vr2_set(g) && !(s == SET_SCAN && v[s] > 0) && !((s == vr2_own(g) || s == vr2_own2(g)) && v[s] > 0))
                 v[s] = -1;
         return save_file_x(GAMES[g].id, GAMES[g].name, SETTINGS, NSET, v, NULL);
     }
@@ -5798,6 +5819,7 @@ static float t_eng;
 
 /* gibletto's ports: what the engine step is at (install_dialog): 0 the Pinedra package's files, 1 his release
  * downloaded from his GitHub, 2 his setup */
+static int eng_ini;                      /* the player said yes to MiSTer.ini's section (ini_dialog) */
 static _Atomic int eng_phase;
 static char eng_from[160];              /* where it downloads from, for the dialog */
 static _Atomic int eng_read;            /* the kept package read this far, in 1/1000 (the engine's "read" lines) */
@@ -6244,7 +6266,7 @@ static void *eng_thread(void *arg)
         return NULL;
     }
     /* (a game on the SPEC VR2 core whose program is there: its files made alone, after an install of more of them) */
-    snprintf(cmd, sizeof cmd, "PND_FAT='%s' python3 '%s/pinedra_engine.py' %s '%s'%s%s 2>&1", fat_base(), root,
+    snprintf(cmd, sizeof cmd, "PND_FAT='%s' PND_INI_YES=%d python3 '%s/pinedra_engine.py' %s '%s'%s%s 2>&1", fat_base(), eng_ini, root,
              eng_prep ? "prepare" : "install", GAMES[eng_g].dir,
              eng_prep && eng_arg[0] ? " " : "", eng_prep ? eng_arg : "");
     FILE *f = popen(cmd, "r");
@@ -6259,8 +6281,8 @@ static void *eng_thread(void *arg)
             atomic_store(&eng_done, c), atomic_store(&eng_total, d);
         } else if (sscanf(line, "read %lld %lld", &c, &d) == 2 && d > 0) {
             atomic_store(&eng_read, (int)(c * 1000 / d));
-        } else if (sscanf(line, "phase %d", &a) == 1 && (a == 3 || a == 4)) {
-            atomic_store(&eng_phase, a);    /* 3: a pinned program from its repository; 4: the game's files made */
+        } else if (sscanf(line, "phase %d", &a) == 1 && (a >= 3 && a <= 5)) {
+            atomic_store(&eng_phase, a);    /* 3: a pinned program from its repository; 4: the game's files made; 5: made over */
         } else if (!strcmp(line, "ok"))
             ok = 1;
         else if (!strncmp(line, "error ", 6))
@@ -6279,6 +6301,9 @@ static void *eng_thread(void *arg)
 
 /* gibletto's ports: the player's yes to MiSTer.ini's section (ini_dialog), for this run of Collection */
 static int ini_g = -1, ini_next, ini_btn = 1, ini_yes[NGAMES];
+/* a game this daemon starts whose package brings a MiSTer main too, for its options on the OSD (Virtua Fighter 4 FT):
+ * asked the same, and its prepare.sh adds the section when it gets PND_INI_YES=1 */
+static int osd_main(int g) { return !strcmp(GAMES[g].id, "virtuafighter4"); }
 /* after the page's Update went well (ENG_UPDATE): "Update to 0.7 was successful", Launch and Release Notes
  * (his notes for that release from GitHub, in What's new's sheet: notes_show) */
 static int upd_g = -1, upd_btn;
@@ -6289,7 +6314,7 @@ static void eng_start(int g, int next)
 {
     if (atomic_load(&eng_state) == 1 || bgu_refuse(g))
         return;
-    if (main_game(g) && !ini_has_section(core_of(g)) && !ini_yes[g]) {
+    if ((main_game(g) || osd_main(g)) && !ini_has_section(core_of(g)) && !ini_yes[g]) {
         ini_g = g, ini_next = next, ini_btn = 1, t_ini = now;   /* asked first; Back is the focus */
         return;
     }
@@ -6305,6 +6330,7 @@ static void eng_start(int g, int next)
     eng_g = g, eng_next = next, t_eng = now;
     snprintf(eng_arg, sizeof eng_arg, "%s", eng_arg_next);
     eng_prep = vr2_game(g) && gs[g].installed;
+    eng_ini = ini_yes[g];
     atomic_store(&eng_done, 0), atomic_store(&eng_total, 0);
     atomic_store(&eng_file, 0), atomic_store(&eng_files, 0);
     atomic_store(&eng_state, 1);
@@ -9102,6 +9128,14 @@ static const struct { const char *id, *text; } DESCS[] = {
                        "Processor clock at 1000 MHz (Settings, General) for 60 frames a second. To leave, open the "
                        "OSD and choose Quit to Pinedra Collection. Port by Tourniquet: "
                        "https://gitlab.com/DecompRecomp/vtennis2-recomp" },
+    { "virtuafighter4", "Virtua Fighter 4 - Final Tuned (Pinedra Edition): Sega's 2004 fighting game for the NAOMI 2 "
+                        "board, the last version of Virtua Fighter 4. Originally decompiled by djanice1980 "
+                        "(https://github.com/djanice1980/VF4-Final-Tuned-Rev-B-Decomp-Source). Optimised for the "
+                        "DE10-Nano and the Pinedra SPEC VR2 core. This was achieved by having a locked 30fps mode, "
+                        "carefully reducing the detail of the character models, scenes, lighting and deformation (snow, "
+                        "sand) to fit a strict polygon budget. See https://gitlab.com/DecompRecomp/vf4ft-recomp. The "
+                        "install process will take a few minutes. It needs the Processor clock at 1000 MHz (Settings, "
+                        "General)." },
     { "mdk", "Shiny Entertainment's 1997 third-person shooter. Guide Kurt Hectic through six minecrawlers "
              "with a ribbon parachute and a helmet-mounted sniper rifle. "
              "Ported to MiSTer by Andrea Bogazzi using Pinedra GPU. "
@@ -10225,6 +10259,7 @@ static const char *prep_text(int g, int from)
         { "kofneowave", "Checking the game's ROMs", "Each ROM in kofnw.zip is read and compared" },
         { "chaosfield", "Unpacking the game's disc", "The files come from the disc image gdl-0025.chd" },
         { "virtuatennis2", "Unpacking the game's disc", "The game's file comes from the disc image gds-0015a.chd" },
+        { "virtuafighter4", "Unpacking the game's disc", "The game's file comes from the disc image gds-0036f.chd" },
         { "borderdown", "Unpacking the game's disc", "The files come from the disc image gdl-0023a.chd" },
         { "powerstone2", "Unpacking the game's disc", "The files come from your disc image" },
         { "crazytaxi", "Unpacking the game's files", "The files come from your ROM sets or disc image" },
@@ -10248,6 +10283,8 @@ static float eng_part(int g, float w)
     int ph = atomic_load(&eng_phase), more = vr2_game(g) || main_game(g) || ext_game(g);
     long long dn = atomic_load(&eng_done), tot = atomic_load(&eng_total);
     float k = tot > 0 ? fminf(1, (float)((double)dn / (double)tot)) : 0, lo = 0, hi = 1;
+    if (ph == 5)                        /* a step of its own: the ring starts again */
+        return most = k;
     if (eng_prep || ph == 2 || ph == 4)
         lo = eng_prep ? 0 : 0.8f;
     else if (ph)
@@ -10583,7 +10620,7 @@ static void install_dialog(float dt)
     } else if (st == 1 && !ps1_staging && eng_follows(g))
         target *= wf, activity = 0;
     ring_gauge(gx, gy, R, th, st, target, activity, ps1_staging ? "PS1" : activity ? "..." : NULL,
-               eng ? eph == 1 || eph == 3 ? "downloading" : eph == 4 ? "preparing" : "installing"
+               eng ? eph == 1 || eph == 3 ? "downloading" : eph == 4 ? "preparing" : eph == 5 ? "repacking" : "installing"
                : ps1_staging ? "preparing" : activity ? "finishing" : ph == 4 ? "CD image" : ph == 3 ? "music"
                : ph == 2 ? "downloading" : ph ? "installing" : "unpacking",
                &gauge, t_done >= 0 ? now - t_done : 0, dt, a);
@@ -10595,14 +10632,16 @@ static void install_dialog(float dt)
     if (eng && st == 1) {
         const char *l1 = eph == 1 ? "Downloading the port" : eph == 2 ? "Running the port's own setup"
                          : eph == 3 ? "Downloading the game's program" : eph == 4 ? prep_text(g, 0)
+                         : eph == 5 ? "Repacking the game's models"
                          : "Installing the engine data";
         const char *l2 = eph == 1 ? eng_from : eph == 2 ? "Please wait" : eph == 3 ? "from its own repository"
-                         : eph == 4 ? prep_text(g, 1) : "from the Pinedra release";
+                         : eph == 4 ? prep_text(g, 1) : eph == 5 ? "Optimising fighters and stages with fewer triangles"
+                         : "from the Pinedra release";
         yy += ui_text_wrap(F_ROW, ix, yy, l1, C(P_TEXT, a), iw2) + lh * 0.2f;
         yy += ui_text_wrap(F_BODY, ix, yy, l2, C(P_TEXT, 0.62f * a), iw2) + lh * 0.3f;
-        if (eph == 4 && efs > 0)
+        if ((eph == 4 || eph == 5) && efs > 0)
             snprintf(t, sizeof t, "%d of %d", atomic_load(&eng_file), efs);
-        else if (eph != 4 && eph != 2 && etot > 0) {
+        else if (eph != 4 && eph != 5 && eph != 2 && etot > 0) {
             bytes_text(s1, sizeof s1, edn);
             bytes_text(s2, sizeof s2, etot);
             snprintf(t, sizeof t, "%s of %s", s1, s2);
@@ -10610,7 +10649,7 @@ static void install_dialog(float dt)
             t[0] = 0;
         ui_text(F_BODY, ix, yy, t, C(P_TEXT, a), 0);
     } else if (eng) {                   /* its program could not be installed: the game's files stay */
-        yy += ui_text_wrap(F_ROW, ix, yy, eph == 4 ? "Couldn't prepare the game's files" : "Couldn't install the engine data",
+        yy += ui_text_wrap(F_ROW, ix, yy, eph == 4 || eph == 5 ? "Couldn't prepare the game's files" : "Couldn't install the engine data",
                            C(P_TEXT, a), iw2) + lh * 0.2f;
         snprintf(t, sizeof t, "%s", eng_err[0] ? eng_err : "It failed");
         t[0] = (char)toupper((unsigned char)t[0]);
