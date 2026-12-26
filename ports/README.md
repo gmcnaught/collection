@@ -45,8 +45,8 @@ folder for the game (`crazytaxi/README.md` describes the pattern).
 | Voodoo Lights (`voodoo-lights`) | `voodoo-lights` | Voodoo Lights 1997 (its sources as released), a Glide shim of ours. | the author's textures: Get the game downloads them from the CD's archive |
 | [MDK](mdk/) (`mdk`) | `mdk` | [MDK SDL](https://github.com/nautilusbits/mdk-sdl) (`367cc6fc`) from [asturur's fork](https://github.com/asturur/mdk-sdl) with MiSTer patches | your copy (GOG setup or installed game folder) |
 | [Dark Forces](darkforces/) (`darkforces`) | `darkforces` | [The Force Engine](https://github.com/asturur/TheForceEngine/tree/pinedra-mister) (`3b63814d`) | your installed PC game |
-| [Maldita Castilla](maldita/) (`maldita`) | `maldita` | gmloader-next (commit `c1ea1c1`), the game's Android build; on the ES2 profile's core | freeware: Get the game downloads it from the game's MiSTer release (v0.4.2) |
-| [Cursed Castilla](cursedcastilla/) (`cursedcastilla`) | `cursedcastilla` | gmloader-next (commit `c1ea1c1`) with GameMaker's Android runner from PortMaster's port; on the ES2 profile's core | your Steam copy: `data.win` of one build (depot 534291, manifest 8142126060031850682) |
+| [Maldita Castilla](maldita/) (`maldita`) | `maldita` | gmloader-next with GameMaker's runner ([`gmloader`](gmloader/), shared); on the ES2 profile's core | freeware: Get the game downloads it from the game's MiSTer release (v0.4.2) |
+| [Cursed Castilla](cursedcastilla/) (`cursedcastilla`) | `cursedcastilla` | gmloader-next with GameMaker's runner ([`gmloader`](gmloader/), shared); on the ES2 profile's core | your Steam copy: `data.win` of one build (depot 534291, manifest 8142126060031850682) |
 | [Homeworld](homeworld/) (`homeworld`) | `homeworld` | Gardens of Kadesh (commit `0b843e9a`) | your copy (the Homeworld Remastered Collection's classic game, or a CD version at 1.05) |
 | [Crazy Taxi](crazytaxi/) (`crazytaxi`) | `crazytaxi` | Pinedra's ports of the arcade game and the Dreamcast game for the SPEC VR2 core, their releases (SHA-256 in `build.sh`) | your copy: the arcade's ROM set and the NAOMI BIOS set (MAME's `crzytaxi.zip` and `naomi.zip`), or your European Dreamcast disc's image |
 | [Giga Wing 2](gigawing2/) (`gigawing2`) | `gigawing2` | Tourniquet's port of the arcade game for the SPEC VR2 core, its release (SHA-256 in `build.sh`) | your copy: the arcade's ROM set (MAME's `gwing2.zip`) |
@@ -59,7 +59,7 @@ folder for the game (`crazytaxi/README.md` describes the pattern).
 
 The music player's visualizer is in `projectm` (projectM 2.2.1, `v2.2.1`). The core that Crazy Taxi's two versions,
 Giga Wing 2, Chaos Field, Border Down, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT, Power Stone 2, Ikaruga and Under Defeat run on is in [`vr2core`](vr2core/) (the Pinedra SPEC VR2 core, its release pinned by SHA-256).
-Maldita Castilla's and Cursed Castilla's is in [`es2core`](es2core/) (Pinedra GPU with the OpenGL ES 2 profile and its driver, pinned the same way).
+Maldita Castilla's and Cursed Castilla's is in [`es2core`](es2core/) (Pinedra GPU with the OpenGL ES 2 profile and its driver, pinned the same way). Their program is in [`gmloader`](gmloader/): gmloader-next (commit `c1ea1c1`) with GameMaker's Android runner from PortMaster's port of Cursed Castilla, one folder for both.
 
 A title on a core other than the shared one: [`CORES.md`](CORES.md) says how Pinedra Collection handles the
 cores, which settings reach which of them, and what such a title needs.

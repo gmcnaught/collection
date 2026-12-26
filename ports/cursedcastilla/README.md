@@ -8,17 +8,12 @@ follows [Maldita Castilla's](../maldita/).
 
 ## Upstream
 
-- gmloader-next, <https://github.com/gmcnaught/gmloader-next>, commit `c1ea1c1`, GPL 2: the loader for
-  GameMaker's Android runner, with its MiSTer layer. Its own blitter is off here, so every GL call reaches Mesa.
-- `../maldita/gmloader-gl-dir.patch`: `GMLOADER_GL_DIR` names the folder of Mesa's libraries.
-- `gmloader-sdl-keymap.patch`: `GMLOADER_JOY_KEYMAP`, the gamepad as the game's keyboard, with SDL's gamepads.
-  gmloader-next has it for its own cores' joystick words, which nothing may map on this core.
-- PortMaster's port of the game (Ganimoth's),
-  <https://github.com/PortsMaster/PortMaster-New/tree/main/ports/cursedcastilla>, two files at commit `b79eda1`,
-  pinned by their SHA-256 in `build.sh`: `cursedcastilla.port`, a zip with GameMaker's Android runner alone
-  (`lib/`: `libyoyo.so`, `libopenal.so`), in the package as `mygame.apk`; and `tools/patch.xdelta`, which makes the
-  runner's `game.droid` from the Steam version's `data.win` (it fits the game's picture to a screen that is not a PC's
-  window).
+- gmloader-next with GameMaker's Android runner, in [`gmloader`](../gmloader/), the folder the GameMaker games share:
+  its commit, its patches and where the runner comes from are described there.
+- `patch.xdelta` of PortMaster's port of the game (Ganimoth's),
+  <https://github.com/PortsMaster/PortMaster-New/tree/main/ports/cursedcastilla>, at commit `b79eda1`, pinned by its
+  SHA-256 in `build.sh`: it makes the runner's `game.droid` from the Steam version's `data.win` (it fits the game's
+  picture to a screen that is not a PC's window).
 - xdelta 3.0.11, <https://github.com/jmacd/xdelta>, GPL 2: applies the patch on the MiSTer. Built static, with
   Debian's liblzma (the patch is packed with LZMA).
 - The game: <https://store.steampowered.com/app/534290/>. Nothing of it is in this repository or the package.
@@ -37,12 +32,12 @@ saves (`mcex.sav`) in the same folder.
 ## Building
 
 ```sh
+bash ports/gmloader/build.sh work
 bash ports/cursedcastilla/build.sh work
 ```
 
-`build.sh` fetches gmloader-next at its commit with its submodules, applies the two patches and builds it in its own
-docker image (`Dockerfile.gmloader-build`, `MISTER_BUILD=1 MISTER_NATIVE_VIDEO=1`), builds xdelta3 there and
-downloads PortMaster's two files. Out: `work/cursedcastilla-mister/`.
+The first builds the shared program (`work/gmloader-mister/`). The second downloads the patch and builds xdelta3 in
+the pinedra-arm docker image: `work/cursedcastilla-mister/`.
 
 ## On the MiSTer
 
@@ -64,5 +59,5 @@ Collection shows it.
 
 ## Licences
 
-gmloader-next's licence goes into the package as `LICENSE-gmloader-next.md`, xdelta's as `LICENSE-xdelta3.txt`. The
+gmloader-next's licence is in the shared folder; xdelta's goes into the package as `LICENSE-xdelta3.txt`. The
 game is Locomalito's and Abylight's; the player brings it.

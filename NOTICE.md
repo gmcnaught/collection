@@ -20,8 +20,8 @@ folder. The patches are changes to those projects and are under the same licence
 | Duke Nukem 3D | EDuke32 | voidpoint.io/terminx/eduke32 | GPL 2, and the Build engine's licence (BUILDLIC.TXT, Ken Silverman: free copies only) |
 | Tomb Raider | OpenLara | github.com/XProger/OpenLara | BSD 2-Clause |
 | Abuse | Abuse 1.0.9 | github.com/metinc/abuse | Mixed per upstream COPYING, including GPL 2 or later, WTFPL and public domain code. toml11 under MIT. |
-| Maldita Castilla | gmloader-next | github.com/gmcnaught/gmloader-next | GPL 2 |
-| Cursed Castilla | gmloader-next, with xdelta 3.0.11 | github.com/gmcnaught/gmloader-next, github.com/jmacd/xdelta | GPL 2; xdelta's liblzma: public domain. GameMaker's Android runner and the data patch come from PortMaster's port (github.com/PortsMaster/PortMaster-New), as it distributes them |
+| Maldita Castilla, Cursed Castilla | gmloader-next | github.com/gmcnaught/gmloader-next | GPL 2. GameMaker's Android runner beside it comes from PortMaster's port of Cursed Castilla (github.com/PortsMaster/PortMaster-New), as it distributes it |
+| Cursed Castilla's data patch | xdelta 3.0.11, and PortMaster's patch.xdelta | github.com/jmacd/xdelta, github.com/PortsMaster/PortMaster-New | xdelta: GPL 2, its liblzma: public domain. The patch as PortMaster distributes it |
 | Cave Story | NXEngine-evo | github.com/nxengine/nxengine-evo | GPL 3 |
 | GLExcess | GLExcess 1.0, with freeglut 2.8.1's shapes | glexcess.com | GPL 2; freeglut: X11 licence |
 | Voodoo Lights | Sérgio Duarte's screensaver of 1997, its sources as released | discmaster.textfiles.com (the CD "The Best of Down Under Games") | as stated there |

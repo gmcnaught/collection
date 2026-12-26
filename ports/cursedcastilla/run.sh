@@ -1,7 +1,8 @@
 #!/bin/bash
 # Cursed Castilla (Maldita Castilla EX; Locomalito and Abylight, 2016) on Pinedra GPU's core with the OpenGL ES 2
 # profile: the daemon starts this when that core is loaded as "p_Cursed Castilla" (pinedra/cores.txt). The game's
-# data, run by gmloader-next with GameMaker's Android runner (mygame.apk, here), draws through Mesa with the ES2
+# data, run by gmloader-next with GameMaker's Android runner (both in pinedra/gmloader, which the GameMaker games
+# share), draws through Mesa with the ES2
 # profile's driver, which is with the core (pinedra/es2core). The game is sold: its data is the player's own, in the
 # game's data folder (settings.sh's pnd_data, /media/fat/games/pinedra/cursedcastilla unless Pinedra Collection moved
 # it), where its saves are too: game.droid, or the Steam version's data.win, which the first start makes game.droid
@@ -29,9 +30,11 @@ if [ ! -f "$D/game.droid" ] && [ -f "$D/data.win" ]; then
     fi
 fi
 [ -f "$D/game.droid" ] || { echo "run.sh: no $D/game.droid or data.win (your own copy of the game: Pinedra Collection's Get the game says which)"; exit 1; }
+GM=$PKG/../gmloader
+[ -f "$GM/gmloader" ] && [ -f "$GM/runner.apk" ] || { echo "run.sh: the game's program is not installed ($GM)"; exit 1; }
 ES2=$PKG/../es2core/lib
 [ -f "$ES2/swrast_dri.so" ] || { echo "run.sh: the driver of the game's core is not installed ($ES2)"; exit 1; }
-# gmloader's settings, written at every start: the runner here, the game and its saves in the data folder (the runner
+# gmloader's settings, written at every start: the shared runner, the game and its saves in the data folder (the runner
 # reads game.droid from its save folder; a long path is taken through /tmp/s, gmloader-next #45), no blitter (the GL
 # driver draws everything). The game's data is the Windows version's, so the runner is told it runs on Windows; the
 # game sees no gamepad (GMLOADER_JOY_KEYMAP below)
@@ -39,7 +42,7 @@ J=$D/gmloader.json
 cat > "$J" << EOF2
 {
     "save_dir" : "$D",
-    "apk_path" : "$PKG/mygame.apk",
+    "apk_path" : "$GM/runner.apk",
     "blitter" : 0,
     "show_cursor" : false,
     "disable_controller" : false,
@@ -56,7 +59,7 @@ EOF2
 # (GMLOADER_EGL_RENDERER). Frames by eglSwapBuffers, which the driver shows at the screen's refresh
 # (GMLOADER_PRESENT=egl); sound through ALSA, MiSTer's /dev/MrAudio; the gamepad through Pinedra's SDL in pinedra/lib
 # (the core's "MiSTer gamepad": MiSTer's main program holds the pads themselves). lib/armeabi-v7a/ (the runner's
-# libstdc++.so) is found from the working folder, this one.
+# libstdc++.so) is found from the working folder, gmloader's.
 export GMLOADER_PRESENT=egl GMLOADER_BLITTER=0 GMLOADER_RENDER_W=640 GMLOADER_RENDER_H=480
 export GMLOADER_GL_DIR=$ES2 GMLOADER_EGL_RENDERER=${GMLOADER_EGL_RENDERER-Pinedra GPU ES2}
 export LD_LIBRARY_PATH=$ES2:$PKG/../lib LIBGL_DRIVERS_PATH=$ES2 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
@@ -80,4 +83,5 @@ if [ "${pnd_fps:-0}" = 1 ] && ! grep -q '^overlay=[12]' /media/fat/pinedra/setti
 fi
 # Pinedra's start animation, which this core's driver does not play: the core's own program, before the game
 [ -f "$PKG/../es2core/splash" ] && "$PKG/../es2core/splash"
+cd "$GM"
 exec nice -n -10 ./gmloader -c "$J" "$@"

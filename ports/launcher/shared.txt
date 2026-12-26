@@ -5,3 +5,4 @@
 timidity doom duke3d hexen
 vr2core crazytaxi gigawing2 zerogunner2 kofneowave chaosfield borderdown virtuatennis2 virtuafighter4 ikaruga underdefeat powerstone2
 es2core maldita cursedcastilla
+gmloader maldita cursedcastilla

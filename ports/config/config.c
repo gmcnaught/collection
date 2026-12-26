@@ -298,15 +298,16 @@ static const game GAMES[] = {
       { "data/1ST_READ.BIN", "disc" }, { "Dreamcast", "Dreamcast" }, "",
       "your USA Dreamcast disc's image (T-1211N, version 1.000)", NULL, NULL },
     /* Locomalito's Maldita Castilla (2012, freeware) through gmloader-next (ports/maldita), on Pinedra GPU's core with
-     * the OpenGL ES 2 profile (CORE_FILES): the game's Android build, mygame.apk and game.droid, which Get the game
-     * takes from the game's MiSTer release (install.c); its saves beside them */
-    { "maldita", "Maldita Castilla", "maldita", "run", "gmloader", "gmloader-next",
+     * the OpenGL ES 2 profile (CORE_FILES): game.droid, which Get the game takes from the game's MiSTer release
+     * (install.c) with mygame.apk, the game's Android build, for its picture (art.c); its saves beside them. The
+     * program and GameMaker's runner are in pinedra/gmloader, which Cursed Castilla shares (shared.txt) */
+    { "maldita", "Maldita Castilla", "maldita", "run", "../gmloader/gmloader", "gmloader-next",
       { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
     /* Cursed Castilla (Maldita Castilla EX; Locomalito and Abylight, 2016, sold) through gmloader-next
      * (ports/cursedcastilla), on the same core: the player's own data of the Steam version, data.win of the one build
      * the port knows, which its run.sh makes game.droid from at the first start, or game.droid made already
-     * (install.c). GameMaker's runner comes with the port; the saves lie beside the data */
-    { "cursedcastilla", "Cursed Castilla", "cursedcastilla", "run", "gmloader", "gmloader-next",
+     * (install.c). The saves lie beside the data */
+    { "cursedcastilla", "Cursed Castilla", "cursedcastilla", "run", "../gmloader/gmloader", "gmloader-next",
       { "game.droid", "data.win" }, { "Steam version", "Steam version" }, "",
       "data.win from your Steam copy (depot 534291, manifest 8142126060031850682)", NULL, NULL },
 #ifdef PND_OVERLAY
