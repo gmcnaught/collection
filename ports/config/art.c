@@ -1126,6 +1126,10 @@ static const recipe RECIPES[] = {
     { "crazytaxi@thumb", SP_NONE, { { "", "crazytaxi.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Maldita Castilla: the title in the game's Android build, the 4:3 part around it */
     { "maldita", SP_NONE, { { "mygame.apk", "assets/splash.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* Donut Dodo: the game's icon, 256 x 256, whole. Its logo is a WebP in Godot's own texture file, which is not read
+     * here */
+    { "donutdodo", SP_NONE, { { "DonutDodo.pck", "Art/Icons/DonutDodo_Icon_256x256.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
+                FIT_CONTAIN } } },
     /* Cash Cow DX: the game's icon, 256 x 256, whole. The logo of its menu is a WebP in Godot's own texture file, which
      * is not read here */
     { "cashcowdx", SP_NONE, { { "CashCowDX.pck", "icons/cash_cow_icon_256x256_01.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
@@ -1170,6 +1174,7 @@ static const recipe RECIPES[] = {
                 "singleplayer/mission14/loading.jpg", K_PIC, NULL, NULL, { 0.36f, 0.275f, 0.935f, 0.685f }, WHOLE,
                 FIT_COVER } } },
     { "voodoo-lights@thumb", SP_NONE, { { "", "voodoo-lights.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    { "sunstreak@thumb", SP_NONE, { { "", "sunstreak.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     { "darkforces", SP_NONE, { { "TEXTURES.GOB", "WAIT.BM", K_DF_WAIT, "DARK.GOB", "WAIT.PAL",
                                  WHOLE, WHOLE, FIT_STRETCH } } },
     { "mdk", SP_NONE, { { "", "MISC/MDKS_001.GIF", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
@@ -1198,7 +1203,7 @@ int art_known(const char *id) { return recipe_of(id) != NULL; }
  * installs), NULL none: the games whose own files may give no picture (gibletto's ports with their arcade
  * version alone, Ikaruga before its first start, Under Defeat, Animal Crossing), and MDK and Dark Forces
  * (art_thumb_first). Voodoo Lights': this repository's ports/voodoo-lights/title.png, as no file of the game
- * gives one */
+ * gives one, and Sunstreak's ports/sunstreak/title.png, which its author made for it */
 const char *art_thumb(const char *id)
 {
     static const struct { const char *id, *url; } T[] = {
@@ -1212,6 +1217,7 @@ const char *art_thumb(const char *id)
                          "Under%20Defeat%20%28Japan%29%20%28GDL-0035%29.png" },
         { "voodoo-lights", "https://raw.githubusercontent.com/pinedra-collection/collection/main/ports/voodoo-lights/"
                            "title.png" },
+        { "sunstreak", "https://raw.githubusercontent.com/pinedra-collection/collection/main/ports/sunstreak/title.png" },
         { "crazytaxi", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
                        "Crazy%20Taxi.png" },
         { "pilotwings64", "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/"

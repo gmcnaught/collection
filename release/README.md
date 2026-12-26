@@ -58,8 +58,11 @@ This release has:
 - Abuse (Abuse 1.0.9, ported by Turbochop)
 - Cave Story (NXEngine-evo)
 - Maldita Castilla (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
+- Donut Dodo (gmcnaught's port through Godot 3.5.2, drawn by Pinedra GPU's
+  OpenGL ES 2 core)
 - Cash Cow DX (gmcnaught's port through Godot 4.3)
 - Tyrian (OpenTyrian)
+- Sunstreak (sukoshi1507's own racing game, in their port)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
   Collection installs from his GitHub)
 - Ikaruga and Under Defeat (hust's ports, drawn by the Pinedra SPEC VR2 core,
@@ -76,8 +79,8 @@ This release has:
 Pinedra Collection downloads the Quake, Doom, Heretic and Duke Nukem 3D
 shareware episodes and the Quake III Arena demo for you ("Get the demo"), and
 Cave Story, Tyrian and Maldita Castilla, which are freeware, whole ("Get the
-game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights and Super
-Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
+game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights, Sunstreak and
+Super Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
 and in-game settings with the game. **Delete** removes them too. To keep them, use the
 [standalone uninstall script](https://github.com/Turbochop/super-geometry-dust-pinedra/releases/latest/download/uninstall_super_geometry_dust.sh)
 from the port's release instead.
@@ -97,6 +100,7 @@ wrong"). News and new versions: https://www.patreon.com/pinedragpu
   Defeat: the arcade's GD-ROM. For Touhou 6 and 7: the files of your own copy
   of the Windows game. For Animal Crossing: an image of your own USA
   GameCube disc. For Power Stone 2: an image of your own USA Dreamcast disc.
+  For Donut Dodo: the RetroPie Edition from itch.io.
 - Keyboard and mouse, or a controller.
 - Any display the MiSTer can drive: HDMI, or analog video including 15 kHz
   CRTs. Games start at 640 × 480, which works everywhere.
@@ -391,6 +395,32 @@ moves, A attacks, B jumps, and Start opens the game's menu. To leave, open the
 OSD and choose Quit to Pinedra Collection. The game's site:
 https://www.locomalito.com
 
+Sunstreak is sukoshi1507's own arcade racer of 2026, free, in two editions
+under one entry. The Resolution in its Settings picks one: 640 x 480 is the
+4:3 picture, drawn at 320 x 200 pixels, and 640 x 360 the 16:9 one. "Get the
+game" downloads both editions' files from the port's release 1.0.1 (14 MB),
+so the MiSTer has to be online for it. You need no files of your own, and
+other versions' files don't work. Both editions share their scores, records
+and ghosts. The left stick or the D-pad steers, A or R is the gas, B, X or L
+the brake, Start pauses and Select goes back. The port:
+https://github.com/sukoshi1507/sunstreak-pinedra
+
+Donut Dodo is Zapposh's arcade platformer. It needs `DonutDodo.pck` from your
+own copy of Donut Dodo - RetroPie Edition, which is sold at
+https://zapposh.itch.io/donut-dodo-retropie-edition. Unpack the download and
+copy the file from its folder `DonutDodo/gamedata` into the install folder: it
+is not found inside the zip. Only version 1.39 works, which this port was made
+for: the file has 32,821,568 bytes, and its SHA-256 is
+`b5b9cc58ef3d767d70cc3290924b5b34ef58caa8ef033b617db6e4530ee2b78d`. The file of
+another version, or of another edition such as Steam's, stays in the install
+folder. The D-pad or the left stick moves, B jumps and confirms, A goes back
+and X opens the options. Select or Start puts in a coin on the start screen and
+pauses in a level. If your CRT hides the scores or a level's floor, set CRT
+layout to On in the game's Settings: the score bar moves down and the picture
+up. To leave, press Select and Start together, or open the OSD and choose Quit
+to Pinedra Collection. gmcnaught's port:
+https://github.com/gmcnaught/donut.dodo-mister
+
 Cash Cow DX needs `CashCowDX.pck` from your own copy of the GOG release
 (24,861,488 bytes). In GOG's Linux installer it is
 `data/noarch/game/CashCowDX.pck`: unpack the installer on a PC with `unzip`
@@ -454,7 +484,8 @@ unpack their files at the game's first start, so start the game once to see its
 music here. Crazy Taxi's music is the Dreamcast version's. Some games keep their
 music in a form the Music Player cannot read: Pilotwings 64, Animal Crossing,
 Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT,
-Lumines, Lumines II, Cash Cow DX and the arcade version of Crazy Taxi.
+Lumines, Lumines II, Donut Dodo, Cash Cow DX and the arcade version of Crazy
+Taxi.
 
 Pinedra Collection's Settings, General, Processor clock sets how fast the
 MiSTer's processor runs while Pinedra's games run: 800 MHz as it comes, 1000
