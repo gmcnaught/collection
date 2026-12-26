@@ -71,6 +71,16 @@ pictures a second itself, because some of the script patches' display effects ru
 the clock, so it keeps its speed at a lower refresh rate too. When the core goes or the menu ends the game, SDL's quit
 event closes it the way a window's close button would.
 
+Two things keep the scrolling even, where every picture has to show one more step of the game:
+
+- Godot takes a screen of 59.95 Hz for one of 60. The difference adds up to a second step in one picture every 16 s.
+  `godot.patch` lets it go little by little (`main_timer_sync.cpp`).
+- `run.sh` lets the game be one picture ahead of the driver (`PND_FRAMES_AHEAD=1`). A game that waits for the screen has
+  none otherwise, and two pictures of 20 ms in a row then showed one picture twice. A button may take up to one picture
+  longer to the screen.
+
+The game itself stands still for one step when a jump starts, turns into a fall or ends.
+
 The d-pad or the left stick moves, B (the lower button) jumps and confirms, A (the right one) goes back, Start or Select
 pauses. Godot goes by a button's place and Pinedra's SDL by its name on a Super Nintendo pad, so
 `display_server_pinedra.cpp` swaps A with B and X with Y (`button_by_place`).

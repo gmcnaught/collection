@@ -30,6 +30,9 @@ case ${PND_HZ:-0} in 0 | 60) ;; *) FPS=60 ;; esac
 # The main thread needs most of a core. The driver gives it core 0 and has core 1 for its own thread; SDL's sound thread
 # and the engine's workers (godot.patch) go there too
 export PND_AUDIO_CORE=${PND_AUDIO_CORE-1}
+# One picture ahead of the driver. For a game that waits for the screen the driver keeps none, for the shortest way from a
+# button to the picture, and then two pictures of 20 ms in a row show as a stop in the scrolling
+export PND_FRAMES_AHEAD=${PND_FRAMES_AHEAD-1}
 # Pinedra Collection's Show FPS: the driver's overlay (the game has no counter), unless Collection's Performance
 # overlay is on already: PND_HUD goes over it and would make its Detailed the compact one
 if [ "${pnd_fps:-0}" = 1 ] && ! grep -q '^overlay=[12]' /media/fat/pinedra/settings/all.cfg 2> /dev/null; then
