@@ -106,7 +106,7 @@ Collection, and every game follows. The start script gets these settings by read
 - **The description** on the game's page says what the game is, who ported it, the controls a player has
   to know and the port's address. It is your work, and players should know whom to thank and where to ask.
 
-Three things are nice to have. A game without them is just as welcome:
+Four things are nice to have. A game without them is just as welcome:
 
 - **The game's settings in Pinedra Collection.** Many players sit on a sofa with a controller, and there
   the options are easy to find, on the game's page next to Resolution and Vertical sync. A row is an entry
@@ -126,6 +126,11 @@ Three things are nice to have. A game without them is just as welcome:
   This is only for a game that gets its controller through Pinedra, from the driver's SDL or the core's
   input ring. A program that reads the controllers from Linux itself never sees what that dialog maps, and
   names there would promise something that doesn't happen.
+- **The game's own lines in MiSTer's OSD.** A coin, a service button or a switch the player wants during
+  the game can stand in the OSD, under Quit to Pinedra Collection. A file `osd.txt` in the title's folder
+  lists them, a line each, and the game reads the choices from its environment or asks the driver while
+  it runs (`ports/README.md`, "A title's own lines in the OSD"). MiSTer's standard main program shows
+  them, so a port needs no main program of its own for it.
 
 ### Where a game's files go
 

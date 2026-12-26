@@ -17,7 +17,7 @@ mkdir -p "$1"
 W=$(cd "$1" && pwd)
 REPO=Turbochop/super-geometry-dust-pinedra
 V=$(cat "$HERE/VERSION")
-SHA=4a5a18894405c03d4c1f9fedc28f7c8de4f43535685a3f5f32540015c97d2f50      # Super-Geometry-Dust-Pinedra-20261128.zip
+SHA=1efe185f45f6014cc0f6306717f9042ca62efd44f2cb298d864cde7175ea8942      # Super-Geometry-Dust-Pinedra-20261224.zip
 PKG=Super-Geometry-Dust-Pinedra-$V.zip
 URL=https://github.com/$REPO/releases/download/$V/$PKG
 O=$W/super-geometry-dust-mister

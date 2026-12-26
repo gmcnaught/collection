@@ -45,6 +45,8 @@ This release has:
   game's own program, drawn by the Pinedra SPEC VR2 core)
 - Virtua Tennis 2 (Tourniquet's port: the arcade game's own program, drawn
   by the Pinedra SPEC VR2 core)
+- Virtua Fighter 4 - Final Tuned (Pinedra Edition) (Tourniquet's
+  port: the arcade game's own program, drawn by the Pinedra SPEC VR2 core)
 - Chaos Field (hust's port: the arcade game's own program, drawn by the
   Pinedra SPEC VR2 core)
 - Border Down (hust's port: the arcade game's own program, drawn by the
@@ -73,7 +75,10 @@ Pinedra Collection downloads the Quake, Doom, Heretic and Duke Nukem 3D
 shareware episodes and the Quake III Arena demo for you ("Get the demo"), and
 Cave Story, Tyrian and Maldita Castilla, which are freeware, whole ("Get the
 game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights and Super
-Geometry Dust.
+Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
+and in-game settings with the game. **Delete** removes them too. To keep them, use the
+[standalone uninstall script](https://github.com/Turbochop/super-geometry-dust-pinedra/releases/latest/download/uninstall_super_geometry_dust.sh)
+from the port's release instead.
 More games are coming in later releases.
 
 This is a beta: please report anything that breaks (see "When something goes
@@ -334,6 +339,16 @@ Processor clock at 1000 MHz (Settings, General) for 60 frames a second. To
 leave, open the OSD and choose Quit to Pinedra Collection. Tourniquet's port:
 https://gitlab.com/DecompRecomp/vtennis2-recomp
 
+Virtua Fighter 4 - Final Tuned (Pinedra Edition): Sega's 2004 fighting game for
+the NAOMI 2 board, the last version of Virtua Fighter 4. Originally decompiled
+by djanice1980
+(https://github.com/djanice1980/VF4-Final-Tuned-Rev-B-Decomp-Source). Optimised
+for the DE10-Nano and the Pinedra SPEC VR2 core. This was achieved by having a
+locked 30fps mode, carefully reducing the detail of the character models,
+scenes, lighting and deformation (snow, sand) to fit a strict polygon budget.
+See https://gitlab.com/DecompRecomp/vf4ft-recomp. The install process will take
+a few minutes. It needs the Processor clock at 1000 MHz (Settings, General).
+
 Chaos Field is hust's port of MileStone's arcade game, on the same core. It
 needs the arcade's GD-ROM as MAME's cfield set has it: `gdl-0025.chd` and
 `cfield.zip`, both. Its program is downloaded when you install the game, so
@@ -425,8 +440,8 @@ music: it needs Ikaruga 0.2.2 or later). Ikaruga, Under Defeat and Cave Story
 unpack their files at the game's first start, so start the game once to see its
 music here. Crazy Taxi's music is the Dreamcast version's. Some games keep their
 music in a form the Music Player cannot read: Pilotwings 64, Animal Crossing,
-Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Cash Cow DX and the
-arcade version of Crazy Taxi.
+Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT,
+Cash Cow DX and the arcade version of Crazy Taxi.
 
 Pinedra Collection's Settings, General, Processor clock sets how fast the
 MiSTer's processor runs while Pinedra's games run: 800 MHz as it comes, 1000
@@ -612,7 +627,12 @@ in `MiSTer.ini`, the setting that turns MiSTer's own menu: 1 is CW and 2 is
 CCW. The resolutions stay the same, 640 × 480 on a 15 kHz CRT included, and
 the CRT picture's position on the same page then moves the picture the way
 you see it. Games are not turned, so this is for a cabinet with games made
-for such a screen. The OSD in Pinedra's games is not turned either.
+for such a screen.
+
+MiSTer's OSD is turned with `osd_rotate` too, so it stands upright on such
+a screen: in Pinedra Collection and in the games drawn by Pinedra GPU's
+first core. In the games of the Pinedra ES2 and Pinedra SPEC VR2 cores the
+OSD is not turned yet.
 
 ## When something goes wrong
 

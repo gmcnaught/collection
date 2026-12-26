@@ -110,6 +110,14 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   again, and Settings, General has a row, Arcade settings, that opens the question. The file as it was
   before Collection's last change is kept as `settings/MiSTer.ini.before`. Only `MiSTer.ini` is handled,
   not the alternative ini files, and the few settings that are lists in main cannot be taken back.
+- **A title's own lines in MiSTer's OSD (0.55.0).** A title with a file `osd.txt` in its folder
+  (`ports/README.md`, "A title's own lines in the OSD") gets options, actions and pages of its own in the
+  OSD, under Quit to Pinedra Collection. This is the daemon's work, not the program's: right before a
+  title's start script, `pinedrad.sh` (`osd_lines`) has `pinedra_osd.py`, the Pinedra SDK's tool beside
+  it, write the menu's text into the core and gives the start script the player's choices as
+  `PND_OSD_<NAME>`. The lines need a core of interface level 22 (Pinedra GPU's core 1.7.0). On an older
+  core, or with a mistake in the file, the title starts with every option at its first choice, and the
+  daemon's log says why. Host test: `tests/osd_lines.sh`.
 - **A game's new program, in the background (0.49.0).** A title whose program is its own repository's
   release (`pinedra/DIR/source.txt`'s `unpack` lines) gets a new pin's programs while Pinedra Collection runs,
   by itself, one game after the other (`bgu_next`, `pinedra_engine.py pinned DIR`). A line at the footer's right
@@ -155,8 +163,10 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   allows. The themes' scenes draw what they spread over the width closer to the middle (`scene.c`, `narrow`),
   so the four candles and the snow stay in sight. The CRT picture's two position rows change names there and
   their values say the way as seen (`pos_options`): the signal's left is the top of a screen turned clockwise.
-  Not turned: the games, the music player's visualizer, and the OSD, whose rotation word from MiSTer's main
-  program the cores do not take.
+  Not turned: the games and the music player's visualizer. The OSD is turned by the core, not by Collection:
+  MiSTer's main program hands `osd_rotate` over with the OSD's show command, and Pinedra GPU's core takes it
+  from 1.7.0 on (its `doc/FRAMEWORK_INTERFACE.md`, section 31). The Pinedra ES2 and Pinedra SPEC VR2 cores
+  as released do not take it yet.
 - **Background check** (`bgcheck.c`). A thread reads `/proc` every 2 seconds and keeps the last 30
   seconds: each other program's time on a processor core (its threads' `schedstat`, and the programs it
   started and waited for, `cutime` and `cstime`, so a shell loop's short programs count as its own) and

@@ -33,20 +33,23 @@ setup where the SD card's top is), for `/media/fat/pinedra/super-geometry-dust/`
 
 ## How Pinedra Collection installs and starts it
 
-- **Get the game** downloads his ZIP from his GitHub (so his release's downloads count), checks its
-  SHA-256, unpacks it into `/tmp` and runs his `Scripts/install_super_geometry_dust.sh` with `SGD_FAT`
-  set to the SD card's top.
-- **His setup** installs the game into `/media/fat/games/pinedra/super-geometry-dust` (keeping settings
-  and high scores; the previous install goes to `games/pinedra/backups`), an entry in `pinedra/cores.d`
-  and his shortcut under `_Other`. Pinedra Collection then notes the release in the game's folder
-  (`.pinedra-version`). A newer `VERSION` here makes the game's page offer Update, which runs the same
-  steps. His paths are fixed: the game's folder has no Move or Delete.
+- **Get the game** checks the downloaded ZIP against the pin and unpacks it in `/tmp`.
+  Collection runs `Scripts/install_super_geometry_dust.sh` with `SGD_FAT` set to the SD card's top
+  and `SGD_DATA` set to the selected game folder. The original SD installation is still found if the
+  default drive has changed. Updates use the same folder and keep scores and settings. The previous
+  installation goes to `games/pinedra/backups` on that drive. The version note moves with the game.
+- **Move** transfers the folder with the scores and settings. **Delete** removes it after confirmation,
+  including scores and settings, and removes the installer's two shortcuts if unchanged. The package,
+  backups, controller mappings and Pinedra settings stay. The port's standalone uninstall script
+  is available separately for players who want to keep scores.
 - **Launch.** The core is loaded as "p_Super Geometry Dust" (his setname). `cores.txt` names it with
   this folder's `run.sh`, and the daemon looks there before `cores.d`, so his shortcut and Pinedra
   Collection's launch both get Pinedra's handling: the display settings and the OSD's Quit to Pinedra
   Collection.
-- **`run.sh`** sets `PND_AUDIO_MS=96` (a longer audio queue than the runtime's default, as his release
-  wants) unless already set, and starts his `run.sh`, which reads `settings.sh` itself.
+- **`run.sh`** uses the original launcher on SD. For a moved installation it reads `settings.sh`
+  and runs a verified copy of the program and two libraries from temporary memory. The game reads
+  assets and writes scores on the selected drive. This also works on a drive mounted with `noexec`.
+  When updating the ZIP pin, verify the installed program and library digests in `run.sh` as well.
 - **Settings.** Analog video, Vertical sync (on by default) and Frame rate; no Resolution row, since
   his game picks its own window.
 
