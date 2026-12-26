@@ -30,10 +30,22 @@ export XDG_DATA_HOME=$D/conf XDG_CONFIG_HOME=$D/conf XDG_CACHE_HOME=$D/conf
 # The game's file names Godot's example sky as its surroundings, which this 2D game never shows, and Godot would compute
 # it before the first picture. Godot reads an override.cfg beside the .pck it is given: here a link in /tmp, with one that
 # leaves the sky out, so that nothing is written to the player's folder. An override.cfg of the player's goes first
+#
+# Pinedra Collection's CRT layout (settings/donutdodo.cfg's crt_layout=, read here: the shared settings.sh knows no
+# title's own rows): the score bar 8 of the game's 240 lines down and the picture 4 up, by layout.gd, which the same
+# override.cfg names. DONUT_HUD_DOWN and DONUT_PICTURE_UP set other numbers
+_layout=$(sed -n 's/^crt_layout=\([01]\).*$/\1/p' "/media/fat/pinedra/settings/${PND_GAME:-donutdodo}.cfg" 2> /dev/null | tail -n 1)
+if [ "${_layout:-0}" = 1 ]; then
+    export DONUT_HUD_DOWN="${DONUT_HUD_DOWN-8}" DONUT_PICTURE_UP="${DONUT_PICTURE_UP-4}"
+fi
+LAYOUT=
+if [ "${DONUT_HUD_DOWN:-0}${DONUT_PICTURE_UP:-0}" != 00 ]; then
+    LAYOUT="[autoload]\nPinedraLayout=\"*$PKG/layout.gd\"\n"
+fi
 PCK=$D/DonutDodo.pck
 T=/tmp/pinedra-donutdodo
 if [ ! -e "$D/override.cfg" ] && mkdir -p "$T" && ln -sfn "$PCK" "$T/DonutDodo.pck" &&
-    printf '[rendering]\nenvironment/default_environment=""\n' > "$T/override.cfg"; then
+    printf '%b[rendering]\nenvironment/default_environment=""\n' "$LAYOUT" > "$T/override.cfg"; then
     PCK=$T/DonutDodo.pck
 fi
 # The core's gamepad for Godot, which does not know it and would take its Select and Start for other buttons. The first

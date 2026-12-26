@@ -12,7 +12,7 @@
 #
 # The engine's sources and objects take 1 GB. PND_GODOT_SRC names another place for them than WORKDIR/donutdodo-src, a
 # folder or a Docker volume, and PND_JOBS the compilers to run at once (each takes up to 1 GB; without it one a CPU).
-# Out: WORKDIR/donutdodo-mister/ with run.sh, VERSION, donutdodo (the engine) and the licences.
+# Out: WORKDIR/donutdodo-mister/ with run.sh, layout.gd (the CRT layout), VERSION, donutdodo (the engine) and the licences.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
@@ -81,6 +81,6 @@ cp COPYRIGHT.txt /out/COPYRIGHT-Godot.txt
 cp platform/frt/LICENSE /out/LICENSE-FRT.txt
 # the MiSTer processor has no VFPv4: a program with it ends at its first such instruction
 ! arm-linux-gnueabihf-readelf -A /out/donutdodo | grep -i "vfpv4\|v8"'
-cp "$HERE/run.sh" "$HERE/VERSION" "$O/"
+cp "$HERE/run.sh" "$HERE/layout.gd" "$HERE/VERSION" "$O/"
 chmod +x "$O/run.sh"
 du -sh "$O"

@@ -375,8 +375,10 @@ for: the file has 32,821,568 bytes, and its SHA-256 is
 another version, or of another edition such as Steam's, stays in the install
 folder. The D-pad or the left stick moves, B jumps and confirms, A goes back
 and X opens the options. Select or Start puts in a coin on the start screen and
-pauses in a level. To leave, press Select and Start together, or open the OSD
-and choose Quit to Pinedra Collection. gmcnaught's port:
+pauses in a level. If your CRT hides the scores or a level's floor, set CRT
+layout to On in the game's Settings: the score bar moves down and the picture
+up. To leave, press Select and Start together, or open the OSD and choose Quit
+to Pinedra Collection. gmcnaught's port:
 https://github.com/gmcnaught/donut.dodo-mister
 
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a

@@ -51,6 +51,12 @@ exactly twice at 640 x 480. With a CRT visible area below 100 % the window is sm
 pixels are not all the same size. The game makes its window fullscreen at its start, and SDL gives such a window the
 desktop's size, so `run.sh` sets that to the window's own (`PND_MODE`).
 
+**CRT layout** (Pinedra Collection's row, Off without it). A CRT hides the first and last lines, and the game uses all
+240. On moves the score bar 8 lines down, over the level's top corners, and the whole picture 4 lines up, with black
+below it: the numbers that suited CRTs in gmcnaught's port. Nothing is scaled, unlike with the CRT visible area. `run.sh`
+reads the row (`crt_layout=`) and has Godot load `layout.gd` after the game's own scripts. `DONUT_HUD_DOWN` and
+`DONUT_PICTURE_UP` in the environment set other numbers.
+
 **Speed.** The game's logic runs 60 times a second by the clock, whatever the picture's rate, so Vertical sync and Frame
 rate are the player's to choose.
 
@@ -88,9 +94,7 @@ Pinedra Collection shows it.
 
 ## Not in this version
 
-- gmcnaught's port has a CRT layout (the score bar lower, the picture higher) and a mode for testing (level choice,
-  invincibility). Both are Godot scripts of the port that need an engine patch to load, and the first is set from that
-  port's own core and library. Pinedra Collection's CRT settings move the whole picture instead.
+- gmcnaught's port has a mode for testing (level choice, invincibility).
 - `PND_ES2_SCALER=1`, by which the core's scaler could enlarge the picture instead of drawing it, is not set. It does
   nothing with this engine: Godot's last draw is not the plain copy of a texture that the driver looks for.
 
