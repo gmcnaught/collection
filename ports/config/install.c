@@ -527,6 +527,15 @@ static const rule MALDITA[] = {
     RS(MALDITA_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
 };
 
+/* Cursed Castilla (ports/cursedcastilla): the Steam version's data.win, known by the game's program beside it
+ * (another GameMaker game's file has the same name), which the port's run.sh makes game.droid from at the first start
+ * and checks then (xdelta3 takes one build's alone); or that game.droid, made already, by its size. Either is enough */
+static const long long CURSED_DROID[] = { 103818255, 0 };
+static const rule CURSEDCASTILLA[] = {
+    R("", "data.win", "", 0, 1, PAK_ANY, "Cursed_Castilla.exe", NULL),
+    RS(CURSED_DROID, "", "game.droid", "", 0, 1, PAK_ANY, NULL, NULL),
+};
+
 #define G(id, rules, gog, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, gog, NULL }
 #define GS(id, rules, setup, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, 1, setup }
 /* GOG's setup files as they were installed here (a newer version's number differs): Quake II: Quad
@@ -669,6 +678,10 @@ static const game_rules GAMES[] = {
       "the folder with tyrian1.lvl (the freeware's tyrian21, or Tyrian 2000's)"),
     G("maldita", MALDITA, -1, "Maldita Castilla is freeware: Get the game downloads it.",
       "mygame.apk and game.droid from the game's MiSTer release (v0.4.2, its folder games/gmloader)"),
+    G("cursedcastilla", CURSEDCASTILLA, -1, "Cursed Castilla (Maldita Castilla EX) needs your own copy, which is sold "
+      "on Steam, and of it one build: open Steam's console (steam://open/console) and enter download_depot 534290 "
+      "534291 8142126060031850682. The build Steam installs by itself does not work.",
+      "the folder Steam's console downloaded (data.win, with Cursed_Castilla.exe beside it)"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",
@@ -2052,6 +2065,7 @@ int install_size_mb(const char *game_id)
         { "mdk", 155 },
         { "darkforces", 70 }, { "pilotwings64", 20 },
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
+        { "cursedcastilla", 210 },    /* data.win and the game.droid made from it, for the time of the first start */
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
         { "virtuatennis2", 300 },
         { "virtuafighter4", 660 },

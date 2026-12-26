@@ -302,6 +302,13 @@ static const game GAMES[] = {
      * takes from the game's MiSTer release (install.c); its saves beside them */
     { "maldita", "Maldita Castilla", "maldita", "run", "gmloader", "gmloader-next",
       { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
+    /* Cursed Castilla (Maldita Castilla EX; Locomalito and Abylight, 2016, sold) through gmloader-next
+     * (ports/cursedcastilla), on the same core: the player's own data of the Steam version, data.win of the one build
+     * the port knows, which its run.sh makes game.droid from at the first start, or game.droid made already
+     * (install.c). GameMaker's runner comes with the port; the saves lie beside the data */
+    { "cursedcastilla", "Cursed Castilla", "cursedcastilla", "run", "gmloader", "gmloader-next",
+      { "game.droid", "data.win" }, { "Steam version", "Steam version" }, "",
+      "data.win from your Steam copy (depot 534291, manifest 8142126060031850682)", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -350,6 +357,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "underdefeat", VR2_CORE },
     { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
+    { "cursedcastilla", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
     { "virtuafighter4", VR2_CORE },
 #ifdef PND_OVERLAY
@@ -3579,7 +3587,8 @@ static int fps_default(int g)
 static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
-                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita" };
+                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita",
+                                "cursedcastilla" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3921,6 +3930,9 @@ static int res_ok(int g, int k)
         return !strcmp(RES[k], "640x480");
     /* Maldita Castilla: drawn at 320 x 240 (its world is 288 x 216) whatever the setting, enlarged by the core */
     if (!strcmp(GAMES[g].id, "maldita"))
+        return !strcmp(RES[k], "640x480");
+    /* Cursed Castilla: the same (its world is 288 x 216 too) */
+    if (!strcmp(GAMES[g].id, "cursedcastilla"))
         return !strcmp(RES[k], "640x480");
     /* Tyrian: its 320 x 200 picture enlarged in whole steps, centred: twice in 640 x 480, three times in
      * 960 x 720 and 1280 x 720 */
@@ -4290,11 +4302,12 @@ static int vr2_own(int g) { return bios_row(g) ? SET_BIOS : !strcmp(GAMES[g].id,
 /* ... and a second one, after it */
 static int vr2_own2(int g) { return !strcmp(GAMES[g].id, "virtuafighter4") ? SET_VFNET : -1; }
 
-/* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla (GameMaker). Faster
- * without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh sets both */
+/* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla and Cursed Castilla
+ * (GameMaker). Faster without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh
+ * sets both */
 static int paced_game(int g)
 {
-    return !strcmp(GAMES[g].id, "maldita");
+    return !strcmp(GAMES[g].id, "maldita") || !strcmp(GAMES[g].id, "cursedcastilla");
 }
 
 static int nset(int g)
@@ -8966,6 +8979,13 @@ static const struct { const char *id, *text; } DESCS[] = {
                  "bosses of Spanish legend at the end of each stage. Music by Gryzor87. The left stick or D-pad moves, "
                  "A attacks, B jumps, Start opens the game's menu. Freeware: Get the game downloads it. "
                  "gmcnaught's port, through gmloader-next: github.com/gmcnaught/gmloader-next" },
+    { "cursedcastilla", "Maldita Castilla EX, Locomalito's and Abylight's extended version of 2016: Don Ramiro's fight "
+                        "through the cursed lands of Tolomera with two more stages, eight in all, more bosses and "
+                        "more enemies. Music by Gryzor87. The left stick or D-pad moves, A attacks, B jumps, Start "
+                        "opens the game's menu. It needs data.win from your own Steam copy, of one build: in Steam's "
+                        "console, download_depot 534290 534291 8142126060031850682. The first start makes the "
+                        "game's file from it, which takes about a minute. gmcnaught's port, through gmloader-next: "
+                        "github.com/gmcnaught/gmloader-next" },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "

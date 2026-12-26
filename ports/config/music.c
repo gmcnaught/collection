@@ -1205,6 +1205,7 @@ static const struct { const char *id, *src; } SRC[] = {
      * three short ones are sounds, which the titles' table leaves out (MN_ONLY) */
     { "borderdown", "a data/romfs" },
     { "maldita", "gm game.droid" },
+    { "cursedcastilla", "gm game.droid" },
     /* Homeworld: the streams of its music file, in the engine's own format, through its port's homeworld-music */
     { "homeworld", "hw HW_Music.wxd" },
     /* Power Stone 2 (kimchiman52's port): the disc's ADX files, at the top of the files prepare.sh takes out of it.
