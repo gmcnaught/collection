@@ -1,0 +1,156 @@
+diff --git a/gmloader/libyoyo.cpp b/gmloader/libyoyo.cpp
+index 99cebdd..0238e30 100755
+--- a/gmloader/libyoyo.cpp
++++ b/gmloader/libyoyo.cpp
+@@ -166,6 +166,16 @@ ABI_ATTR static void game_end_reimpl(RValue *ret, void *self, void *other, int a
+     *New_Room = 0xffffff9c;
+ }
+ 
++// GMLOADER_FRAME_SLEEP=0: 1 while eglSwapBuffers paces the game (main.cpp clears it if the swap does not wait)
++volatile int g_swap_paces;
++static ABI_ATTR void (*runner_timing_sleep)(long long us);
++// Timing_Wait, the main loop's wait for the next step's time (microseconds; it only branches to Timing_Sleep)
++ABI_ATTR static void frame_wait_hook(long long us)
++{
++    if (!g_swap_paces && runner_timing_sleep)
++        runner_timing_sleep(us);
++}
++
+ ABI_ATTR static double force_platform_type()
+ {
+     return FORCE_PLATFORM;
+@@ -421,6 +431,38 @@ void patch_libyoyo(so_module *mod)
+     hook_symbol(mod, "_Z22alBufferMarkNeedsFreedj", (uintptr_t)&alNoop, 1);
+     hook_symbol(mod, "_Z17alBufferDebugNamejPKc", (uintptr_t)&alNoop, 1);
+ 
++    // GMLOADER_FRAME_SLEEP=0: the main loop's wait for the next step's time (1/room_speed s by the clock) is left
++    // out, for a driver whose swap waits for the screen's refresh. With both, the game runs by the clock at 60.00 a
++    // second beside a screen at 59.9x: about every 2 s a step ended just after a refresh and its picture came one late.
++    {
++        const char *fs = getenv("GMLOADER_FRAME_SLEEP");
++        runner_timing_sleep = (ABI_ATTR void (*)(long long))so_symbol(mod, "Timing_Sleep");
++        if (fs && *fs == '0' && runner_timing_sleep && so_symbol(mod, "Timing_Wait")) {
++            hook_symbol(mod, "Timing_Wait", (uintptr_t)&frame_wait_hook, 1);
++            g_swap_paces = 1;
++            warning("GMLOADER_FRAME_SLEEP=0: the swap paces the game\n");
++        }
++    }
++
++    // GMLOADER_AL_HZ=N: the rate the runner's OpenAL mixes at. Its AudioTrack output sets 22050 Hz, whatever the
++    // sounds' own rate (44100 Hz in Maldita Castilla and Cursed Castilla): nothing over 11 kHz is left, a muffled
++    // sound. One instruction of libopenal.so's open function, 0x185c before alc_opensl_init: movw ip, #22050.
++    {
++        const char *hz = getenv("GMLOADER_AL_HZ");
++        unsigned v = hz ? (unsigned)atoi(hz) : 0;
++        uintptr_t init = v ? so_resolve_link(mod, "alc_opensl_init") : 0;
++        if (v >= 8000 && v <= 48000 && init && !(init & 1)) {
++            uint32_t *ins = (uint32_t *)(init - 0x185c);
++            if (ins[0] == 0xE305C622 && ins[5] == 0xE587C010) {   /* movw ip, #22050 ... str ip, [r7, #16] */
++                ins[0] = 0xE300C000 | ((v >> 12) << 16) | (v & 0xfff);
++                __builtin___clear_cache((char *)ins, (char *)(ins + 1));
++                warning("OpenAL: mixes at %u Hz in place of 22050\n", v);
++            } else
++                warning("OpenAL: GMLOADER_AL_HZ not applied (unrecognised libopenal.so)\n");
++        } else if (hz)
++            warning("OpenAL: GMLOADER_AL_HZ not applied\n");
++    }
++
+     // Lie about the runner's platform to the game.
+     hook_symbol(mod, "_Z23YoYo_GetPlatform_DoWorkv", (uintptr_t)&force_platform_type, 1);
+     hook_symbol(mod, "_Z20GET_YoYo_GetPlatformP9CInstanceiP6RValue", (uintptr_t)&force_platform_type_gms2, 1);
+diff --git a/gmloader/main.cpp b/gmloader/main.cpp
+index 538f870..4d23c79 100755
+--- a/gmloader/main.cpp
++++ b/gmloader/main.cpp
+@@ -638,6 +638,8 @@ static void crash_handler(int sig, siginfo_t *info, void *ctx)
+ }
+ 
+ #ifdef MISTER_NATIVE_VIDEO
++extern volatile int g_swap_paces;   // libyoyo.cpp
++extern volatile int g_audio_starved;   // media_AudioTrack.cpp
+ static int g_egl_w, g_egl_h;                      // GMLOADER_PRESENT=egl (mister/present_egl.h)
+ static EGLDisplay g_egl_dpy;
+ static EGLSurface g_egl_surf;
+@@ -1172,8 +1174,32 @@ int main(int argc, char *argv[])
+         SDL_GetWindowSize(sdl_win, &w, &h);
+ #ifdef MISTER_NATIVE_VIDEO
+         if (Present_EGL()) {     // the driver waits for the screen's refresh in the swap
++            // GMLOADER_FRAME_SLEEP=0 (libyoyo.cpp): the swap paces the game. If it does not (vertical sync off: 120
++            // pictures in under 15 ms each), the runner's own wait is put back.
++            // GMLOADER_EGL_STAT=1: a line for each picture over 25 ms and one for every 600 pictures.
++            static int st = -1; static uint64_t pt, n, late, fast; static double sp, ss, mxp, mxs;
++            if (st < 0) { const char *e = getenv("GMLOADER_EGL_STAT"); st = e && *e == '1'; }
++            uint64_t t0 = SDL_GetPerformanceCounter();
+             cont = RunnerJNILib::Process(env, 0, g_egl_w, g_egl_h, 0, 0, 0, 0, 0, 60);
++            uint64_t t1 = SDL_GetPerformanceCounter();
+             if (RunnerJNILib::canFlip(env, 0)) g_egl_swap(g_egl_dpy, g_egl_surf);
++            uint64_t t2 = SDL_GetPerformanceCounter(); double f = 1000.0 / SDL_GetPerformanceFrequency();
++            double per = pt ? (t2 - pt) * f : 0; pt = t2;
++            if (g_swap_paces) {
++                fast = per > 0 && per < 15 ? fast + 1 : 0;
++                if (fast >= 120) {
++                    g_swap_paces = 0;
++                    warning("GMLOADER_FRAME_SLEEP=0: the swap does not wait for the screen, the runner's own wait is back\n");
++                }
++            }
++            if (st) {
++                double p = (t1 - t0) * f, w = (t2 - t1) * f;
++                sp += p; ss += w; if (p > mxp) mxp = p; if (w > mxs) mxs = w; late += per > 25; n++;
++                if (per > 25) fprintf(stderr, "EGLSTAT late: period %.1f ms, process %.1f, swap %.1f\n", per, p, w);
++                if (n == 600) { fprintf(stderr, "EGLSTAT 600 pictures: process %.2f ms (max %.1f), swap %.2f (max %.1f), periods over 25 ms %llu, sound queue empty at a write %d\n",
++                                        sp / n, mxp, ss / n, mxs, (unsigned long long)late, g_audio_starved);
++                                n = late = 0; sp = ss = mxp = mxs = 0; g_audio_starved = 0; }
++            }
+             CpuIsolate_Sweep();
+             continue;
+         }
+diff --git a/jni/classes/media_AudioTrack.cpp b/jni/classes/media_AudioTrack.cpp
+index 1186322..78b7054 100644
+--- a/jni/classes/media_AudioTrack.cpp
++++ b/jni/classes/media_AudioTrack.cpp
+@@ -9,6 +9,9 @@
+ #include "mister/mister_native_audio.h"
+ #endif
+ 
++// writes that found SDL's queue empty while playing (main.cpp's GMLOADER_EGL_STAT line)
++volatile int g_audio_starved;
++
+ static int GetSDLFormat(int audioFormat)
+ {
+     switch (audioFormat) {
+@@ -47,6 +50,8 @@ AudioTrack::AudioTrack(int streamType, int sampleRateInHz, int channelConfig, in
+     deviceId = SDL_OpenAudioDevice(NULL, 0, &desired, &obtained, 0);
+ #endif
+     this->mode = mode;
++    fprintf(stderr, "AudioTrack: %d Hz, %d channels, %d frames a write, SDL driver %s\n",
++            desired.freq, desired.channels, desired.samples, SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "(none)");
+ }
+ 
+ static void AudioClass_ctor1(JNIEnv *env, jobject obj, jclass clazz, int streamType, int sampleRateInHz, int channelConfig, int audioFormat, int bufferSizeInBytes, int mode)
+@@ -121,8 +126,10 @@ int AudioTrack::write(JNIEnv *env, jobject obj, jclass clazz, jbyteArray audioDa
+ #ifdef MISTER_NATIVE_VIDEO
+     if (track->nativeTrack)
+         ret = MisterAudio_Queue(track->nativeTrack, (void*)where, sizeInBytes);
+-    else
++    else {
++        if (track->playing && SDL_GetQueuedAudioSize(track->deviceId) == 0) g_audio_starved++;
+         ret = SDL_QueueAudio(track->deviceId, (void*)where, sizeInBytes);
++    }
+ #else
+     ret = SDL_QueueAudio(track->deviceId, (void*)where, sizeInBytes);
+ #endif
+@@ -150,9 +157,11 @@ int AudioTrack::write(JNIEnv *env, jobject obj, jclass clazz, jbyteArray audioDa
+             while (MisterAudio_QueuedBytes(track->nativeTrack) > high_water)
+                 SDL_Delay(1);
+         } else {
+-            do {
+-                SDL_Delay(0);
+-            } while (SDL_GetQueuedAudioSize(track->deviceId));
++            // As above, for SDL's queue: one write's worth stays queued while the caller mixes the next. Waiting
++            // for an empty queue (and by SDL_Delay(0), a loop that never sleeps) left SDL's callback nothing to
++            // play each time the mix took longer than the driver's own buffer lasts.
++            while (SDL_GetQueuedAudioSize(track->deviceId) > (Uint32)sizeInBytes)
++                SDL_Delay(1);
+         }
+ #else
+         do {

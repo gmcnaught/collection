@@ -42,8 +42,9 @@ the pinedra-arm docker image: `work/cursedcastilla-mister/`.
 ## On the MiSTer
 
 `run.sh` makes `game.droid` if there is none yet, writes `gmloader.json` into the data folder and starts gmloader with
-`GMLOADER_PRESENT=egl`: its picture shown by `eglSwapBuffers` at the screen's refresh, its sound through ALSA
-(MiSTer's `/dev/MrAudio`). The data is the Windows version's, so the runner is told it runs on Windows
+`GMLOADER_PRESENT=egl`: its picture shown by `eglSwapBuffers` at the screen's refresh, its sound through Pinedra's SDL
+(MiSTer's `/dev/MrAudio`), mixed at 48 kHz. The screen paces the game: the runner's own wait for the next step is off
+(`GMLOADER_FRAME_SLEEP=0`). The data is the Windows version's, so the runner is told it runs on Windows
 (`force_platform`).
 
 The game's logic takes one step a picture, so vertical sync is always on and there is no other frame rate: Pinedra

@@ -12,6 +12,19 @@ script, which writes gmloader's settings for the game and starts it from here.
 - `gmloader-sdl-keymap.patch`: `GMLOADER_JOY_KEYMAP`, the gamepad as a game's keyboard, with SDL's gamepads.
   gmloader-next has it for its own cores' joystick words, which nothing may map on this core. Cursed Castilla sets
   it; without the variable nothing changes.
+- `gmloader-egl-pace-sound.patch`, three things the run scripts of both games switch on:
+  - `GMLOADER_FRAME_SLEEP=0`: the runner's own wait for the next step's time is left out, and the driver's swap, which
+    waits for the screen's refresh, paces the game. With both, the game ran at 60.00 steps a second by the clock beside
+    a screen at 59.9x, and about every 2 s a picture came one refresh late. If the swap does not wait (120 pictures
+    in under 15 ms each), the runner's wait is put back.
+  - `GMLOADER_AL_HZ=48000`: the rate the runner's OpenAL mixes at, in place of the 22,050 Hz its Android output sets
+    (one instruction of `libopenal.so`, changed after a check that it is the one expected). The games' sounds are
+    44,100 Hz; at 22,050 nothing over 11 kHz is left.
+  - The Android `AudioTrack`'s blocking write leaves one write's worth queued in SDL in place of waiting for an
+    empty queue in a loop that never sleeps.
+  `GMLOADER_EGL_STAT=1` prints the step's and the swap's time for every 600 pictures and for each one over 25 ms.
+  The sound goes out through Pinedra's SDL driver for `/dev/MrAudio` (`SDL_AUDIODRIVER=mraudio` in the run scripts);
+  gmloader-next's default here is ALSA.
 - `runner.apk`: GameMaker's Android runner (`lib/`: `libyoyo.so`, `libopenal.so`), the file `cursedcastilla.port` of
   PortMaster's port of Cursed Castilla (Ganimoth's),
   <https://github.com/PortsMaster/PortMaster-New/tree/main/ports/cursedcastilla>, at commit `b79eda1`, pinned by its

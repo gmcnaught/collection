@@ -36,7 +36,8 @@ The first builds the shared program (`work/gmloader-mister/`), the second lays o
 
 `run.sh` writes `gmloader.json` into the data folder (the game and its saves there; a long path reaches the runner
 through `/tmp/s`, gmloader-next #45) and starts gmloader with `GMLOADER_PRESENT=egl`: its picture shown by
-`eglSwapBuffers` at the screen's refresh, its sound through ALSA (MiSTer's `/dev/MrAudio`).
+`eglSwapBuffers` at the screen's refresh, its sound through Pinedra's SDL (MiSTer's `/dev/MrAudio`), mixed at 48 kHz.
+The screen paces the game: the runner's own wait for the next step is off (`GMLOADER_FRAME_SLEEP=0`).
 
 The game's own picture is 320 x 240, drawn here at 640 x 480 for its CRT overlay, whose scanlines are too fine for 240
 lines: they turn into broad dark bands there. Resolution's 640 x 240 is for a CRT, which has scanlines of its own, so

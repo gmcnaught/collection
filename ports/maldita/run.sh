@@ -53,8 +53,8 @@ elif [ -f "$O" ]; then
 fi
 # The driver: Mesa's libraries in the core's folder (GMLOADER_GL_DIR, gmloader-gl-dir.patch); without the core Mesa
 # would draw in software and show nothing, so gmloader ends then with a line that says so (GMLOADER_EGL_RENDERER).
-# Frames by eglSwapBuffers, which the driver shows at the screen's refresh (GMLOADER_PRESENT=egl); sound through ALSA,
-# MiSTer's /dev/MrAudio; the gamepad through Pinedra's SDL in pinedra/lib (the core's "MiSTer gamepad": MiSTer's main
+# Frames by eglSwapBuffers, which the driver shows at the screen's refresh (GMLOADER_PRESENT=egl); sound through Pinedra's
+# SDL to MiSTer's /dev/MrAudio; the gamepad through Pinedra's SDL in pinedra/lib (the core's "MiSTer gamepad": MiSTer's main
 # program holds the pads themselves). The game's 320 x 240 picture is drawn at 640 x 480: its CRT overlay has scanlines
 # too fine for 240 lines, where they turn into broad dark bands. lib/armeabi-v7a/ (the runner's libstdc++.so) is found
 # from the working folder, gmloader's.
@@ -65,10 +65,14 @@ export LD_LIBRARY_PATH=$ES2:$PKG/../lib LIBGL_DRIVERS_PATH=$ES2 EGL_PLATFORM=sur
 # gmloader opens a window of SDL's dummy driver, which never has the keyboard's focus: SDL drops a gamepad's presses
 # then, unless told to take them in the background too
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
-# The game takes one step a picture, so its speed is the screen's 60 pictures a second: always with vertical sync, no
-# other frame rate (without it, it runs as fast as the processor allows and leaves other programs no time)
+# The game takes one step a picture, and the screen paces it: always with vertical sync, no other frame rate, and
+# without the runner's own wait for the next step's time (GMLOADER_FRAME_SLEEP=0, gmloader-egl-pace-sound.patch).
+# With both waits a picture came one refresh late about every 2 s: 60.00 steps a second by the clock, a screen at 59.9x
 unset PND_HZ PND_VRR
-export PND_VSYNC=1
+export PND_VSYNC=1 GMLOADER_FRAME_SLEEP=${GMLOADER_FRAME_SLEEP-0}
+# Sound: Pinedra's SDL driver for /dev/MrAudio, which the core paces (gmloader's default is ALSA, a second resampler
+# paced by a dummy card), and the runner's OpenAL mixing at 48 kHz in place of its 22,050 Hz, which sounds muffled
+export SDL_AUDIODRIVER=${SDL_AUDIODRIVER-mraudio} GMLOADER_AL_HZ=${GMLOADER_AL_HZ-48000}
 # Pinedra Collection's Show FPS: the driver's overlay (the game has no counter), unless Collection's Performance
 # overlay is on already: PND_HUD goes over it and would make its Detailed the compact one
 if [ "${pnd_fps:-0}" = 1 ] && ! grep -q '^overlay=[12]' /media/fat/pinedra/settings/all.cfg 2> /dev/null; then

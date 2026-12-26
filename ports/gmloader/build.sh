@@ -7,9 +7,10 @@
 #     ports/gmloader/build.sh WORKDIR
 #
 # gmloader-next draws with GMLOADER_PRESENT=egl (its pbuffer shown by eglSwapBuffers) and its blitter off, so every
-# GL call reaches Mesa. Two patches: gmloader-gl-dir.patch (Mesa's libraries from the core's folder, ports/es2core,
-# which the core's games share) and gmloader-sdl-keymap.patch (the gamepad as a game's keyboard,
-# GMLOADER_JOY_KEYMAP, with SDL's gamepads: Cursed Castilla's).
+# GL call reaches Mesa. Three patches: gmloader-gl-dir.patch (Mesa's libraries from the core's folder, ports/es2core,
+# which the core's games share), gmloader-sdl-keymap.patch (the gamepad as a game's keyboard,
+# GMLOADER_JOY_KEYMAP, with SDL's gamepads: Cursed Castilla's) and gmloader-egl-pace-sound.patch (the screen paces
+# the game, GMLOADER_FRAME_SLEEP=0; the runner's sound mixed at 48 kHz, GMLOADER_AL_HZ).
 # The runner, for both games: GameMaker's Android runner of PortMaster's port of Cursed Castilla
 # (cursedcastilla.port, a zip with lib/ alone: here runner.apk), pinned by its SHA-256. It reads Maldita Castilla's
 # older data too; the runner in Maldita Castilla's own Android build does not read Cursed Castilla's.
@@ -42,9 +43,10 @@ fi
 # the submodules at the commit's pins (the blitter's is named by its SSH address: fetched over HTTPS)
 git -C "$S" -c url."https://github.com/".insteadOf=git@github.com: submodule update -q --init --depth=1 2> /dev/null \
     || git -C "$S" -c url."https://github.com/".insteadOf=git@github.com: submodule update -q --init
-git -C "$S" checkout -q -- gmloader
+git -C "$S" checkout -q -- gmloader jni
 git -C "$S" apply "$HERE/gmloader-gl-dir.patch"
 git -C "$S" apply "$HERE/gmloader-sdl-keymap.patch"
+git -C "$S" apply "$HERE/gmloader-egl-pace-sound.patch"
 
 IMAGE=gmloader-armhf-build:bullseye
 docker image inspect $IMAGE > /dev/null 2>&1 || docker build -q -f "$S/Dockerfile.gmloader-build" -t $IMAGE "$S"
