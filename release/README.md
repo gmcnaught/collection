@@ -33,6 +33,8 @@ This release has:
 - Tomb Raider (OpenLara)
 - Duke Nukem 3D (EDuke32)
 - Homeworld (Gardens of Kadesh, ported by jschulbach)
+- Lumines and Lumines II (Tourniquet's ports: the PSP games' own programs,
+  decompiled)
 - MDK (MDK SDL, ported by Andrea Bogazzi)
 - Star Wars: Dark Forces (The Force Engine, ported by Andrea Bogazzi)
 - Crazy Taxi, the arcade game and the Dreamcast game in one entry (the
@@ -294,6 +296,17 @@ MSAA. Enhanced offers 1024 x 768 at 4:3 or 1280 x 720 at 16:9. Both offer
 detail distances, mipmaps, MSAA or analogue camera. Turbochop's port:
 https://github.com/Turbochop/pilotwings64-pinedra
 
+Lumines and Lumines II are Tourniquet's ports of Q Entertainment's PSP games.
+Each needs the image of your own disc, as `.iso` or `.cso`, whatever its name:
+the US releases of Lumines: Puzzle Fusion (ULUS10002) and of Lumines II
+(ULUS10183). Other releases do not work and stay in the install folder. The
+programs are downloaded when you install a game, so the MiSTer has to be online
+for it. The OSD has a page, Unlocks, that gives all skins, stages and
+characters, and another, Lock everything again, that takes them back. In
+Lumines II save with Start in the game's main menu to keep them. To leave, open
+the OSD and choose Quit to Pinedra Collection.
+https://gitlab.com/DecompRecomp/lumines-recomp
+
 MDK installs from GOG's setup file, `setup_mdk_1.0_hotfix_(56405).exe`, or
 from the `TRAVERSE`, `FALL3D`, `STREAM` and `MISC` folders of the game
 installed on a PC (GOG or Steam). GOG's setup file holds the game's texts in
@@ -439,8 +452,8 @@ music: it needs Ikaruga 0.2.2 or later). Ikaruga, Under Defeat and Cave Story
 unpack their files at the game's first start, so start the game once to see its
 music here. Crazy Taxi's music is the Dreamcast version's. Some games keep their
 music in a form the Music Player cannot read: Pilotwings 64, Animal Crossing,
-Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT
-and the arcade version of Crazy Taxi.
+Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT,
+Lumines, Lumines II and the arcade version of Crazy Taxi.
 
 Pinedra Collection's Settings, General, Processor clock sets how fast the
 MiSTer's processor runs while Pinedra's games run: 800 MHz as it comes, 1000
