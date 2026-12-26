@@ -13,11 +13,11 @@ D=${pnd_data:-/media/fat/games/pinedra/cursedcastilla}
 [ "${pnd_data_ok-1}" ] || exit 1
 # The runner reads the game as game.droid, in PortMaster's form of it: the Steam version's data.win (the build of
 # depot 534291, manifest 8142126060031850682) with patch.xdelta applied, which fits the picture to a screen that is
-# not a PC's window. Made here once, about a minute, and known by its SHA-256: xdelta3 itself refuses a data.win
+# not a PC's window. Made here once, some 15 seconds, and known by its SHA-256: xdelta3 itself refuses a data.win
 # of another build. data.win goes when game.droid is there
 SUM=dd6f6403e66b3433ecd9ee6cfffe93b8f85a3078fd37e75f1a6364340fdff744
 if [ ! -f "$D/game.droid" ] && [ -f "$D/data.win" ]; then
-    echo "run.sh: making game.droid from data.win (once, about a minute)"
+    echo "run.sh: making game.droid from data.win (once)"
     rm -f "$D/game.droid.part"
     if ./xdelta3 -d -f -s "$D/data.win" patch.xdelta "$D/game.droid.part" 2> /tmp/cursedcastilla-xdelta.log &&
         [ "$(sha256sum < "$D/game.droid.part" | cut -d' ' -f1)" = $SUM ]; then

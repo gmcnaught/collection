@@ -527,12 +527,13 @@ static const rule MALDITA[] = {
     RS(MALDITA_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
 };
 
-/* Cursed Castilla (ports/cursedcastilla): the Steam version's data.win, known by the game's program beside it
- * (another GameMaker game's file has the same name), which the port's run.sh makes game.droid from at the first start
- * and checks then (xdelta3 takes one build's alone); or that game.droid, made already, by its size. Either is enough */
-static const long long CURSED_DROID[] = { 103818255, 0 };
+/* Cursed Castilla (ports/cursedcastilla): the Steam version's data.win of the one build the port takes, known by its
+ * size and the game's program beside it (another GameMaker game's file has the same name), which the port's run.sh
+ * makes game.droid from at the first start and checks then (xdelta3 takes that build's alone); or that game.droid,
+ * made already, by its size. Either is enough */
+static const long long CURSED_WIN[] = { 103818127, 0 }, CURSED_DROID[] = { 103818255, 0 };
 static const rule CURSEDCASTILLA[] = {
-    R("", "data.win", "", 0, 1, PAK_ANY, "Cursed_Castilla.exe", NULL),
+    { "", "data.win", "", 0, 1, PAK_ANY, "Cursed_Castilla.exe", NULL, NULL, NULL, CURSED_WIN, NULL },
     RS(CURSED_DROID, "", "game.droid", "", 0, 1, PAK_ANY, NULL, NULL),
 };
 
@@ -681,7 +682,7 @@ static const game_rules GAMES[] = {
     G("cursedcastilla", CURSEDCASTILLA, -1, "Cursed Castilla (Maldita Castilla EX) needs your own copy, which is sold "
       "on Steam, and of it one build: open Steam's console (steam://open/console) and enter download_depot 534290 "
       "534291 8142126060031850682. The build Steam installs by itself does not work.",
-      "the folder Steam's console downloaded (data.win, with Cursed_Castilla.exe beside it)"),
+      "the folder Steam's console downloaded (data.win, 103,818,127 bytes, with Cursed_Castilla.exe beside it)"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",
