@@ -1,0 +1,14 @@
+# Cave Story's pad, as run.sh sets it up (PND_PAD_KEYS): Pinedra's button, then the game's name for it.
+# MiSTer's button dialog asks for these names (ports/README.md, "The buttons' names").
+A       Fire
+B       Jump
+X       Map
+Y       Inventory
+L       Previous weapon
+R       Next weapon
+Select  Enter
+Start   Menu
+L2      -
+R2      -
+L3      -
+R3      -

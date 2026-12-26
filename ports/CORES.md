@@ -9,7 +9,7 @@ core needs. Read it before adding a title that does not draw through the GL driv
 |---|---|---|---|---|
 | Pinedra GPU, the GL core | `PNDR` | `pinedra/config/Pinedra Collection.rbf`, and `config/cores/Pinedra Collection 125 MHz.rbf` | Programs through the GL driver, `libGL.so.1` | Every title but the ones below |
 | Pinedra GPU with the OpenGL ES 2 profile | `PES2` | `pinedra/es2core/Pinedra ES2.rbf`, and `Pinedra ES2 100 MHz.rbf` beside it | Programs through Mesa with the profile's driver, `pinedra/es2core/lib`: OpenGL ES 2.0 and 1.1, desktop OpenGL 2.1 | Maldita Castilla, Donut Dodo |
-| Pinedra SPEC VR2 | `PVR2` | `pinedra/vr2core/Pinedra SPEC VR2.rbf` | A game's own program that writes the Dreamcast's and NAOMI's graphics chip's commands. No driver | Crazy Taxi, Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Chaos Field, Border Down, Power Stone 2, and Ikaruga and Under Defeat, which have a MiSTer main program of their own |
+| Pinedra SPEC VR2 | `PVR2` | `pinedra/vr2core/Pinedra SPEC VR2.rbf` | A game's own program that writes the Dreamcast's and NAOMI's graphics chip's commands. No driver | Crazy Taxi, Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT, Chaos Field, Border Down, Power Stone 2, and Ikaruga and Under Defeat, which have a MiSTer main program of their own |
 
 The GL core is shared: every game on it loads the same file under the game's own name, the shortcut's
 `<setname>`, `p_` and the game's name. A title on another core loads that core's file under its own name
@@ -115,7 +115,7 @@ A setting that does not reach a title's core must not look as if it did: see the
 `config.c` decides a game's settings rows by its kind (`nset`, `set_at`). A game on the shared core
 gets the common rows, Resolution, Vertical sync, Show FPS and Frame rate, then its own. A game on the
 SPEC VR2 core gets its Version row where it has two versions, Analog video and the rows its own
-program reads (Chaos Field's and Border Down's NAOMI BIOS), nothing else (`vr2_game`), because none of the common rows
+program reads (Chaos Field's and Border Down's NAOMI BIOS, Virtua Fighter 4 FT's Detail), nothing else (`vr2_game`), because none of the common rows
 reach it. Ikaruga and Under Defeat, on the same core with a main program of their own, have the rows
 of `main_rows`.
 

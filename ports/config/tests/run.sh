@@ -2,7 +2,7 @@
 # run.sh - Pinedra Collection's host tests, on a PC with a C compiler (CC, cc without): the Frame rate's and
 # the Resolution's offers (hztest, restest), GitHub's answers for a latest release (ghreltest), the background
 # check's reading of /proc (bgtest), the fade bands' cuts (fadetest), the dates that bring a theme (seasontest), a screen on its side (turntest), the add-on lists (addons_test), the install rules for GOG's
-# Heretic + Hexen (hh_install), Tomb Raider's (openlara_install) and Homeworld's (homeworld_install), Crazy Taxi's two (crazytaxi_install), Giga Wing 2's (gigawing2_install), Zero Gunner 2's (zerogunner2_install), KOF Neowave's (kofneowave_install), Chaos Field's (chaosfield_install), Border Down's (borderdown_install), Virtua Tennis 2's (virtuatennis2_install), Power Stone 2's (powerstone2_install), Maldita Castilla's (maldita_install) and Donut Dodo's (donutdodo_install), a game's program from its own repository's release (pinned), a game's start that waits for the engine at work on it (pins) and the game's files made after the install (prepare), the daemon's error screen for a game on a core of its own (start_failed), the ini file that names Pinedra's database (engine_db), the language asked of innoextract (gog_language), the daemon's reading of a core's interface level (core_interface), the tag it takes off the control block when MiSTer's menu comes (tag_off), its trial of the 125 MHz core (gpu_trial), the screenshots it replaces with the core's picture (shots), its analog word with the SPEC VR2 core's picture width (position), the picture formats and their scaling (artfmt, scaletest, which need stb: STB=DIR with
+# Heretic + Hexen (hh_install), Tomb Raider's (openlara_install) and Homeworld's (homeworld_install), Crazy Taxi's two (crazytaxi_install), Giga Wing 2's (gigawing2_install), Zero Gunner 2's (zerogunner2_install), KOF Neowave's (kofneowave_install), Chaos Field's (chaosfield_install), Border Down's (borderdown_install), Virtua Tennis 2's (virtuatennis2_install), Virtua Fighter 4 FT's (virtuafighter4_install, virtuafighter4_prepare), Power Stone 2's (powerstone2_install), Maldita Castilla's (maldita_install) and Donut Dodo's (donutdodo_install), a game's program from its own repository's release (pinned), a game's start that waits for the engine at work on it (pins) and the game's files made after the install (prepare), the daemon's error screen for a game on a core of its own (start_failed), the ini file that names Pinedra's database (engine_db), the language asked of innoextract (gog_language), the daemon's reading of a core's interface level (core_interface), the tag it takes off the control block when MiSTer's menu comes (tag_off), its trial of the 125 MHz core (gpu_trial), the screenshots it replaces with the core's picture (shots), its analog word with the SPEC VR2 core's picture width (position), the picture formats and their scaling (artfmt, scaletest, which need stb: STB=DIR with
 # stb_image.h and stb_image_write.h, else a checkout at build.sh's pin, which needs git). Status 0 when
 # every test passes.
 #
@@ -28,6 +28,8 @@ run restest sh -c "$CC -std=gnu11 -Wall -Wextra -o '$T/restest' tests/restest.c 
 run ghreltest sh -c "$CC -std=gnu11 -Wall -Wextra -o '$T/ghreltest' tests/ghreltest.c && '$T/ghreltest'"
 run bgtest sh -c "$CC -std=gnu11 -Wall -Wextra -pthread -o '$T/bgtest' tests/bgtest.c && '$T/bgtest'"
 run fadetest sh -c "$CC -std=gnu11 -Wall -Wextra -o '$T/fadetest' tests/fadetest.c fade.c -lm && '$T/fadetest'"
+run padtest sh -c "$CC -std=gnu11 -Wall -Wextra -o '$T/padtest' tests/padtest.c padnames.c && '$T/padtest'"
+run entry_mra bash tests/entry_mra.sh
 run seasontest sh -c "$CC -std=gnu11 -Wall -Wextra -o '$T/seasontest' tests/seasontest.c season.c && '$T/seasontest'"
 run turntest sh -c "$CC -std=gnu11 -Wall -Wextra -o '$T/turntest' tests/turntest.c -lm && '$T/turntest'"
 run addons_test bash tests/addons_test.sh
@@ -42,6 +44,8 @@ run zerogunner2_install bash tests/zerogunner2_install.sh
 run kofneowave_install bash tests/kofneowave_install.sh
 run chaosfield_install bash tests/chaosfield_install.sh
 run virtuatennis2_install bash tests/virtuatennis2_install.sh
+run virtuafighter4_install bash tests/virtuafighter4_install.sh
+run virtuafighter4_prepare bash tests/virtuafighter4_prepare.sh
 run borderdown_install bash tests/borderdown_install.sh
 run powerstone2_install bash tests/powerstone2_install.sh
 run pilotwings64_install bash tests/pilotwings64_install.sh
@@ -49,16 +53,19 @@ run pilotwings64_display sh ../pilotwings64/test-display.sh
 run maldita_install bash tests/maldita_install.sh
 run donutdodo_install bash tests/donutdodo_install.sh
 run pinned bash tests/pinned.sh
+run sgd_storage bash tests/sgd_storage.sh
 run pins bash tests/pins.sh
 run prepare bash tests/prepare.sh
 run gog_language bash tests/gog_language.sh
 run core_interface bash tests/core_interface.sh
 run tag_off bash tests/tag_off.sh
 run position bash tests/position.sh
+run osd_lines bash tests/osd_lines.sh
 run gpu_trial bash tests/gpu_trial.sh
 run start_failed bash tests/start_failed.sh
 run shots bash tests/shots.sh
 run engine_db bash tests/engine_db.sh
+run self_update bash tests/self_update.sh
 run startup_line bash tests/startup_line.sh
 if [ -z "${STB:-}" ]; then
     pin=$(sed -n 's/^STB=\([0-9a-f]*\).*/\1/p' build.sh)

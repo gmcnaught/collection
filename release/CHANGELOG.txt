@@ -3,6 +3,28 @@ after an update and on its About page (ports/config/README.md, "What's new"). A 
 an ISO date and nothing else starts a release's entry, the newest first; the line right below it
 is the entry's title, then paragraphs and "- " items, in plain ASCII. Nothing above the first date is shown.
 
+2026-12-26
+A new core: games name their buttons, and the OSD turns with your screen
+
+- Pinedra GPU's core is now 1.7.0, with driver 0.5.86. Every game of the first core and Pinedra Collection itself run on it.
+- Games can name their buttons. MiSTer's button dialog (OSD, Define buttons) then asks for "Fire" and "Jump" instead of A and B. Cave Story is the first game that does. The buttons stay where they were, and a controller you set up before works as before.
+- MiSTer treats such a game's menu entry like an arcade core's. If your MiSTer.ini has a section [arcade], Pinedra Collection asks once whether it may add a few lines at the end of MiSTer.ini, so that these games keep the settings they have now. It shows the lines first. You can also do this later in Settings, General, Arcade settings.
+- If your screen stands on its side and MiSTer.ini has osd_rotate, MiSTer's OSD is now turned too, in Pinedra Collection and in the games of the first core. The games of the ES2 and SPEC VR2 cores follow later.
+- Marvel vs. Capcom 2 and Capcom vs. SNK 2 with direct_video in MiSTer.ini: the games no longer switch the HDMI output to a 1080p mode for their frame rates. A CRT behind a DAC lost its picture that way.
+- 480i and 576i with direct_video: the picture's last line is no longer missing in every other field.
+- For the people who port games: a game can now put its own entries into MiSTer's OSD, a coin or a switch for example, without its own build of MiSTer's main program. The core also has the Nintendo 64's three-point texture filter, by Turbochop, and blending with factors of its own for alpha. No game here uses these yet.
+
+2026-12-25
+Pinedra Collection tells you about new releases and can update itself
+
+- When a new release of Pinedra is out, Pinedra Collection now tells you when it starts and shows what the release brings. Update now downloads it and starts Pinedra Collection again. Later closes the notice, and it comes once for each release.
+- Until you update, an exclamation mark at the Settings tab reminds you, and Settings, Update has the same button.
+- It brings the same files as update_all, so you can use either.
+- If you installed Pinedra with the offline package and your MiSTer is online, you get the notice too. Update now then also adds Pinedra to update_all.
+- With Settings, General, Check for updates switched off, Pinedra Collection does not look for new releases.
+- You will see the notice for the first time with the next release, because this release is the one that brings it.
+- Thanks to Tourniquet for suggesting the notice and the update from inside Pinedra Collection.
+
 2026-12-25
 Fixes for Virtua Tennis 2 and Giga Wing 2
 

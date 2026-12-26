@@ -34,6 +34,41 @@ default, only once the game's demo data is installed or downloaded, or its full 
                                      is installed (the package's pinedra/timidity is there) and they
                                      are not: Pinedra Collection runs it, in sight, the first time a
                                      game with MIDI music is played or a MIDI tune in its Music Player
+    pinedra_engine.py check          is a newer release of Pinedra in update_all's database than the one
+                                     installed? "update RELEASE", then the top entry of that release's
+                                     changelog ("title TEXT", an "item TEXT" for each of its lines), or
+                                     "current". Three small downloads at most (the database, the release's
+                                     VERSIONS and its changelog), nothing written. Pinedra Collection runs it
+                                     in the background at its start. On a card whose Downloader files name
+                                     no database of Pinedra's (an offline install) "noentry" comes first, and
+                                     the question goes to Pinedra's public database (PUBLIC_DB)
+    pinedra_engine.py update         Pinedra updated from that database, as update_all would with this card's
+                                     filter: every file of the database that this card takes ("pinedra" and
+                                     the games the filter names) and that is not there as the database has
+                                     it. The files are compared first ("phase 1"), the ones that differ
+                                     downloaded beside the old ones and checked ("phase 2"), and only when
+                                     all of them are there put in place ("phase 3", the release's VERSIONS
+                                     last), so that an update cut short changes nothing or is taken up again
+                                     by the next one. A file the player keeps (overwrite false) is left, and
+                                     so is a file the new release no longer has (update_all removes those).
+                                     "updated FILES BYTES" before "ok"; "current" when the database's
+                                     release is not newer. SIGTERM ends it before phase 3 with nothing
+                                     changed ("stopped", exit status 0), and so does the end of the program
+                                     that started it (Pinedra Collection, whose core was taken away): nothing
+                                     is downloaded under a game. Phase 3 runs to its end. The lock
+                                     /tmp/pinedra_update.lock is held throughout: the daemon waits on it
+                                     before it starts a program
+    pinedra_engine.py update --entry DIR ...
+                                     the same on a card that has no entry of update_all's for Pinedra (check's
+                                     "noentry"): from Pinedra's public database, "pinedra" and the game
+                                     folders named. When the files are in place the entry is written, the
+                                     file Pinedra gives out for update_all with the filter line for these
+                                     folders (downloader_pinedra_gpu.ini in the card's top folder: "entry
+                                     FILE"), so that the card is one like any other from then on: the next
+                                     updates come from the entry's database, a game installed later too
+                                     (from_package), and update_all, where the player runs it, updates
+                                     Pinedra as well. Nothing is written when the update fails or is
+                                     stopped. On a card that has the entry: as update, the folders not read
     pinedra_engine.py filter DIR ... update_all's filter for Pinedra's database, in the file that names
                                      the database (downloader_pinedra_gpu.ini, or where the player put
                                      its section: db_home): "pinedra" (every file that is no
@@ -43,7 +78,7 @@ default, only once the game's demo data is installed or downloaded, or its full 
 Progress on stdout, one line each: "files DONE TOTAL BYTES_DONE BYTES_TOTAL", and before the first of them
 "read BYTES_DONE BYTES_TOTAL" while the package an offline install kept is read through; the end: "ok", or
 "error MESSAGE" and exit status 1. PND_FAT names another top folder (tests), PND_DB_URL another
-database.
+database, PND_DB_PUBLIC another public database, PND_UPDATE_LOCK another lock for the update.
 """
 import fcntl
 import hashlib
@@ -68,6 +103,10 @@ CACERT = os.path.join(FAT, "Scripts/.config/downloader/cacert.pem")
 if not os.path.exists(CACERT):
     CACERT = os.path.join(PND, "cacert.pem")
 SECTION = "pinedra_gpu"
+# Pinedra's public database, by the address the file Pinedra gives out for update_all names: a card without
+# that file (an offline install) asks it for a newer release, and an update there writes the file (write_entry)
+PUBLIC_DB = "https://raw.githubusercontent.com/pinedra-collection/db/main/pinedra_gpu.json.zip"
+ENTRY = "downloader_pinedra_gpu.ini"
 
 # The MIDI instruments: EAWPats 12, Eric A. Welsh's patch set for the Gravis UltraSound and
 # Timidity, the standard after the sets were compared side by side, fetched when a MIDI game is
@@ -132,19 +171,20 @@ def db_files():
     return [f for f in out if os.path.isfile(f)]
 
 
-def db_home():
+def db_home(with_filter=False):
     """(file, address) of Pinedra's database as the Downloader has it: the first of its ini files with a section
     [pinedra_gpu], which is the one it uses when the section is there twice. The file Pinedra gives out is
     downloader_pinedra_gpu.ini, but a player may have put the section into downloader.ini, or the file into the
     folder downloader/ or under another name: update_all then updates the card all the same, and until 0.46.2
     this program found no database there, so that a game's files came from an old offline package or not at
-    all. (None, None) without the section; the address is None for a section that names none."""
+    all. (None, None) without the section; the address is None for a section that names none. WITH_FILTER: the
+    section's filter line as a third value (None without one)."""
     for f in db_files():
         try:
             lines = open(f, encoding="utf-8", errors="replace").read().splitlines()
         except OSError:
             continue
-        sect, found, url = None, False, None
+        sect, found, url, flt = None, False, None, None
         for line in lines:
             t = line.strip()
             if t.startswith("[") and t.endswith("]"):
@@ -156,13 +196,24 @@ def db_home():
                 k, v = t.split("=", 1)
                 if k.strip().lower() == "db_url" and url is None:
                     url = v.strip()
+                if k.strip().lower() == "filter" and flt is None:
+                    flt = v.strip()
         if found:
-            return f, url or None
-    return None, None
+            return (f, url or None, flt) if with_filter else (f, url or None)
+    return (None, None, None) if with_filter else (None, None)
 
 
 def db_url():
     return os.environ.get("PND_DB_URL") or db_home()[1]
+
+
+def no_entry():
+    """none of the Downloader's ini files names Pinedra's database: an offline install, a card set up by hand"""
+    return not os.environ.get("PND_DB_URL") and db_home()[0] is None
+
+
+def public_db():
+    return os.environ.get("PND_DB_PUBLIC") or PUBLIC_DB
 
 
 def place(rel, data, keep):
@@ -270,15 +321,19 @@ def from_package(d, pkg):
     return True
 
 
-def from_database(d):
-    url = db_url()
+def read_db(why="no database: neither the offline package nor update_all's drop-in is there", url=None):
+    url = url or db_url()
     if not url:
-        fail("no database: neither the offline package nor update_all's drop-in is there")
+        fail(why)
     try:
         z = zipfile.ZipFile(io.BytesIO(fetch(url)))
-        db = json.loads(z.read(z.namelist()[0]))
+        return json.loads(z.read(z.namelist()[0]))
     except Exception as e:
         fail("the database could not be read (%s): is the MiSTer online?" % e)
+
+
+def from_database(d):
+    db = read_db()
     want = tag(d)
     # the game folder's files and those of the folders it shares (tagged with it too)
     mine = sorted((p, e) for p, e in db.get("files", {}).items() if p.startswith("pinedra/")
@@ -551,8 +606,9 @@ def prepare(d, what=None):
     """A game folder's own step once the game's files and its program are there: pinedra/DIR/prepare.sh, where the
     folder has one. It makes what the program reads from the player's files, which would otherwise be the game's
     first start's work, before any picture. Its first line is "expect N", the lines to come, and each line after
-    it counts as a step of the progress; when it ends with a status that is not 0, its last line is why. `what` is
-    the script's own argument: the one version of the game to make the files of, where it has more than one."""
+    it counts as a step of the progress. "repack N" in its place, or after those lines, starts a step of its own with N
+    lines to come: the game's own data made over (Virtua Fighter 4 FT's models). When it ends with a status that is
+    not 0, its last line is why. `what` is the script's own argument: the one version of the game to make the files of, where it has more than one."""
     hook = os.path.join(PND, d, "prepare.sh")
     if not os.path.exists(hook):
         return
@@ -561,13 +617,14 @@ def prepare(d, what=None):
     expect, seen, last = 0, 0, ""
     for line in p.stdout:
         line = line.rstrip()
-        if line.startswith("expect "):
+        if line.startswith(("expect ", "repack ")):
+            seen = 0
             try:
                 expect = int(line.split()[1])
             except (IndexError, ValueError):
                 expect = 0
             if expect:
-                say("phase", 4)                 # the game's files are made
+                say("phase", 5 if line.startswith("repack ") else 4)    # the game's files are made, or made over
                 say("files", 0, expect, 0, expect)
             continue
         if not line:
@@ -649,6 +706,301 @@ def write_filter(dirs):
     say("ok")
 
 
+def is_release(s):
+    """a release's name: its date and, for the day's later ones, a letter (20261207, 20261207d)"""
+    return (isinstance(s, str) and s.isascii() and len(s) in (8, 9) and s[:8].isdigit()
+            and (len(s) == 8 or s[8].islower()))
+
+
+def fetch_entry(e):
+    """a small file of the database, by its entry: as the database has it, or an exception"""
+    data = fetch(e["url"])
+    if len(data) != e.get("size") or hashlib.md5(data).hexdigest() != e.get("hash"):
+        raise ValueError("came different from the database's")
+    return data
+
+
+def newer_release(db):
+    """the release the database holds when it is newer than the one installed, else None. The names are
+    compared, not the files: a card ahead of the database (a test version) is not behind it. Where the installed
+    VERSIONS is the database's file, nothing is fetched."""
+    here = installed_release()
+    e = db.get("files", {}).get("pinedra/VERSIONS")
+    if not e or not is_release(here):
+        return None
+    try:
+        with open(os.path.join(PND, "VERSIONS"), "rb") as f:
+            if hashlib.md5(f.read()).hexdigest() == e.get("hash"):
+                return None
+    except OSError:
+        return None
+    try:
+        there = release_of(fetch_entry(e).decode("utf-8", "replace"))
+    except Exception as x:
+        fail("the database's release could not be read (%s)" % x)
+    return there if is_release(there) and there > here else None
+
+
+def changelog_top(text):
+    """(title, lines) of a changelog's newest entry: a line that is a date and nothing else starts an entry, the
+    line below it is its title, then its paragraphs and "- " items, to the next date"""
+    def date(l):
+        return len(l) == 10 and l[4] == l[7] == "-" and l.replace("-", "").isdigit()
+    lines = [l.strip() for l in text.splitlines()]
+    try:
+        i = next(k for k, l in enumerate(lines) if date(l))
+    except StopIteration:
+        return None, []
+    title, items = None, []
+    for l in lines[i + 1:]:
+        if date(l):
+            break
+        if not l:
+            continue
+        if title is None:
+            title = l
+        else:
+            items.append(l[2:].strip() if l.startswith("- ") else l)
+    return title, items
+
+
+def check():
+    url = None
+    if no_entry():
+        # an offline install: the public database tells it of a release all the same (update --entry)
+        say("noentry")
+        url = public_db()
+    db = read_db("no database: update_all's drop-in is not there", url)
+    rel = newer_release(db)
+    if not rel:
+        say("current")
+        return
+    say("update", rel)
+    # what it brings, for the notice: the top of its changelog. Without it the notice names the release alone
+    e = db.get("files", {}).get("pinedra/CHANGELOG.txt")
+    try:
+        title, items = changelog_top(fetch_entry(e).decode("ascii", "replace"))
+    except Exception:
+        return
+    if title:
+        say("title", " ".join(title.split()))
+        for it in items[:12]:
+            say("item", " ".join(it.split()))
+
+
+def taken(db, flt=None):
+    """the database's files this card takes, as the Downloader does: those tagged with a term of the section's
+    filter, which Pinedra Collection keeps ("pinedra" and the games that are installed), else of the database's
+    default filter. A term with '!' in front leaves its files out. Paths outside Pinedra's own are not taken.
+    FLT: the filter of a card that has no section yet (update --entry)."""
+    if flt is None:
+        flt = db_home(with_filter=True)[2]
+    if flt is None:
+        flt = os.environ.get("PND_DB_FILTER")           # (tests, with PND_DB_URL and no ini)
+    if flt is None:
+        flt = db.get("default_options", {}).get("filter", "pinedra")
+    yes = {tag(t) for t in flt.split() if not t.startswith("!")}
+    no = {tag(t[1:]) for t in flt.split() if t.startswith("!")}
+    out = []
+    for p, e in sorted(db.get("files", {}).items()):
+        parts = p.split("/")
+        if "" in parts or ".." in parts or "." in parts or not isinstance(e, dict):
+            continue
+        if not (parts[0] == "pinedra" and len(parts) > 1
+                or parts[0] == "Scripts" and len(parts) == 2 and parts[1].startswith("pinedra_")):
+            continue
+        tags = {tag(x) for x in e.get("tags", []) if isinstance(x, str)}
+        if tags & yes and not tags & no:
+            out.append((p, e))
+    return out
+
+
+def md5_of(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        for b in iter(lambda: f.read(1 << 20), b""):
+            h.update(b)
+    return h.hexdigest()
+
+
+def write_entry(url, dirs):
+    """update_all's entry for Pinedra, as the file Pinedra gives out for it and Pinedra Collection keeps it: the
+    section, the database's address and the filter line (write_filter), in downloader_pinedra_gpu.ini in the
+    card's top folder. A file of that name that has no such section (db_home found none) keeps its lines, the
+    section after them. The file's name."""
+    dst = os.path.join(FAT, ENTRY)
+    old = b""
+    if os.path.isfile(dst):
+        with open(dst, "rb") as f:
+            old = f.read()
+        if old and not old.endswith(b"\n"):
+            old += b"\n"
+    terms = "pinedra " + " ".join(sorted(set(tag(x) for x in dirs)))
+    text = "[%s]\ndb_url = %s\nfilter = %s\n" % (SECTION, url, terms.strip())
+    tmp = dst + ".new"
+    with open(tmp, "wb") as f:
+        f.write(old + text.encode("utf-8"))
+        f.flush()
+        os.fsync(f.fileno())
+    if os.path.exists(dst):                     # (a rename over a file leaks space on exFAT: place())
+        os.remove(dst)
+    os.rename(tmp, dst)
+    return ENTRY
+
+
+def update(entry=None):
+    """ENTRY: the game folders of a card that may have no entry of update_all's yet (update --entry), else None"""
+    lock = open(os.environ.get("PND_UPDATE_LOCK") or "/tmp/pinedra_update.lock", "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        fail("an update of Pinedra is running already")
+    make = entry is not None and no_entry()
+    public = public_db() if make else None
+    db = read_db("no database: update_all's drop-in is not there", public)
+    rel = newer_release(db)
+
+    def entry_now():
+        # the card one like any other from here on. Not written (a card that cannot be written to any more, say):
+        # the update stands, and the next one comes the same way
+        if make:
+            try:
+                say("entry", write_entry(public, entry))
+            except OSError as x:
+                say("entry-failed", x)
+
+    if not rel:
+        entry_now()
+        say("current")
+        say("ok")
+        return
+    staged = []                                 # (the file beside, its place)
+    state = {"can": True}                       # SIGTERM may end it: nothing is in place yet
+    parent = os.getppid()
+
+    def alone():
+        # the program that started this one has ended (Pinedra Collection without its core): not gone on with
+        if os.getppid() != parent:
+            raise Stopped()
+
+    def on_term(sig, frame):
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        if state["can"]:
+            raise Stopped()
+
+    def drop():
+        for tmp, dst in staged:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+
+    signal.signal(signal.SIGTERM, on_term)
+    try:
+        # 1. which files differ: the size first, then the MD5, as the database names them
+        say("phase", 1)
+        files, need = taken(db, "pinedra " + " ".join(entry) if make else None), []
+        whole, seen, said = sum(int(e.get("size", 0)) for p, e in files), 0, 0
+        for i, (p, e) in enumerate(files):
+            dst = os.path.join(FAT, p)
+            if os.path.exists(dst + ".update"):
+                os.remove(dst + ".update")      # (of an update that was cut short)
+            there = os.path.isfile(dst)
+            if not (there and e.get("overwrite") is False) and not (
+                    there and os.path.getsize(dst) == e.get("size") and md5_of(dst) == e.get("hash")):
+                need.append((p, e))
+            seen += int(e.get("size", 0))
+            if i % 8 == 7 or seen - said >= 4 << 20 or i + 1 == len(files):
+                said = seen
+                say("files", i + 1, len(files), seen, whole)     # (the bytes looked at: what takes the time)
+                alone()
+        total = sum(int(e.get("size", 0)) for p, e in need)
+        free = os.statvfs(FAT)
+        if free.f_bavail * free.f_frsize < total + (16 << 20):
+            fail("not enough room on the card: the update needs %d MB" % ((total >> 20) + 16))
+        # 2. the new files beside the old ones, each checked as it arrives
+        say("phase", 2)
+        say("files", 0, len(need), 0, total)
+        done = 0
+        for k, (p, e) in enumerate(need):
+            dst = os.path.join(FAT, p)
+            tmp = dst + ".update"
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            size, err = int(e.get("size", 0)), None
+            for attempt in range(3):
+                h, got, said = hashlib.md5(), 0, 0
+                try:
+                    staged.append((tmp, dst))
+                    url = e["url"]
+                    r = open(url[7:], "rb") if url.startswith("file://") else urllib.request.urlopen(
+                        url, timeout=60, context=context())
+                    with r, open(tmp, "wb") as f:
+                        while True:
+                            b = r.read(1 << 16)
+                            if not b:
+                                break
+                            f.write(b)
+                            h.update(b)
+                            got += len(b)
+                            if got > size:
+                                break           # more than the database names: not it
+                            if got - said >= 1 << 18:
+                                said = got
+                                say("files", k, len(need), done + got, total)
+                                alone()
+                    err = None if got == size and h.hexdigest() == e.get("hash") else "came different from the database's"
+                except Stopped:
+                    raise
+                except Exception as x:
+                    err = str(x) or type(x).__name__
+                if err is None:
+                    break
+                staged.pop()
+                try:
+                    os.remove(tmp)
+                except OSError:
+                    pass
+            if err is not None:
+                drop()
+                fail("the download of %s failed (%s): is the MiSTer online?" % (p, err))
+            done += size
+            say("files", k + 1, len(need), done, total)
+            alone()
+    except Stopped:
+        drop()
+        say("stopped")
+        sys.exit(0)
+    # 3. in place, all of them: from here it runs to its end. The release's name last: an update that was cut
+    # short still counts as the release before, and the next one takes it up
+    state["can"] = False
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    say("phase", 3)
+    last = ("pinedra/VERSION", "pinedra/VERSIONS")
+    order = sorted(staged, key=lambda t: (os.path.relpath(t[1], FAT) in last, t[1]))
+    for k, (tmp, dst) in enumerate(order):
+        try:
+            os.chmod(tmp, 0o755)
+            if os.path.exists(dst):             # (a rename over a file leaks space on exFAT: place())
+                os.remove(dst)
+            os.rename(tmp, dst)
+        except OSError as x:
+            # some files are the new release's, the name is still the old one's: the next update goes on from here
+            for t2, d2 in order[k:]:
+                try:
+                    os.remove(t2)
+                except OSError:
+                    pass
+            fail("putting %s in place failed (%s)" % (os.path.relpath(dst, FAT), x))
+        say("files", k + 1, len(order), k + 1, len(order))
+    entry_now()
+    os.sync()
+    # (the menu's shortcuts, which a release can bring a game: Pinedra Collection writes them at its start, and it
+    # starts again after an update)
+    say("updated", len(order), total)
+    say("release", rel)
+    say("ok")
+
+
 def main():
     if len(sys.argv) >= 3 and sys.argv[1] == "install":
         install(sys.argv[2])
@@ -670,6 +1022,13 @@ def main():
     elif len(sys.argv) == 2 and sys.argv[1] == "instruments":
         instruments()
         say("ok")
+    elif len(sys.argv) == 2 and sys.argv[1] == "check":
+        check()
+        say("ok")
+    elif len(sys.argv) == 2 and sys.argv[1] == "update":
+        update()
+    elif len(sys.argv) >= 3 and sys.argv[1] == "update" and sys.argv[2] == "--entry":
+        update(sys.argv[3:])
     elif len(sys.argv) >= 2 and sys.argv[1] == "filter":
         write_filter(sys.argv[2:])
     else:

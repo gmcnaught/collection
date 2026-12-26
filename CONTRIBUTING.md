@@ -106,7 +106,7 @@ Collection, and every game follows. The start script gets these settings by read
 - **The description** on the game's page says what the game is, who ported it, the controls a player has
   to know and the port's address. It is your work, and players should know whom to thank and where to ask.
 
-Two things are nice to have. A game without them is just as welcome:
+Four things are nice to have. A game without them is just as welcome:
 
 - **The game's settings in Pinedra Collection.** Many players sit on a sofa with a controller, and there
   the options are easy to find, on the game's page next to Resolution and Vertical sync. A row is an entry
@@ -118,6 +118,19 @@ Two things are nice to have. A game without them is just as welcome:
   work too, the table lists them. For a format of the game's own, tell us where the music is and how it is
   stored. If the files have no titles of their own (`track02`, a map's name), the pieces' real titles go
   into the titles' table in the same file, with a line that says where they come from.
+- **The game's own names for the buttons.** MiSTer's button dialog (OSD, Define buttons) asks every game
+  for A, B, X and Y, and the player has to find out which one is the kick. With a file `buttons.txt` in
+  the title's folder the dialog asks for "Light kick" instead. A line holds Pinedra's button and the
+  game's name for it, and `-` stands for a button the game doesn't use (`ports/README.md`, "The buttons'
+  names"). The buttons keep their places, so a controller that works today works the same with the names.
+  This is only for a game that gets its controller through Pinedra, from the driver's SDL or the core's
+  input ring. A program that reads the controllers from Linux itself never sees what that dialog maps, and
+  names there would promise something that doesn't happen.
+- **The game's own lines in MiSTer's OSD.** A coin, a service button or a switch the player wants during
+  the game can stand in the OSD, under Quit to Pinedra Collection. A file `osd.txt` in the title's folder
+  lists them, a line each, and the game reads the choices from its environment or asks the driver while
+  it runs (`ports/README.md`, "A title's own lines in the OSD"). MiSTer's standard main program shows
+  them, so a port needs no main program of its own for it.
 
 ### Where a game's files go
 

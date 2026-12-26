@@ -52,12 +52,13 @@ folder for the game (`crazytaxi/README.md` describes the pattern).
 | [Giga Wing 2](gigawing2/) (`gigawing2`) | `gigawing2` | Tourniquet's port of the arcade game for the SPEC VR2 core, its release (SHA-256 in `build.sh`) | your copy: the arcade's ROM set (MAME's `gwing2.zip`) |
 | [Chaos Field](chaosfield/) (`chaosfield`) | `chaosfield` | hust's port for the SPEC VR2 core, its release (`VERSION`, SHA-256 in `build.sh`) | your copy: the arcade's GD-ROM (MAME's `cfield` set) |
 | [Virtua Tennis 2](virtuatennis2/) (`virtuatennis2`) | `virtuatennis2` | Tourniquet's port of the arcade game for the SPEC VR2 core, its release (`VERSION`, SHA-256 in `build.sh`) | your copy: the arcade's GD-ROM (MAME's `vtennis2` set) |
+| [Virtua Fighter 4 - Final Tuned (Pinedra Edition)](virtuafighter4/) (`virtuafighter4`) | `virtuafighter4` | Tourniquet's port of the arcade game for the SPEC VR2 core, its release (`VERSION`, SHA-256 in `build.sh`) | your copy: the arcade's GD-ROM (MAME's `vf4tuned` set) |
 | [Border Down](borderdown/) (`borderdown`) | `borderdown` | hust's port for the SPEC VR2 core, its release (`VERSION`, SHA-256 in `build.sh`) | your copy: the arcade's GD-ROM (MAME's `bdrdown` set) |
 | [Zero Gunner 2](zerogunner2/) (`zerogunner2`) | `zerogunner2` | Tourniquet's port of the arcade game for the SPEC VR2 core, its release (SHA-256 in `build.sh`) | your copy: the arcade's ROM set (MAME's `zerogu2.zip`) |
 | [KOF Neowave](kofneowave/) (`kofneowave`) | `kofneowave` | Tourniquet's port of the arcade game for the SPEC VR2 core, its release (SHA-256 in `build.sh`) | your copy: the arcade's ROM set (MAME's `kofnw.zip`) |
 
 The music player's visualizer is in `projectm` (projectM 2.2.1, `v2.2.1`). The core that Crazy Taxi's two versions,
-Giga Wing 2, Chaos Field, Border Down, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Power Stone 2, Ikaruga and Under Defeat run on is in [`vr2core`](vr2core/) (the Pinedra SPEC VR2 core, its release pinned by SHA-256).
+Giga Wing 2, Chaos Field, Border Down, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT, Power Stone 2, Ikaruga and Under Defeat run on is in [`vr2core`](vr2core/) (the Pinedra SPEC VR2 core, its release pinned by SHA-256).
 Maldita Castilla's and Donut Dodo's is in [`es2core`](es2core/) (Pinedra GPU with the OpenGL ES 2 profile and its driver, pinned the same way).
 
 A title on a core other than the shared one: [`CORES.md`](CORES.md) says how Pinedra Collection handles the
@@ -74,5 +75,115 @@ this repository or in Pinedra GPU's package.
 | `build.sh WORKDIR` | The upstream at its pin, the patches, the build; out: `WORKDIR/<title>-mister/` |
 | `*.patch` | Our changes to the upstream, under the upstream's licence |
 | `run.sh` | The start script on the MiSTer (the data's folder, the settings, the pad's keys) |
+| `buttons.txt` | Optional: the game's own names for the pad's buttons in MiSTer's button dialog (below) |
+| `osd.txt` | Optional: the game's own lines in MiSTer's OSD (below) |
 | `VERSION` | The port's own version, which Pinedra Collection shows and compares for its updates |
 | `README.md` | What the port changes and why |
+
+## The buttons' names
+
+A title may name the pad's buttons as the game uses them. MiSTer's button dialog (OSD, Define buttons) then
+asks for those names in place of A, B, X and Y. The file is `buttons.txt` in the title's folder, and
+`build.sh` puts it into the package beside `run.sh`. Cave Story's:
+
+```
+# Pinedra's button, then the game's name for it
+A       Fire
+B       Jump
+X       Map
+Y       Inventory
+L       Previous weapon
+R       Next weapon
+Select  Enter
+Start   Menu
+L2      -
+R2      -
+L3      -
+R3      -
+```
+
+- The buttons on the left are Pinedra's twelve: A, B, X, Y, L, R, Select, Start, L2, R2, L3 and R3. They are
+  the buttons a game gets from the driver's SDL or from the core's input ring, under the same names.
+- A name has up to 20 characters. Letters, digits, spaces and plain punctuation are fine. The characters
+  `, " < > & | ;` are not.
+- `-` is for a button the game doesn't use. The dialog skips it.
+- A button without a line keeps its standard name.
+- A line that starts with `#` is a comment.
+- A file with a mistake is left out as a whole, and the daemon's log says which line is wrong. The title
+  then has the standard names.
+
+The buttons keep their places. MiSTer maps each named button to the controller's button of its standard
+name, as it does without the file, and a controller map a player saved before stays valid.
+
+What Pinedra Collection does with the file: the title's entry in the MiSTer menu becomes an entry of the
+arcade kind, `Name.mra` in place of the shortcut `Name.mgl`, because that is the kind MiSTer takes button
+names from. It starts the game the same way. MiSTer looks for such an entry's core in a folder `cores`
+beside it, so Pinedra Collection keeps a copy of the core there. MiSTer also reads the section `[arcade]`
+of `MiSTer.ini` for such an entry. A player who has that section is asked once whether Pinedra Collection
+may add lines to `MiSTer.ini` that keep the title's settings as they are (`ports/config/README.md`).
+
+Where it does not apply:
+
+- A game that reads the controllers from Linux itself. The dialog's mapping does not reach such a game, so
+  its buttons must not be named there.
+- A port with its own MiSTer main program. Its shortcut stays as it is.
+- A menu folder that the player put inside another of the menu's folders (Settings, General, Menu folder).
+  MiSTer would look for the core in that other folder, so these titles keep their shortcuts and the
+  standard names there.
+
+## A title's own lines in the OSD
+
+A title may put lines of its own into MiSTer's OSD: options the player can change while the game runs,
+actions such as Insert coin, and pages of its own. They stand under Quit to Pinedra Collection. MiSTer's
+standard main program shows them, so a port needs no main program of its own for an OSD entry. The file is
+`osd.txt` in the title's folder, and `build.sh` puts it into the package beside `run.sh`. An example:
+
+```
+# name = what the OSD shows
+detail = Detail: Low, Medium, High
+music  = Music: On, Off
+coin   = Insert coin
+-
+[Sound]
+reverb = Reverb: Off, Room, Hall, Cave
+```
+
+- `name = Label: Choice, Choice` is an option. The first choice is the one a new player has.
+- `name = Label` without a colon is an action. Choosing it closes the OSD and tells the game once.
+- `[Name]` starts a page. The lines after it are on that page, and the OSD shows the page as an entry.
+  Up to eight pages.
+- `-` is an empty line between entries, and a line that starts with `#` is a comment.
+- A name has letters, digits and `_`. A label and its longest choice have 26 characters together, an
+  action's text has 27.
+- The options and actions of one title share 38 bits: an option with two choices takes one, one with up to
+  four takes two, and an action takes one. The lines of one title have room for about 780 characters of the
+  menu's text, which is every label and choice with a few characters around each.
+- Add new lines at the end of the file. A line keeps its bits by its place in the file, so the choices
+  players saved keep their meaning.
+
+How the game gets the choices:
+
+- **At its start.** The start script has a variable for every option in its environment,
+  `PND_OSD_<NAME>` with the choice's number from 0: `PND_OSD_DETAIL=2` for High in the example. A script
+  reads it as `${PND_OSD_DETAIL:-0}`, because on a core that shows no such lines the variable is 0 or
+  missing, and the game then runs as it does for a new player.
+- **While it runs.** A program that draws through Pinedra's GL driver asks the driver:
+  `pnd_gl_osd_value("detail")` gives the choice's number as it is now, and `pnd_gl_osd_pressed("coin")`
+  gives 1 once after the player chose the action. Both give -1 while there are no lines, on an older core
+  for one. They are in the Pinedra SDK's `pinedra.h`, from driver 0.5.86 on. A program without the driver
+  can run `python3 /media/fat/pinedra/pinedra_osd.py wait osd.txt`, which waits for the next change and
+  prints it.
+
+The choices are kept the way MiSTer keeps a core's options: the player picks Save settings in the OSD, and
+MiSTer has them back at the game's next start. They are saved under the title's name, so each title has
+its own.
+
+What to put there, and what not: the OSD suits a switch the player wants during the game, a coin, a
+service button, a cheat, a difficulty that applies at once. A setting that only counts at the start
+belongs on the game's page in Pinedra Collection, where the player finds it with the controller before
+the game runs. The display settings stay in Pinedra Collection's Settings for every title.
+
+A file with a mistake is left out as a whole, and the daemon's log says which line is wrong. The title then
+starts without lines of its own. The lines need a core that takes them (Pinedra GPU's core 1.7.0 or
+later, a core's interface level 22). On an older core the title runs with every option at its first choice.
+Not for a port with its own MiSTer main program: its program is not started by the daemon.

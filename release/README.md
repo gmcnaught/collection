@@ -45,6 +45,8 @@ This release has:
   game's own program, drawn by the Pinedra SPEC VR2 core)
 - Virtua Tennis 2 (Tourniquet's port: the arcade game's own program, drawn
   by the Pinedra SPEC VR2 core)
+- Virtua Fighter 4 - Final Tuned (Pinedra Edition) (Tourniquet's
+  port: the arcade game's own program, drawn by the Pinedra SPEC VR2 core)
 - Chaos Field (hust's port: the arcade game's own program, drawn by the
   Pinedra SPEC VR2 core)
 - Border Down (hust's port: the arcade game's own program, drawn by the
@@ -74,7 +76,10 @@ Pinedra Collection downloads the Quake, Doom, Heretic and Duke Nukem 3D
 shareware episodes and the Quake III Arena demo for you ("Get the demo"), and
 Cave Story, Tyrian and Maldita Castilla, which are freeware, whole ("Get the
 game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights and Super
-Geometry Dust.
+Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
+and in-game settings with the game. **Delete** removes them too. To keep them, use the
+[standalone uninstall script](https://github.com/Turbochop/super-geometry-dust-pinedra/releases/latest/download/uninstall_super_geometry_dust.sh)
+from the port's release instead.
 More games are coming in later releases.
 
 This is a beta: please report anything that breaks (see "When something goes
@@ -336,6 +341,16 @@ Processor clock at 1000 MHz (Settings, General) for 60 frames a second. To
 leave, open the OSD and choose Quit to Pinedra Collection. Tourniquet's port:
 https://gitlab.com/DecompRecomp/vtennis2-recomp
 
+Virtua Fighter 4 - Final Tuned (Pinedra Edition): Sega's 2004 fighting game for
+the NAOMI 2 board, the last version of Virtua Fighter 4. Originally decompiled
+by djanice1980
+(https://github.com/djanice1980/VF4-Final-Tuned-Rev-B-Decomp-Source). Optimised
+for the DE10-Nano and the Pinedra SPEC VR2 core. This was achieved by having a
+locked 30fps mode, carefully reducing the detail of the character models,
+scenes, lighting and deformation (snow, sand) to fit a strict polygon budget.
+See https://gitlab.com/DecompRecomp/vf4ft-recomp. The install process will take
+a few minutes. It needs the Processor clock at 1000 MHz (Settings, General).
+
 Chaos Field is hust's port of MileStone's arcade game, on the same core. It
 needs the arcade's GD-ROM as MAME's cfield set has it: `gdl-0025.chd` and
 `cfield.zip`, both. Its program is downloaded when you install the game, so
@@ -431,8 +446,8 @@ music: it needs Ikaruga 0.2.2 or later). Ikaruga, Under Defeat and Cave Story
 unpack their files at the game's first start, so start the game once to see its
 music here. Crazy Taxi's music is the Dreamcast version's. Some games keep their
 music in a form the Music Player cannot read: Pilotwings 64, Animal Crossing,
-Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Donut Dodo and the
-arcade version of Crazy Taxi.
+Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT,
+Donut Dodo and the arcade version of Crazy Taxi.
 
 Pinedra Collection's Settings, General, Processor clock sets how fast the
 MiSTer's processor runs while Pinedra's games run: 800 MHz as it comes, 1000
@@ -503,6 +518,15 @@ Changing the signal asks whether your screen shows it and switches back by
 itself after 12 seconds if you don't confirm. The OSD (F12 or the menu
 button) still has MiSTer's own settings for each game, such as the scaler
 and the volume.
+
+Some games name their buttons in MiSTer's button dialog (OSD, Define
+buttons): Cave Story asks for "Fire" and "Jump" in place of A and B. The
+buttons are where they were, and a controller you set up before works as
+before. MiSTer treats these games' menu entries like an arcade core's. If
+your MiSTer.ini has a section `[arcade]`, Pinedra Collection asks once
+whether it may add a few lines at the end of MiSTer.ini, so that these
+games keep the settings they have now. It shows the lines first. You can
+also do this later in Settings, General, Arcade settings.
 
 Quake II controls: WASD and mouse (space jumps, C crouches, the wheel
 switches weapons), or the arrows like the original. On a controller the left
@@ -609,7 +633,12 @@ in `MiSTer.ini`, the setting that turns MiSTer's own menu: 1 is CW and 2 is
 CCW. The resolutions stay the same, 640 × 480 on a 15 kHz CRT included, and
 the CRT picture's position on the same page then moves the picture the way
 you see it. Games are not turned, so this is for a cabinet with games made
-for such a screen. The OSD in Pinedra's games is not turned either.
+for such a screen.
+
+MiSTer's OSD is turned with `osd_rotate` too, so it stands upright on such
+a screen: in Pinedra Collection and in the games drawn by Pinedra GPU's
+first core. In the games of the Pinedra ES2 and Pinedra SPEC VR2 cores the
+OSD is not turned yet.
 
 ## When something goes wrong
 
@@ -644,6 +673,23 @@ update_all fetches every new version, nothing else to do. With the offline
 package: install the new package the same way. Settings, saves and game
 files stay. Files from the previous version that the new one no longer has
 get removed.
+
+Pinedra Collection also tells you when a new release is out. When it starts
+it looks at the update database, and if there is a newer release than yours
+a notice says so and shows what the release brings. **Update now** downloads
+the new files and starts Pinedra Collection again. **Later** closes the
+notice, which comes once for each release. After that an exclamation mark
+at the Settings tab reminds you, and Settings, Update has the same button.
+This updates Pinedra the way update_all does, and nothing else on the
+MiSTer, so you can use either. With Settings, General, Check for updates
+off, Pinedra Collection does not look and shows no notice.
+
+A MiSTer set up with the offline package gets the notice too when it is
+online. There **Update now** also adds Pinedra to update_all: it puts
+`downloader_pinedra_gpu.ini` into the card's top folder, so later updates
+come the same way, and update_all keeps Pinedra up to date as well if you
+run it. **Later** leaves the MiSTer as it is, and the next offline package
+installs as before.
 
 Some games get their program from their own project (Crazy Taxi and Giga
 Wing 2, for example). After an update, Pinedra Collection downloads their

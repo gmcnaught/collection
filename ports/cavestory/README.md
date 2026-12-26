@@ -74,3 +74,6 @@ function (`PND_PAD_KEYS`).
 | Start | the menu (Escape) |
 | Select | Enter |
 | D-pad, left stick | move, look up and down, the menus |
+
+MiSTer's button dialog (OSD, Define buttons) asks for these functions by name, "Fire" and "Jump" in place
+of A and B (0.1.3: `buttons.txt`, see `ports/README.md`). The buttons are where they were.

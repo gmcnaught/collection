@@ -99,6 +99,7 @@
 #include "season.h"
 #include "ui.h"
 #include "clock.h"
+#include "padnames.h"
 
 static const char *root = "/media/fat/pinedra";
 
@@ -281,6 +282,12 @@ static const game GAMES[] = {
     { "virtuatennis2", "Virtua Tennis 2", "virtuatennis2", "run", "port/vt2", "Tourniquet's port for the SPEC VR2 core",
       { "vt2.dec", "gds-0015a.chd" }, { "Arcade (NAOMI)", "Arcade (NAOMI)" }, "",
       "gds-0015a.chd and vtennis2.zip, as MAME names them", NULL, NULL },
+    /* Sega's Virtua Fighter 4: Final Tuned (NAOMI 2 GD-ROM, 2004), Tourniquet's port too, laid out as Virtua Tennis 2.
+     * The folder's prepare.sh makes the game's image and, from it, the models with fewer triangles (Detail). Its package
+     * brings a MiSTer main for the game's options on the OSD (osd_main). No colon in the name: it is a file's too */
+    { "virtuafighter4", "Virtua Fighter 4 FT (Pinedra Edition)", "virtuafighter4", "run", "port/vf4", "Tourniquet's re-spin of djanice1980's decompilation project for the SPEC VR2 core",
+      { "vf41_s.dec", "gds-0036f.chd" }, { "Arcade (NAOMI 2)", "Arcade (NAOMI 2)" }, "",
+      "gds-0036f.chd and vf4tuned.zip, as MAME names them", NULL, NULL },
     /* Capcom's Power Stone 2 (Dreamcast, 2000), kimchiman52's port for the SPEC VR2 core, laid out as Chaos Field: the
      * package's folder holds the start script and the pin of the port's release (source.txt, "URL SHA256 SIZE
      * unpack"), pinedra_engine.py fetches the program and unpacks it beside, the player's disc image goes into disc/
@@ -314,6 +321,8 @@ static const struct { const char *id, *core; } CORE_NAMES[] = {
     /* hust's Ikaruga: the setname its setup's MiSTer.ini section has for its program on the SPEC VR2 core (from its
      * 0.5; "Ikaruga Pinedra" is its program on Pinedra GPU, which its own entry under _Other still starts) */
     { "ikaruga", "Ikaruga VR2" },
+    /* the title is longer than the name MiSTer keeps for a core */
+    { "virtuafighter4", "p_Virtua Fighter 4 FT" },
     /* hust's Under Defeat: the same, its setup's [Under Defeat VR2] (from its 0.4) */
     { "underdefeat", "Under Defeat VR2" },
     /* kimchiman52's ports: their shortcuts' setname, as their setups' MiSTer.ini sections name them */
@@ -348,6 +357,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "maldita", ES2_CORE },
     { "donutdodo", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
+    { "virtuafighter4", VR2_CORE },
 #ifdef PND_OVERLAY
 #include "overlay/config_core_files.inc"
 #endif
@@ -680,7 +690,6 @@ static void games_scan(void)
             if (gs[i].installed && gs[i].data >= 0 && gs[i].hver[0] && gs[i].pver[0] &&
                 ver_cmp(gs[i].hver, gs[i].pver) < 0)
                 gs[i].installed = 0;
-            ggone[i] = 0;
         }
         atomic_store(&gs[i].bytes, -1);
         size_scan(i);
@@ -960,11 +969,11 @@ static int ia_dir(const char *dir) { return !strcmp(dir, "ikaruga") || !strcmp(d
 /* a port its author releases with his own setup, which Pinedra Collection runs (0.29.0: Turbochop's Super
  * Geometry Dust): the package names his release (DIR/source.txt: "URL SHA256 SIZE SETUP FATVAR"), Get the
  * game downloads it from his GitHub and runs SETUP out of it (ext_setup), which installs the game into
- * games/pinedra/DIR on the SD card (his paths: no Move, no Delete); the package's run.sh starts it there */
+ * the selected games/pinedra/DIR. Move and Delete treat it as one game folder. */
 static int ext_dir(const char *dir) { return !strcmp(dir, "super-geometry-dust"); }
 static int ext_game(int g) { return ext_dir(GAMES[g].dir); }
-/* gibletto's ports and these: their files stay where their author's setup put them */
-static int no_move(int g) { return main_game(g) || ext_game(g); }
+/* Ports with their own MiSTer main still have fixed install paths. */
+static int no_move(int g) { return main_game(g); }
 
 /* a game's versions, as his shortcuts name them to his main (<file path>: --arcade, --dc), and the
  * files that tell each is there, in a folder below games/DIR, as his launchers look for them
@@ -1155,8 +1164,13 @@ static const char *data_path(const char *dir)
     char key[64];
     int best = -1, rank = 0;
     if (ext_dir(dir)) {
-        snprintf(p, sizeof p, "%s/games/pinedra/%s", fat_base(), dir);    /* (his setup's place) */
-        return p;
+        /* Earlier releases always installed here, without a paths.cfg line.
+         * Keep finding those installs if the default games drive changed. */
+        char exe[700];
+        snprintf(p, sizeof p, "%s/games/pinedra/%s", fat_base(), dir);
+        snprintf(exe, sizeof exe, "%s/SuperGeometryDust-pinedra", p);
+        if (access(exe, F_OK) == 0)
+            return p;
     }
     if (main_dir(dir)) {
         /* gibletto's ports: games/DIR (not games/pinedra/DIR) on the first drive that holds a version's
@@ -1594,6 +1608,10 @@ static int copy_file(const char *p, const char *to, const struct stat *st)
         atomic_fetch_add(&mv.done, (long long)k);
     }
     ok = !ferror(in) && ok;
+    /* This author's game folder includes its own launcher and program.
+     * A cross-drive copy made with fopen loses their execute bits. */
+    if (ok && ext_dir(mv.dir) && (st->st_mode & 0111) && access(to, X_OK) != 0)
+        ok = fchmod(fileno(out), st->st_mode & 0777) == 0;
     fclose(in);
     ok = fclose(out) == 0 && ok;
     if (!ok) {
@@ -2077,6 +2095,34 @@ static void pin_remove(const char *dir)
     unlink(p);
 }
 
+/* The standalone installer also creates two shortcuts outside the game folder.
+ * Leave edited copies alone. Collection's own menu is handled by cores_sync. */
+static void ext_shortcuts_remove(void)
+{
+    static const struct { const char *name, *contents; } entries[] = {
+        { "pinedra/cores.d/super-geometry-dust.txt",
+          "p_Super Geometry Dust|games/pinedra/super-geometry-dust/run.sh\n" },
+        { "_Other/Super Geometry Dust (Pinedra).mgl",
+          "<mistergamedescription>\n  <rbf>pinedra/config/Pinedra Collection</rbf>\n"
+          "  <setname same_dir=\"1\">p_Super Geometry Dust</setname>\n</mistergamedescription>\n" }
+    };
+    for (size_t i = 0; i < sizeof entries / sizeof entries[0]; i++) {
+        char path[1300], buf[256];
+        struct stat st;
+        snprintf(path, sizeof path, "%s/%s", fat_base(), entries[i].name);
+        if (lstat(path, &st) || !S_ISREG(st.st_mode))
+            continue;
+        FILE *f = fopen(path, "rb");
+        if (f) {
+            size_t n = fread(buf, 1, sizeof buf, f);
+            int match = !ferror(f) && n == strlen(entries[i].contents) && !memcmp(buf, entries[i].contents, n);
+            fclose(f);
+            if (match)
+                unlink(path);
+        }
+    }
+}
+
 /* counting (ARG 0), then, once the player said so, deleting (1) */
 static void *del_thread(void *arg)
 {
@@ -2110,6 +2156,8 @@ static void *del_thread(void *arg)
             paths_put(del.key, NULL);
         if (!strncmp(del.key, "data.", 5))
             pin_remove(del.key + 5);    /* and the program its own repository gave (0.44.0) */
+        if (!strcmp(del.key, "data.super-geometry-dust"))
+            ext_shortcuts_remove();
     }
     atomic_store(&del.state, 4);
     return NULL;
@@ -2475,6 +2523,152 @@ static void names_settle(void)
     }
 }
 
+/* ---- a title's own names for the pad's buttons (0.54.0: padnames.h) ----------------------------------
+ * A title with a file buttons.txt in its folder gets an entry of the arcade kind in the menu folder, NAME.mra, in
+ * place of the shortcut NAME.mgl: MiSTer's main program takes the names of its "Define buttons" dialog from such
+ * an entry, and it loads the entry's core from the folder "cores" in Pinedra's menu folder, where a copy of the
+ * core's file is kept for it (the menu does not list that folder: its name has no '_'). The entry starts the
+ * game as the shortcut does, by its <setname>. Not for a port with its own MiSTer main (its shortcut carries a
+ * file), and not while the menu folder is inside another of the menu's folders: main would then look for the
+ * core in that folder's "cores", which is not Pinedra's to write to. Such a title keeps its shortcut and the
+ * buttons' standard names */
+#define MRA_CORES "cores"
+/* (and MiSTer.ini, which such an entry makes main read another section of: arc_check, with the notices) */
+static int arc_lines;                   /* the settings lines MiSTer.ini wants and has not; 0: none */
+static int arc_due;                     /* the menu's entries changed: MiSTer.ini is looked at again */
+static void arc_open(void);
+
+/* the menu folder is where main looks for an entry's core from */
+static int mra_place(void)
+{
+    char e[1400], c[1400], w[1400];
+    snprintf(e, sizeof e, "%.1300s/x.mra", menu_dir());
+    pad_cores_dir(e, fat_base(), c, sizeof c);
+    snprintf(w, sizeof w, "%.1300s/" MRA_CORES, menu_dir());
+    return !strcmp(c, w);
+}
+
+/* game G's names from its buttons.txt: 1 with them in P. A file with a fault counts as none, said once */
+static int btn_names(int g, pad_names *p)
+{
+    static unsigned char said[512];
+    char f[1400], text[4096], err[160];
+    snprintf(f, sizeof f, "%.900s/%s/buttons.txt", root, GAMES[g].dir);
+    FILE *in = fopen(f, "r");
+    if (!in)
+        return 0;
+    size_t k = fread(text, 1, sizeof text - 1, in);
+    fclose(in);
+    text[k] = 0;
+    if (pad_parse(text, p, err, sizeof err) == 0)
+        return 1;
+    if (g < (int)sizeof said && !said[g]) {
+        said[g] = 1;
+        printf("%s: %s (the buttons keep their standard names)\n", f, err);
+    }
+    return 0;
+}
+
+/* game G gets an entry of the arcade kind: its names in P */
+static int mra_game(int g, pad_names *p) { return !main_game(g) && mra_place() && btn_names(g, p); }
+
+/* game G's entry in the menu folder as it is there, of either kind: its path in P, 0 without one */
+static int entry_there(int g, char *p, size_t n)
+{
+    snprintf(p, n, "%s/%s.mra", menu_dir(), GAMES[g].name);
+    if (access(p, F_OK) == 0)
+        return 1;
+    snprintf(p, n, "%s/%s.mgl", menu_dir(), GAMES[g].name);
+    return access(p, F_OK) == 0;
+}
+
+/* a core's file (below root, without .rbf: mgl_core) without its folder: the name main looks an entry's core up by */
+static const char *mra_rbf(const char *core)
+{
+    const char *s = strrchr(core, '/');
+    return s ? s + 1 : core;
+}
+
+/* 1 when the file P holds exactly TEXT */
+static int text_is(const char *p, const char *text)
+{
+    char buf[4096];
+    FILE *f = fopen(p, "r");
+    if (!f)
+        return 0;
+    size_t k = fread(buf, 1, sizeof buf - 1, f);
+    fclose(f);
+    buf[k] = 0;
+    return !strcmp(buf, text);
+}
+
+static int text_put(const char *p, const char *text)
+{
+    FILE *f = fopen(p, "w");
+    if (!f)
+        return -1;
+    int ok = fputs(text, f) >= 0;
+    if (fclose(f) != 0 || !ok) {
+        unlink(p);
+        return -1;
+    }
+    return 0;
+}
+
+/* the copy of the core CORE for the entries, cores/NAME.rbf in the menu folder: made when it is missing or is
+ * not the file of Pinedra's folder any more (another size or time: an update's new core). 0 when it is there */
+static int mra_core_copy(const char *core)
+{
+    char src[1400], dir[1400], to[1700], tmp[1700];
+    struct stat a, b;
+    snprintf(src, sizeof src, "%.1000s/%s.rbf", root, core);
+    snprintf(dir, sizeof dir, "%.1300s/" MRA_CORES, menu_dir());
+    snprintf(to, sizeof to, "%s/%s.rbf", dir, mra_rbf(core));
+    if (stat(src, &a) != 0)
+        return -1;
+    if (stat(to, &b) == 0 && a.st_size == b.st_size && llabs((long long)a.st_mtime - (long long)b.st_mtime) <= 2)
+        return 0;
+    mkdir(dir, 0755);
+    snprintf(tmp, sizeof tmp, "%s/%s.new", dir, mra_rbf(core));
+    if (!cfg_copy(src, tmp))
+        return -1;
+    struct timespec ts[2] = { a.st_atim, a.st_mtim };
+    utimensat(AT_FDCWD, tmp, ts, 0);
+    if (rename(tmp, to) != 0) {
+        unlink(tmp);
+        return -1;
+    }
+    printf("For the entries with their own button names: %s\n", to);
+    return 0;
+}
+
+/* the copies in the menu folder MENU that no entry needs (NEED: the NN core names that stay) go, and the folder
+ * with the last. Pinedra's cores alone, by their names */
+static void mra_cores_tidy(const char *menu, const char *need[], int nn)
+{
+    char dir[1400];
+    snprintf(dir, sizeof dir, "%.1300s/" MRA_CORES, menu);
+    DIR *d = opendir(dir);
+    struct dirent *e;
+    while (d && (e = readdir(d))) {
+        size_t l = strlen(e->d_name);
+        if (l < 5 || strncmp(e->d_name, "Pinedra ", 8))
+            continue;
+        const char *ext = e->d_name + l - 4;
+        int keep = 0;
+        for (int i = 0; i < nn && !strcmp(ext, ".rbf"); i++)
+            keep |= strlen(need[i]) == l - 4 && !strncmp(need[i], e->d_name, l - 4);
+        if (keep || (strcmp(ext, ".rbf") && strcmp(ext, ".new")))
+            continue;
+        char f[1700];
+        snprintf(f, sizeof f, "%s/%.255s", dir, e->d_name);
+        unlink(f);
+    }
+    if (d)
+        closedir(d);
+    rmdir(dir);                         /* (when nothing is left in it) */
+}
+
 /* the shortcuts written or removed; MSG: what changed last */
 /* Pinedra's shortcuts out of a menu folder FROM, which goes when nothing else is left in it */
 static void menu_clear(const char *from)
@@ -2487,7 +2681,10 @@ static void menu_clear(const char *from)
     for (int g = 0; g < NGAMES; g++) {
         snprintf(p, sizeof p, "%s/%s.mgl", from, GAMES[g].name);
         unlink(p);
+        snprintf(p, sizeof p, "%s/%s.mra", from, GAMES[g].name);
+        unlink(p);
     }
+    mra_cores_tidy(from, NULL, 0);
     rmdir(from);
 }
 
@@ -2543,12 +2740,54 @@ static int cores_sync(char *msg, size_t n)
         if (access(cmgl, F_OK) != 0 && mgl_write(cmgl, NULL) == 0)
             printf("In MiSTer's menu now: %s\n", CONFIG_CORE);
     }
-    int shared = shared_core();
+    int shared = shared_core(), nneed = 0;
+    const char *need[8];                /* the cores the entries of the arcade kind load: their copies stay */
     for (int g = 0; g < NGAMES; g++) {
-        char mgl[1100];
+        char mgl[1100], mra[1100], text[2048];
         snprintf(mgl, sizeof mgl, "%s/%s.mgl", menu_dir(), GAMES[g].name);
+        snprintf(mra, sizeof mra, "%s/%s.mra", menu_dir(), GAMES[g].name);
         int have = access(mgl, F_OK) == 0, want = ready(g) && (core_file_of(g) ? core_there(g) : shared);
+        int have_mra = access(mra, F_OK) == 0;
         const char *fp = main_path(g);
+        /* a title with its own button names: the entry of the arcade kind, the shortcut's place taken. Without
+         * the core's copy (no room on the card) or the entry, the shortcut as before */
+        pad_names pn;
+        const char *core = mgl_core(core_of(g));
+        if (want && mra_game(g, &pn) && pad_mra(text, sizeof text, mra_rbf(core), core_of(g), &pn) > 0 &&
+            mra_core_copy(core) == 0 && (text_is(mra, text) || text_put(mra, text) == 0)) {
+            int k = 0;
+            while (k < nneed && strcmp(need[k], mra_rbf(core)))
+                k++;
+            if (k == nneed && nneed < (int)(sizeof need / sizeof need[0]))
+                need[nneed++] = mra_rbf(core);
+            if (have)
+                unlink(mgl);
+            if (!have && !have_mra) {
+                snprintf(msg, n, "In MiSTer's menu now: %s", GAMES[g].name);
+                printf("%s\n", msg);
+                changed++;
+            } else if (!have_mra)
+                printf("With its own button names in MiSTer's menu now: %s\n", GAMES[g].name);
+            continue;
+        }
+        if (have_mra && want) {
+            /* no longer of that kind (its buttons.txt gone, the menu folder inside another now): the shortcut */
+            if (mgl_write_f(mgl, core_of(g), fp) == 0) {
+                unlink(mra);
+                printf("Shortcut made anew: %s\n", GAMES[g].name);
+            }
+            continue;
+        }
+        if (have_mra) {
+            if (!data_gone(g) && unlink(mra) == 0) {
+                snprintf(msg, n, "Out of MiSTer's menu (no data): %s", GAMES[g].name);
+                printf("%s\n", msg);
+                changed++;
+            }
+            if (have)
+                unlink(mgl);
+            continue;
+        }
         if (want && have && !mgl_names_f(mgl, core_of(g), fp)) {
             /* a shortcut to a game's own core file (before 0.13.0): made anew, to the shared one;
              * gibletto's ports': to the version the Version row chose; one with same_dir="1" (before
@@ -2571,6 +2810,8 @@ static int cores_sync(char *msg, size_t n)
     }
     if (changed > 1)
         snprintf(msg, n, "MiSTer's menu: %d games added or taken out", changed);
+    mra_cores_tidy(menu_dir(), need, nneed);
+    arc_due = 1;                        /* (MiSTer.ini by the entries there now: arc_check) */
     meta_write();                       /* pnd_titles.json: the games that have a shortcut now */
     return changed;
 }
@@ -2771,6 +3012,11 @@ static const setting SETTINGS[] = {
      * Defeat's their OSD's line of the same name (bios_path) */
     { "NAOMI BIOS", "naomi_bios", "Starts through the arcade board's BIOS (from the game's zip or naomi.zip). Test "
       "during its logo opens the system menu.", 2, 0, { "Off", "On" }, { "0", "1" } },
+    /* Virtua Fighter 4 FT's own: a line of Collection's file, which its run.sh reads */
+    { "Detail", "full_detail", "Reduced: fighters and stages with fewer triangles, a thinner crowd. Full: every model as "
+      "originally, will not hit a solid 30fps.", 2, 0, { "Reduced", "Full" }, { "0", "1" } },
+    { "VF.NET", "vfnet", "On reports your cards' records and matches to vfnet.cloud-ip.cc, a player site anyone can see. "
+      "It gets your internet address too. The OSD's card page has your login.", 2, 0, { "Off", "On" }, { "0", "1" } },
     /* Donut Dodo's own row: its run.sh loads the port's layout.gd (ports/donutdodo) for it */
     { "CRT layout", "crt_layout", "On moves the score bar down and the whole picture up a little, so that a CRT that hides "
       "the picture's edges (overscan) shows the scores and a level's floor. Nothing is scaled. Leave it Off for HDMI.",
@@ -2829,7 +3075,9 @@ static const setting SETTINGS[] = {
 #define SET_IKA_SCALE 26                /* ... HDMI integer scale */
 #define SET_INERTIA 27                  /* Tyrian's Ship inertia */
 #define SET_BIOS 28                     /* hust's NAOMI ports' NAOMI BIOS */
-#define SET_DONUT_CRT 29                /* Donut Dodo's CRT layout */
+#define SET_DETAIL 29                   /* Virtua Fighter 4 FT's Detail */
+#define SET_VFNET 30                    /* ... its VF.NET */
+#define SET_DONUT_CRT 31                /* Donut Dodo's CRT layout */
 enum { SET_PW_PRESET = SET_DONUT_CRT + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
        SET_PW_LOD, SET_PW_MIPS, SET_PW_MSAA, SET_PW_CAMERA, SET_PW_RESET };
 #define SET_LAST SET_PW_RESET            /* the last public row */
@@ -2906,17 +3154,25 @@ static const setting CSETTINGS[] = {
     /* gibletto's releases asked of GitHub (gl_thread) or not (0.34.0, a player's wish: no UPDATE he cannot clear) */
     { "Check for updates", "update_check", "Asks GitHub for new releases of the ports Pinedra Collection installs from "
       "their authors' GitHub (Marvel vs. Capcom 2, Capcom vs. SNK 2, Ikaruga) while it runs, and marks a game with "
-      "UPDATE when there is one. After an update of Pinedra it also downloads the new programs of the games you "
-      "have installed, in the background. Off asks nothing, downloads no title pictures and no programs and "
-      "shows no UPDATE: the games stay as they are until you turn it on again.", 2, 0, { "On", "Off" },
+      "UPDATE when there is one. When it starts it also looks for a new release of Pinedra and tells you about "
+      "it, and after an update of Pinedra it downloads the new programs of the games you have installed, in the "
+      "background. Off asks nothing, downloads no title pictures and no programs and shows no UPDATE: the "
+      "games stay as they are until you turn it on again.", 2, 0, { "On", "Off" },
       { "1", "0" } },
     /* the theme: the accent's and the background's colours and what stands behind the pages (ui.c's
      * UI_THEMES, in its order: the values are its ids) */
     { "Theme", "theme", "", 3, 0, { "Pinedra", "Christmas", "New Year" }, { "pinedra", "christmas", "newyear" } },
+    /* the lines in MiSTer.ini that keep its section [arcade] from the titles with their own button names (0.54.0):
+     * nothing to choose, the row opens the question (arc_open) and is listed only while the lines are wanted and
+     * not there (row_shown) */
+    { "Arcade settings", "arcade_ini", "Your MiSTer.ini has a section for arcade cores, [arcade], and MiSTer also "
+      "applies it to the games that show their own button names. Pinedra Collection can add a few lines to "
+      "MiSTer.ini so these games keep the settings they have now.", 1, 0, { "Not added" }, { "0" } },
 };
 #define CSET_WARN 1                     /* Size warning's row in CSETTINGS */
 #define CSET_UPDCHK 2                   /* Check for updates' */
 #define CSET_THEME 3                    /* Theme's */
+#define CSET_ARCADE 4                   /* Arcade settings' */
 #define NCSET ((int)(sizeof CSETTINGS / sizeof CSETTINGS[0]))
 static int csetv[NCSET];
 
@@ -3195,7 +3451,9 @@ static const setting *srow(int r, int **v)
 static const struct { const char *name; int n; int rows[16]; } SCATS[] = {
     /* the menu folder in General since 0.11.6 */
     /* (the SPEC VR2 core's clock under the GL core's: only with that core on the card, row_shown) */
-    { "General", 8, { CSET_WARN, MENU_ROW, CPU_ROW, GPU_ROW, VR2CLK_ROW, OVERLAY_ROW, SPLASH_ROW, CSET_UPDCHK } },
+    /* (and Arcade settings last: only while MiSTer.ini wants its lines) */
+    { "General", 9, { CSET_WARN, MENU_ROW, CPU_ROW, GPU_ROW, VR2CLK_ROW, OVERLAY_ROW, SPLASH_ROW, CSET_UPDCHK,
+                      CSET_ARCADE } },
     /* Config's own screen, the analog video settings in the OSD's order, the CRT's picture: one
      * category (0.14.0), its rows scroll where they and the help
      * do not fit (640 x 480) */
@@ -3212,12 +3470,19 @@ static const struct { const char *name; int n; int rows[16]; } SCATS[] = {
     /* the themes: a category of their own, after the others (their places stay as they were). No rows of
      * settings: a list of the themes, each with a few words, chosen by going up and down it (themes_panel) */
     { "Themes", 0, { CSET_THEME } },
+    /* a newer release of Pinedra is out (0.53.0): what it brings and the button that takes it (su_panel). The last
+     * one, and there only while such a release is known (nscat): the others keep their places */
+    { "Update", 0, { 0 } },
 };
 #define NSCAT ((int)(sizeof SCATS / sizeof SCATS[0]))
 #define SCAT_DISPLAY 1
 #define SCAT_MUSIC 3
 #define SCAT_BG 4
 #define SCAT_THEMES 5
+#define SCAT_UPDATE 6
+static int su_known(void);
+static int su_mode;                     /* Pinedra's own update: 1 its notice, 2 the update's window */
+static int nscat(void) { return NSCAT - !su_known(); }  /* the categories shown */
 static int scat, sfocus, sidx;          /* the category; 0 the categories chosen from, 1 its rows; the row in it */
 
 /* A setting that is a core's own and is set on that core (0.45.0): the core is loaded with a program of its
@@ -3246,6 +3511,8 @@ static int row_shown(int r)
 {
     static float t_seen = -10;
     static int adj, core;
+    if (r == CSET_ARCADE)
+        return arc_lines > 0;
     if (r != VR2W_ROW && r != VR2CLK_ROW)
         return 1;
     if (now - t_seen > 1 || now < t_seen) {
@@ -4035,6 +4302,10 @@ static int invert_row(int g)
 /* hust's NAOMI ports: NAOMI BIOS on the page (SET_BIOS). Chaos Field's and Border Down's is a line of Collection's
  * file, which their run.sh reads; Ikaruga's and Under Defeat's is their own OSD's (bios_path) */
 static int bios_row(int g) { return !strcmp(GAMES[g].id, "chaosfield") || !strcmp(GAMES[g].id, "borderdown"); }
+/* the one row a game on the SPEC VR2 core has of its own, after Analog video (-1: none) */
+static int vr2_own(int g) { return bios_row(g) ? SET_BIOS : !strcmp(GAMES[g].id, "virtuafighter4") ? SET_DETAIL : -1; }
+/* ... and a second one, after it */
+static int vr2_own2(int g) { return !strcmp(GAMES[g].id, "virtuafighter4") ? SET_VFNET : -1; }
 
 /* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla (GameMaker). Faster
  * without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh sets both */
@@ -4049,7 +4320,7 @@ static int nset(int g)
     if (pw_game(g))
         return pw_rows(g, rows);
     return main_game(g) ? (main_set(g) >= 0) + main_rows(g, rows) : ext_game(g) ? ext_rows(g, rows)
-           : vr2_game(g) ? (vr2_set(g) >= 0) + 1 + bios_row(g) : NCOMMON - 2 * paced_game(g) + 1 + (set_own(g) >= 0)
+           : vr2_game(g) ? (vr2_set(g) >= 0) + 1 + (vr2_own(g) >= 0) + (vr2_own2(g) >= 0) : NCOMMON - 2 * paced_game(g) + 1 + (set_own(g) >= 0)
              + addon_row(g) + invert_row(g);
 }
 static int set_at(int g, int r)
@@ -4062,7 +4333,8 @@ static int set_at(int g, int r)
         return rows[r];
     }
     if (vr2_game(g))                    /* a game on the SPEC VR2 core: its Version where it has two, Analog video */
-        return vr2_set(g) >= 0 && r == 0 ? vr2_set(g) : r == (vr2_set(g) >= 0) ? SET_SCAN : SET_BIOS;
+        return vr2_set(g) >= 0 && r == 0 ? vr2_set(g) : r == (vr2_set(g) >= 0) ? SET_SCAN
+               : r == (vr2_set(g) >= 0) + 1 ? vr2_own(g) : vr2_own2(g);
     if (main_game(g)) {
         int rows[MAX_ROWS];
         main_rows(g, rows);
@@ -4430,7 +4702,7 @@ static int save_game(int g)
     }
     if (vr2_game(g)) {                  /* a game on the SPEC VR2 core: version= where it has two, and Analog video */
         for (int s = 0; s < NSET; s++)
-            if (s != vr2_set(g) && !(s == SET_SCAN && v[s] > 0) && !(s == SET_BIOS && v[s] > 0 && bios_row(g)))
+            if (s != vr2_set(g) && !(s == SET_SCAN && v[s] > 0) && !((s == vr2_own(g) || s == vr2_own2(g)) && v[s] > 0))
                 v[s] = -1;
         return save_file_x(GAMES[g].id, GAMES[g].name, SETTINGS, NSET, v, NULL);
     }
@@ -5564,6 +5836,7 @@ static float t_eng;
 
 /* gibletto's ports: what the engine step is at (install_dialog): 0 the Pinedra package's files, 1 his release
  * downloaded from his GitHub, 2 his setup */
+static int eng_ini;                      /* the player said yes to MiSTer.ini's section (ini_dialog) */
 static _Atomic int eng_phase;
 static char eng_from[160];              /* where it downloads from, for the dialog */
 static _Atomic int eng_read;            /* the kept package read this far, in 1/1000 (the engine's "read" lines) */
@@ -5896,9 +6169,16 @@ static int ext_setup(int g)
     const char *d = GAMES[g].dir;
     snprintf(src, sizeof src, "%s/%s/VERSION", root, d);
     first_line(src, ver, sizeof ver);
-    snprintf(note, sizeof note, "%s/games/pinedra/%s/.pinedra-version", fat_base(), d);
+    char key[64], data[512];
+    snprintf(data, sizeof data, "%s", gdata[g]);
+    snprintf(key, sizeof key, "data.%s", d);
+    if (data_gone(g) || storage_of(stores, nstores, data) < 0) {
+        snprintf(eng_err, sizeof eng_err, "The game's drive isn't connected");
+        return 0;
+    }
+    snprintf(note, sizeof note, "%s/.pinedra-version", data);
     first_line(note, have, sizeof have);
-    snprintf(prog, sizeof prog, "%s/games/pinedra/%s/%s", fat_base(), d, GAMES[g].data[0]);
+    snprintf(prog, sizeof prog, "%s/%s", data, GAMES[g].data[0]);
     if (access(prog, F_OK) == 0 && (!have[0] || (ver[0] && ver_cmp(have, ver) >= 0)))
         return 1;
     snprintf(src, sizeof src, "%s/%s/source.txt", root, d);
@@ -5952,19 +6232,30 @@ static int ext_setup(int g)
     if (ok) {
         unlink(pkg);                    /* (its room in memory for the setup's) */
         atomic_store(&eng_phase, 2);
-        char cmd[2600], line[400], last[200] = "";
-        snprintf(cmd, sizeof cmd, "%s='%s' sh '%s/%s' 2>&1", var, fat_base(), tmp, setup);
-        FILE *p = popen(cmd, "r");
+        /* Pass paths as arguments, including spaces or quotes in drive names. */
+        char card[1200], folder[600], script[520], log[350], line[400], last[200] = "";
+        snprintf(card, sizeof card, "%s=%s", var, fat_base());
+        snprintf(folder, sizeof folder, "SGD_DATA=%s", data);
+        snprintf(script, sizeof script, "%s/%s", tmp, setup);
+        snprintf(log, sizeof log, "%s/setup.log", tmp);
+        char *args[] = { "env", card, folder, "sh", "-c", "exec sh \"$1\" 2>&1", "setup", script, NULL };
+        int st = eng_run(args, log, NULL);
+        FILE *p = fopen(log, "r");
         while (p && fgets(line, sizeof line, p)) {
             line[strcspn(line, "\r\n")] = 0;
             printf("%s setup: %s\n", d, line);
             if (line[0])
                 snprintf(last, sizeof last, "%.190s", line);
         }
-        int st = p ? pclose(p) : -1;
+        if (p)
+            fclose(p);
         if (st != 0)
             snprintf(eng_err, sizeof eng_err, "%s", last[0] ? last : "its setup ended with an error");
         ok = st == 0;
+    }
+    if (ok && (access(prog, F_OK) != 0 || !paths_put(key, data))) {
+        snprintf(eng_err, sizeof eng_err, "Couldn't verify or record the game's folder");
+        ok = 0;
     }
     if (ok && ver[0] && (f = fopen(note, "w")) != NULL) {
         fprintf(f, "%s\n", ver);
@@ -5992,7 +6283,7 @@ static void *eng_thread(void *arg)
         return NULL;
     }
     /* (a game on the SPEC VR2 core whose program is there: its files made alone, after an install of more of them) */
-    snprintf(cmd, sizeof cmd, "PND_FAT='%s' python3 '%s/pinedra_engine.py' %s '%s'%s%s 2>&1", fat_base(), root,
+    snprintf(cmd, sizeof cmd, "PND_FAT='%s' PND_INI_YES=%d python3 '%s/pinedra_engine.py' %s '%s'%s%s 2>&1", fat_base(), eng_ini, root,
              eng_prep ? "prepare" : "install", GAMES[eng_g].dir,
              eng_prep && eng_arg[0] ? " " : "", eng_prep ? eng_arg : "");
     FILE *f = popen(cmd, "r");
@@ -6007,8 +6298,8 @@ static void *eng_thread(void *arg)
             atomic_store(&eng_done, c), atomic_store(&eng_total, d);
         } else if (sscanf(line, "read %lld %lld", &c, &d) == 2 && d > 0) {
             atomic_store(&eng_read, (int)(c * 1000 / d));
-        } else if (sscanf(line, "phase %d", &a) == 1 && (a == 3 || a == 4)) {
-            atomic_store(&eng_phase, a);    /* 3: a pinned program from its repository; 4: the game's files made */
+        } else if (sscanf(line, "phase %d", &a) == 1 && (a >= 3 && a <= 5)) {
+            atomic_store(&eng_phase, a);    /* 3: a pinned program from its repository; 4: the game's files made; 5: made over */
         } else if (!strcmp(line, "ok"))
             ok = 1;
         else if (!strncmp(line, "error ", 6))
@@ -6027,6 +6318,9 @@ static void *eng_thread(void *arg)
 
 /* gibletto's ports: the player's yes to MiSTer.ini's section (ini_dialog), for this run of Collection */
 static int ini_g = -1, ini_next, ini_btn = 1, ini_yes[NGAMES];
+/* a game this daemon starts whose package brings a MiSTer main too, for its options on the OSD (Virtua Fighter 4 FT):
+ * asked the same, and its prepare.sh adds the section when it gets PND_INI_YES=1 */
+static int osd_main(int g) { return !strcmp(GAMES[g].id, "virtuafighter4"); }
 /* after the page's Update went well (ENG_UPDATE): "Update to 0.7 was successful", Launch and Release Notes
  * (his notes for that release from GitHub, in What's new's sheet: notes_show) */
 static int upd_g = -1, upd_btn;
@@ -6037,7 +6331,7 @@ static void eng_start(int g, int next)
 {
     if (atomic_load(&eng_state) == 1 || bgu_refuse(g))
         return;
-    if (main_game(g) && !ini_has_section(core_of(g)) && !ini_yes[g]) {
+    if ((main_game(g) || osd_main(g)) && !ini_has_section(core_of(g)) && !ini_yes[g]) {
         ini_g = g, ini_next = next, ini_btn = 1, t_ini = now;   /* asked first; Back is the focus */
         return;
     }
@@ -6053,6 +6347,7 @@ static void eng_start(int g, int next)
     eng_g = g, eng_next = next, t_eng = now;
     snprintf(eng_arg, sizeof eng_arg, "%s", eng_arg_next);
     eng_prep = vr2_game(g) && gs[g].installed;
+    eng_ini = ini_yes[g];
     atomic_store(&eng_done, 0), atomic_store(&eng_total, 0);
     atomic_store(&eng_file, 0), atomic_store(&eng_files, 0);
     atomic_store(&eng_state, 1);
@@ -6204,8 +6499,8 @@ static void bgu_mark(int g, int how)
 
 static void bgu_next(void)
 {
-    if (bgu_off || err_mode || t_exit >= 0 || atomic_load(&gl_off) || atomic_load(&bgu_state) != 0)
-        return;
+    if (bgu_off || err_mode || t_exit >= 0 || atomic_load(&gl_off) || atomic_load(&bgu_state) != 0 || su_mode == 2)
+        return;                         /* (su_mode 2: Pinedra's own update is at work, the games' turn comes after it) */
     for (int g = 0; g < NGAMES; g++) {
         if (!bgu_wants(g))
             continue;
@@ -6288,10 +6583,11 @@ static int bgu_note(int g, char *out, size_t n)
     return 1;
 }
 
-/* update_all's filter: the folders whose games have their files (data found, a demo too) */
-static void filter_sync(void)
+/* the folders whose games have their files (data found, a demo too), each with a space in front: update_all's
+ * filter, and what Pinedra's own update takes on a card that has no entry of update_all's yet (su_begin) */
+static void filter_dirs(char *dirs, size_t n)
 {
-    char cmd[4096], dirs[2048] = "";
+    dirs[0] = 0;
     for (int g = 0; g < NGAMES; g++) {
         int seen = 0;
         for (int h = 0; h < g; h++)
@@ -6304,11 +6600,18 @@ static void filter_sync(void)
                 /* its files there (its program then comes with update_all too), or on a drive not
                  * connected (it keeps its program) */
                 want |= (gs[h].installed || gs[h].avail) && (gs[h].data >= 0 || ggone[h]);
-        if (want && strlen(dirs) + strlen(GAMES[g].dir) + 2 < sizeof dirs) {
+        if (want && strlen(dirs) + strlen(GAMES[g].dir) + 2 < n) {
             strcat(dirs, " ");
             strcat(dirs, GAMES[g].dir);
         }
     }
+}
+
+/* update_all's filter, kept in its entry for Pinedra */
+static void filter_sync(void)
+{
+    char cmd[4096], dirs[2048];
+    filter_dirs(dirs, sizeof dirs);
     snprintf(cmd, sizeof cmd, "PND_FAT='%s' python3 '%s/pinedra_engine.py' filter%s > /dev/null 2>&1", fat_base(),
              root, dirs);
     if (access(root, F_OK) == 0) {
@@ -7568,6 +7871,279 @@ static float news_scroll;
 
 /* A setting that is set on its own core (vr2_adjust_there): Collection ends as for a game's Launch, and the
  * daemon loads the core cores.txt names for WHAT ("DIR SCRIPT") and starts that program, which ends back here */
+/* ---- Pinedra's own update (0.53.0) -------------------------------------------------------------------------
+ * update_all updates Pinedra, and a player who does not run it never learns that a release is out. So Pinedra
+ * Collection asks at its start, unless Check for updates is Off: pinedra_engine.py check reads update_all's
+ * database (24 KB), the release's VERSIONS and its changelog, and writes nothing. A newer release than the
+ * installed one gets a notice, once for a release (settings/update_seen), a mark at the Settings tab, and the
+ * category Update there with what the release brings. The notice's button and the category's start the update:
+ * pinedra_engine.py update, Pinedra's files as update_all would bring them to this card, in a window of its own
+ * with the install window's ring. Then Pinedra Collection leaves and the daemon loads its core again (su_restart,
+ * main): the new program on the new core, driver and daemon. Nothing is asked or downloaded while Pinedra
+ * Collection does not run, and update_all stays what it was.
+ * A card set up with the offline package has no entry of update_all's for Pinedra, where the database's address
+ * is read from. There the check asks Pinedra's public database (the engine's "noentry"), the notice and the
+ * category say that Update now also adds Pinedra to update_all, and the update writes the entry once its files
+ * are in place (the engine's update --entry, with the games whose files are there): the card is one like any
+ * other from then on. Later leaves it as it is. */
+#define SU_ITEMS 12
+static _Atomic int su_state;            /* the check: 0 not yet, 1 asked, 2 a newer release is out, 3 none, 4 no answer */
+static _Atomic int su_noentry;          /* ... on a card without update_all's entry for Pinedra (an offline install) */
+static char su_what[2200];              /* the engine's command for the update (su_begin) */
+static int su_entry;                    /* the update wrote update_all's entry: "entry FILE" */
+/* the release's changelog lines scroll where they do not all fit: how far, where they are drawn (it follows) and
+ * the most, in the notice and in Settings, Update */
+static float su_scroll, su_sm, su_most, sup_scroll, sup_sm, sup_most;
+static char su_rel[16], su_title[200], su_item[SU_ITEMS][700];     /* the release and its changelog entry: the */
+static int su_nitem;                                                /* thread's, until su_state is 2 */
+static pthread_mutex_t su_mx = PTHREAD_MUTEX_INITIALIZER;
+static pid_t su_pid;                    /* the engine at work (su_mx), for su_stop and su_cancel */
+static _Atomic int su_term;             /* leaving: no engine is started any more */
+static int su_auto;                     /* the notice and the restart by themselves (not in a demo's run) */
+static int su_pending, su_btn, su_restart;      /* (su_mode, 1 the notice, 2 the update's window: by the categories) */
+static _Atomic int su_run;              /* the update: 0 idle, 1 running, 2 done, 3 failed, 4 stopped, 5 nothing to do */
+static _Atomic int su_phase, su_file, su_files;
+static _Atomic long long su_done, su_total;
+static char su_err[300];
+static int su_got_files;                /* what it brought: "updated FILES BYTES" */
+static long long su_got_bytes;
+static float t_su, t_su_end = -1, su_gauge;
+
+static int su_known(void) { return atomic_load(&su_state) == 2 && !atomic_load(&gl_off); }
+static int su_busy(void) { return atomic_load(&su_run) == 1; }
+
+/* the engine with WHAT, each of its lines given to LINE: its exit status, -1 when it could not be started, -2
+ * when Pinedra Collection is leaving (exec: the shell becomes the engine, which the signals then reach) */
+static int su_engine(const char *what, void (*line_fn)(const char *))
+{
+    char cmd[4600], line[1024];
+    int fd[2], st = -1, term;
+    pid_t pid = 0;
+    snprintf(cmd, sizeof cmd, "PND_FAT='%s' exec python3 '%s/pinedra_engine.py' %s 2>&1", fat_base(), root, what);
+    char *argv[] = { "sh", "-c", cmd, NULL };
+    if (pipe2(fd, O_CLOEXEC) != 0)
+        return -1;
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, fd[1], 1);
+    pthread_mutex_lock(&su_mx);
+    term = atomic_load(&su_term);
+    if (!term && posix_spawn(&pid, "/bin/sh", &fa, NULL, argv, environ) != 0)
+        pid = 0;
+    su_pid = pid;
+    pthread_mutex_unlock(&su_mx);
+    posix_spawn_file_actions_destroy(&fa);
+    close(fd[1]);
+    FILE *f = pid ? fdopen(fd[0], "r") : NULL;
+    if (!f)
+        close(fd[0]);
+    while (f && fgets(line, sizeof line, f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        line_fn(line);
+    }
+    if (f)
+        fclose(f);
+    pthread_mutex_lock(&su_mx);
+    su_pid = 0;
+    pthread_mutex_unlock(&su_mx);
+    if (pid)
+        waitpid(pid, &st, 0);
+    return term ? -2 : pid && WIFEXITED(st) ? WEXITSTATUS(st) : -1;
+}
+
+static int suc_update, suc_current, suc_nodb, suc_noentry;      /* the check's lines (its thread's alone) */
+static void su_check_line(const char *l)
+{
+    if (!strncmp(l, "update ", 7) && strlen(l + 7) < sizeof su_rel)
+        snprintf(su_rel, sizeof su_rel, "%s", l + 7), suc_update = 1;
+    else if (!strncmp(l, "title ", 6))
+        snprintf(su_title, sizeof su_title, "%.*s", (int)sizeof su_title - 1, l + 6);
+    else if (!strncmp(l, "item ", 5) && su_nitem < SU_ITEMS)
+        snprintf(su_item[su_nitem++], sizeof su_item[0], "%.*s", (int)sizeof su_item[0] - 1, l + 5);
+    else if (!strcmp(l, "current"))
+        suc_current = 1;
+    else if (!strcmp(l, "noentry"))
+        suc_noentry = 1;                /* an offline install: the public database was asked */
+    else if (!strncmp(l, "error no database", 17))
+        suc_nodb = 1;                   /* an entry that names no address */
+}
+
+static void *su_check_thread(void *arg)
+{
+    (void)arg;
+    for (int tries = 0; tries < 5; tries++) {
+        /* Check for updates Off: nothing is asked (as gl_thread); turned on later, then */
+        while (atomic_load(&gl_off) && !atomic_load(&su_term))
+            sleep(1);
+        suc_update = suc_current = suc_nodb = suc_noentry = 0, su_nitem = 0, su_title[0] = 0;
+        atomic_store(&su_state, 1);
+        int st = su_engine("check", su_check_line);
+        if (st == 0 && suc_update) {
+            atomic_store(&su_noentry, suc_noentry);
+            atomic_store(&su_state, 2);
+            return NULL;
+        }
+        if ((st == 0 && suc_current) || suc_nodb || st == -2)
+            break;
+        /* no answer: a MiSTer just switched on may have no network or no clock yet (gl_thread). Again in a
+         * minute, five times in all */
+        for (int k = 0; k < 60 && !atomic_load(&su_term); k++)
+            sleep(1);
+        if (tries == 4) {
+            atomic_store(&su_state, 4);
+            return NULL;
+        }
+    }
+    atomic_store(&su_state, 3);
+    return NULL;
+}
+
+static int suu_ok, suu_stopped, suu_current;    /* the update's lines (its thread's alone) */
+static void su_update_line(const char *l)
+{
+    int a, b;
+    long long c, d;
+    if (sscanf(l, "files %d %d %lld %lld", &a, &b, &c, &d) == 4)
+        atomic_store(&su_file, a), atomic_store(&su_files, b), atomic_store(&su_done, c), atomic_store(&su_total, d);
+    else if (sscanf(l, "phase %d", &a) == 1)    /* (a new step: its own count, from the start) */
+        atomic_store(&su_file, 0), atomic_store(&su_files, 0), atomic_store(&su_done, 0), atomic_store(&su_total, 0),
+        atomic_store(&su_phase, a);
+    else if (sscanf(l, "updated %d %lld", &a, &c) == 2)
+        su_got_files = a, su_got_bytes = c;
+    else if (!strncmp(l, "entry ", 6))
+        su_entry = 1;
+    else if (!strcmp(l, "ok"))
+        suu_ok = 1;
+    else if (!strcmp(l, "stopped"))
+        suu_stopped = 1;
+    else if (!strcmp(l, "current"))
+        suu_current = 1;
+    else if (!strncmp(l, "error ", 6))
+        snprintf(su_err, sizeof su_err, "%.290s", l + 6);
+}
+
+static void *su_update_thread(void *arg)
+{
+    (void)arg;
+    suu_ok = suu_stopped = suu_current = 0;
+    int st = su_engine(su_what, su_update_line);
+    if (st == -1 && !su_err[0])
+        snprintf(su_err, sizeof su_err, "could not start the update");
+    atomic_store(&su_run, suu_stopped || st == -2 ? 4 : st == 0 && suu_ok ? suu_current ? 5 : 2 : 3);
+    return NULL;
+}
+
+/* the update, in its window */
+static void su_begin(void)
+{
+    if (su_busy() || !su_known() || t_exit >= 0)
+        return;
+    su_mode = 2, su_btn = 0, t_su = now, t_su_end = -1, su_gauge = 0;
+    su_err[0] = 0, su_got_files = 0, su_got_bytes = 0, su_entry = 0;
+    if (atomic_load(&su_noentry)) {
+        /* an offline install: from Pinedra's public database, Pinedra's files and those of the games that are
+         * there, and update_all's entry written once they are in place */
+        char dirs[2048];
+        filter_dirs(dirs, sizeof dirs);
+        snprintf(su_what, sizeof su_what, "update --entry%s", dirs);
+    } else
+        snprintf(su_what, sizeof su_what, "update");
+    atomic_store(&su_phase, 0), atomic_store(&su_file, 0), atomic_store(&su_files, 0);
+    atomic_store(&su_done, 0), atomic_store(&su_total, 0);
+    atomic_store(&su_run, 1);
+    pthread_t th;
+    if (pthread_create(&th, NULL, su_update_thread, NULL) == 0)
+        pthread_detach(th);
+    else {
+        snprintf(su_err, sizeof su_err, "could not start the update");
+        atomic_store(&su_run, 3);
+    }
+}
+
+/* B while it looks at the files or downloads: the engine ends with nothing changed ("stopped") */
+static void su_cancel(void)
+{
+    pthread_mutex_lock(&su_mx);
+    if (su_pid > 0)
+        kill(su_pid, SIGTERM);
+    pthread_mutex_unlock(&su_mx);
+}
+
+/* leaving: the question to the database ends at once, an update before its files are put in place; one that is
+ * putting them in place goes on to its end (the loop's end waits for it, su_busy) */
+static void su_stop(void)
+{
+    if (atomic_exchange(&su_term, 1))
+        return;
+    su_cancel();
+}
+
+/* the notice was shown for this release: settings/update_seen holds its name */
+static int su_seen(void)
+{
+    char p[1100], line[32] = "";
+    snprintf(p, sizeof p, "%s/settings/update_seen", root);
+    FILE *f = fopen(p, "r");
+    if (f) {
+        if (!fgets(line, sizeof line, f))
+            line[0] = 0;
+        fclose(f);
+    }
+    line[strcspn(line, "\r\n")] = 0;
+    return !strcmp(line, su_rel);
+}
+static void su_seen_write(void)
+{
+    char p[1100];
+    snprintf(p, sizeof p, "%s/settings/update_seen", root);
+    FILE *f = fopen(p, "w");
+    if (f) {
+        fprintf(f, "%s\n", su_rel);
+        fclose(f);
+    }
+}
+
+static void su_close(void)
+{
+    su_mode = 0;
+    atomic_store(&su_run, 0);
+}
+
+static void su_action(int a)
+{
+    int ok = a == A_OK || a == A_PLAY;
+    if (su_mode == 1) {
+        /* (the notice comes by itself: a button pressed for the page under it, in its first moment, is not its) */
+        if (now - t_su < 0.7f)
+            return;
+        if (a == A_LEFT || a == A_RIGHT)
+            su_btn = a == A_RIGHT;
+        else if (a == A_UP || a == A_DOWN)
+            su_scroll = fminf(fmaxf(su_scroll + (a == A_UP ? -3 : 3) * ui_line_height(F_BODY), 0), su_most);
+        else if (a == A_BACK || (ok && su_btn == 1))
+            su_mode = 0;
+        else if (ok)
+            su_begin();
+        return;
+    }
+    int st = atomic_load(&su_run);
+    if (st == 1) {
+        if (a == A_BACK && atomic_load(&su_phase) < 3)
+            su_cancel();
+    } else if (st == 2) {
+        if (ok && !su_restart)          /* (it starts again by itself after a moment: su_frame) */
+            su_restart = 1, t_exit = now;
+    } else if (st == 3) {
+        if (a == A_LEFT || a == A_RIGHT)
+            su_btn = a == A_RIGHT;
+        else if (a == A_BACK || (ok && su_btn == 1))
+            su_close();
+        else if (ok)
+            su_begin();
+    } else if (ok || a == A_BACK)
+        su_close();
+}
+
 static void tool_start(const char *what)
 {
     tool_next = what;
@@ -7595,6 +8171,10 @@ static void action(int a)
             t_exit = now, quit_code = 0;
         else if (a == A_OK)
             report_start();
+        return;
+    }
+    if (su_mode) {
+        su_action(a);
         return;
     }
     if (ins_mode) {
@@ -7811,6 +8391,17 @@ static void action(int a)
         mu_action(a);
         return;
     }
+    if (page == PG_SETTINGS && sfocus && scat == SCAT_UPDATE && a != A_BACK) {
+        /* the release that is out: its button, its lines scrolled, and back to the categories (a screen on its
+         * side: up from the lines' top) */
+        if (a == A_OK || a == A_PLAY)
+            su_begin();
+        else if ((a == A_UP || a == A_DOWN) && !(a == A_UP && tate && sup_scroll <= 0))
+            sup_scroll = fminf(fmaxf(sup_scroll + (a == A_UP ? -3 : 3) * ui_line_height(F_BODY), 0), sup_most);
+        else if ((a == A_LEFT && !tate) || (a == A_UP && tate))
+            sfocus = 0;
+        return;
+    }
     if (page == PG_SETTINGS && sfocus && scat == SCAT_THEMES && a != A_BACK) {
         /* the themes' list: going up and down it takes the theme, at once and for good */
         int n = themes_shown(), to = sidx + (a == A_DOWN) - (a == A_UP);
@@ -7851,7 +8442,7 @@ static void action(int a)
         int prev = tate ? A_LEFT : A_UP, next = tate ? A_RIGHT : A_DOWN, in = tate ? A_DOWN : A_RIGHT;
         if (a == prev && scat > 0)
             scat--, t_scat = now, s_top = 0, sm_stop = 0;
-        else if (a == next && scat < NSCAT - 1)
+        else if (a == next && scat < nscat() - 1)
             scat++, t_scat = now, s_top = 0, sm_stop = 0;
         else if (a == in || a == A_OK)
             sfocus = 1, sidx = 0, sm_row = 0, s_top = 0, sm_stop = 0;
@@ -7876,6 +8467,8 @@ static void action(int a)
             proc_show();
         else if (a == A_OK && crow == VR2W_ROW)
             tool_start("vr2core adjust");       /* set on its own core, not from a list here */
+        else if (a == A_OK && crow == CSET_ARCADE)
+            arc_open();                 /* the question, not a list */
         else if (a == A_OK)
             pk_open_set(crow);
         else if (a == A_LEFT && !tate)
@@ -7987,7 +8580,7 @@ static void action(int a)
     else if (a == A_OK && row == row_files(g) && fbtn)
         del_open(g);
     else if (a == A_OK && row == row_files(g) && no_move(g))
-        say("Its files stay where its author's setup put them");     /* gibletto's ports and the like: no Move, no Delete */
+        say("Its files stay where its author's setup put them");     /* ports with their own MiSTer main */
     else if (a == A_OK && row == row_files(g))
         mv_open(g);
     else if (a == A_PLAY)
@@ -8175,6 +8768,18 @@ static void setting_row(float x, float y, float w, float h, const char *label, c
     }
 }
 
+/* the mark of a release that is out: a disc in the accent's colour with "!" in it, its light breathing */
+static void su_badge(float cx, float cy, float r, float a)
+{
+    float k = 0.5f + 0.5f * sinf(now * 3.2f);
+    blend_add();
+    ui_halo(cx - r * 0.6f, cy - r * 0.6f, r * 1.2f, r * 1.2f, r * (1.1f + 0.5f * k), C(P_ACCENT, (0.16f + 0.20f * k) * a));
+    blend_alpha();
+    ui_disc(cx, cy, r, C(P_ACCENT, a));
+    ui_rect(cx - r * 0.15f, cy - r * 0.60f, r * 0.30f, r * 0.74f, C(P_BACKGROUND, a));
+    ui_rect(cx - r * 0.15f, cy + r * 0.32f, r * 0.30f, r * 0.30f, C(P_BACKGROUND, a));
+}
+
 /* the pages' names, right-aligned (before the RB chip, which the compact layout leaves out) */
 static int tab_f = -1;                  /* the names' size: tabs_layout's choice */
 static int tab_font(void) { return tab_f >= 0 ? tab_f : compact ? F_BODY : F_ROW; }
@@ -8231,6 +8836,10 @@ static void header(void)
     float ty = 62 * hy + (tate ? TATE_TABS + 2 : 0) - ui_line_height(tab_font()) * 0.55f;
     for (int i = 0; i < NPAGES; i++)
         ui_text(tab_font(), xs[i], ty, PAGE_NAME[i], i == page ? C(P_TEXT, 1) : C(P_TEXT, 0.55f), 0);
+    if (su_known()) {                   /* a release of Pinedra is out: Settings, Update */
+        float r = ui_line_height(tab_font()) * 0.31f;
+        su_badge(xs[PG_SETTINGS] + ws[PG_SETTINGS] + r * 1.05f, ty + r * 0.55f, r, 1);
+    }
     float uy = ty + ui_line_height(tab_font()) + 8;
     ui_rect(sm_tab_x, uy, sm_tab_w, 4, C(P_ACCENT, 1));
     blend_add();
@@ -8543,6 +9152,14 @@ static const struct { const char *id, *text; } DESCS[] = {
                        "Processor clock at 1000 MHz (Settings, General) for 60 frames a second. To leave, open the "
                        "OSD and choose Quit to Pinedra Collection. Port by Tourniquet: "
                        "https://gitlab.com/DecompRecomp/vtennis2-recomp" },
+    { "virtuafighter4", "Virtua Fighter 4 - Final Tuned (Pinedra Edition): Sega's 2004 fighting game for the NAOMI 2 "
+                        "board, the last version of Virtua Fighter 4. Originally decompiled by djanice1980 "
+                        "(https://github.com/djanice1980/VF4-Final-Tuned-Rev-B-Decomp-Source). Optimised for the "
+                        "DE10-Nano and the Pinedra SPEC VR2 core. This was achieved by having a locked 30fps mode, "
+                        "carefully reducing the detail of the character models, scenes, lighting and deformation (snow, "
+                        "sand) to fit a strict polygon budget. See https://gitlab.com/DecompRecomp/vf4ft-recomp. The "
+                        "install process will take a few minutes. It needs the Processor clock at 1000 MHz (Settings, "
+                        "General)." },
     { "mdk", "Shiny Entertainment's 1997 third-person shooter. Guide Kurt Hectic through six minecrawlers "
              "with a ribbon parachute and a helmet-mounted sniper rifle. "
              "Ported to MiSTer by Andrea Bogazzi using Pinedra GPU. "
@@ -8629,8 +9246,7 @@ static void meta_write(void)
     fputs(",\n  \"titles\": [", m);
     int n = 0;
     for (int g = 0; g < NGAMES; g++) {
-        snprintf(p, sizeof p, "%s/%s.mgl", menu_dir(), GAMES[g].name);
-        if (access(p, F_OK) != 0)
+        if (!entry_there(g, p, sizeof p))       /* (NAME.mgl, or NAME.mra with the title's own button names) */
             continue;
         const char *d = "";
         for (size_t i = 0; i < sizeof DESCS / sizeof DESCS[0]; i++)
@@ -8700,8 +9316,7 @@ static void meta_tiles(const char *cache)
     for (int g = 0; g < NGAMES; g++) {
         meta_tile_path(g, p, sizeof p, "png");
         meta_tile_path(g, s, sizeof s, "src");
-        snprintf(mgl, sizeof mgl, "%s/%s.mgl", menu_dir(), GAMES[g].name);
-        if (access(mgl, F_OK) != 0) {
+        if (!entry_there(g, mgl, sizeof mgl)) {
             unlink(p);
             unlink(s);
             continue;
@@ -9668,6 +10283,7 @@ static const char *prep_text(int g, int from)
         { "kofneowave", "Checking the game's ROMs", "Each ROM in kofnw.zip is read and compared" },
         { "chaosfield", "Unpacking the game's disc", "The files come from the disc image gdl-0025.chd" },
         { "virtuatennis2", "Unpacking the game's disc", "The game's file comes from the disc image gds-0015a.chd" },
+        { "virtuafighter4", "Unpacking the game's disc", "The game's file comes from the disc image gds-0036f.chd" },
         { "borderdown", "Unpacking the game's disc", "The files come from the disc image gdl-0023a.chd" },
         { "powerstone2", "Unpacking the game's disc", "The files come from your disc image" },
         { "crazytaxi", "Unpacking the game's files", "The files come from your ROM sets or disc image" },
@@ -9691,6 +10307,8 @@ static float eng_part(int g, float w)
     int ph = atomic_load(&eng_phase), more = vr2_game(g) || main_game(g) || ext_game(g);
     long long dn = atomic_load(&eng_done), tot = atomic_load(&eng_total);
     float k = tot > 0 ? fminf(1, (float)((double)dn / (double)tot)) : 0, lo = 0, hi = 1;
+    if (ph == 5)                        /* a step of its own: the ring starts again */
+        return most = k;
     if (eng_prep || ph == 2 || ph == 4)
         lo = eng_prep ? 0 : 0.8f;
     else if (ph)
@@ -10026,7 +10644,7 @@ static void install_dialog(float dt)
     } else if (st == 1 && !ps1_staging && eng_follows(g))
         target *= wf, activity = 0;
     ring_gauge(gx, gy, R, th, st, target, activity, ps1_staging ? "PS1" : activity ? "..." : NULL,
-               eng ? eph == 1 || eph == 3 ? "downloading" : eph == 4 ? "preparing" : "installing"
+               eng ? eph == 1 || eph == 3 ? "downloading" : eph == 4 ? "preparing" : eph == 5 ? "repacking" : "installing"
                : ps1_staging ? "preparing" : activity ? "finishing" : ph == 4 ? "CD image" : ph == 3 ? "music"
                : ph == 2 ? "downloading" : ph ? "installing" : "unpacking",
                &gauge, t_done >= 0 ? now - t_done : 0, dt, a);
@@ -10038,14 +10656,16 @@ static void install_dialog(float dt)
     if (eng && st == 1) {
         const char *l1 = eph == 1 ? "Downloading the port" : eph == 2 ? "Running the port's own setup"
                          : eph == 3 ? "Downloading the game's program" : eph == 4 ? prep_text(g, 0)
+                         : eph == 5 ? "Repacking the game's models"
                          : "Installing the engine data";
         const char *l2 = eph == 1 ? eng_from : eph == 2 ? "Please wait" : eph == 3 ? "from its own repository"
-                         : eph == 4 ? prep_text(g, 1) : "from the Pinedra release";
+                         : eph == 4 ? prep_text(g, 1) : eph == 5 ? "Optimising fighters and stages with fewer triangles"
+                         : "from the Pinedra release";
         yy += ui_text_wrap(F_ROW, ix, yy, l1, C(P_TEXT, a), iw2) + lh * 0.2f;
         yy += ui_text_wrap(F_BODY, ix, yy, l2, C(P_TEXT, 0.62f * a), iw2) + lh * 0.3f;
-        if (eph == 4 && efs > 0)
+        if ((eph == 4 || eph == 5) && efs > 0)
             snprintf(t, sizeof t, "%d of %d", atomic_load(&eng_file), efs);
-        else if (eph != 4 && eph != 2 && etot > 0) {
+        else if (eph != 4 && eph != 5 && eph != 2 && etot > 0) {
             bytes_text(s1, sizeof s1, edn);
             bytes_text(s2, sizeof s2, etot);
             snprintf(t, sizeof t, "%s of %s", s1, s2);
@@ -10053,7 +10673,7 @@ static void install_dialog(float dt)
             t[0] = 0;
         ui_text(F_BODY, ix, yy, t, C(P_TEXT, a), 0);
     } else if (eng) {                   /* its program could not be installed: the game's files stay */
-        yy += ui_text_wrap(F_ROW, ix, yy, eph == 4 ? "Couldn't prepare the game's files" : "Couldn't install the engine data",
+        yy += ui_text_wrap(F_ROW, ix, yy, eph == 4 || eph == 5 ? "Couldn't prepare the game's files" : "Couldn't install the engine data",
                            C(P_TEXT, a), iw2) + lh * 0.2f;
         snprintf(t, sizeof t, "%s", eng_err[0] ? eng_err : "It failed");
         t[0] = (char)toupper((unsigned char)t[0]);
@@ -10615,9 +11235,278 @@ static void themes_panel(float px, float y, float iw, float ca, float a, float d
         focus_box(px, y + sm_row * (ih + gap), iw, ih, a, 1);
 }
 
+/* what the release brings: its changelog entry's lines, a small square before each, W wide with a scroll bar's
+ * room at the right. The height of all of them */
+static float su_items_height(float w)
+{
+    float h = 0;
+    for (int i = 0; i < su_nitem; i++)
+        h += ui_text_wrap_height(F_BODY, su_item[i], w - 36) + 7;
+    return h;
+}
+
+/* ... in a window VIEW high: the lines from *SMV on, which follows SCROLL, cut at the window's edges, and where
+ * there are more than fit a bar at the right as What's new has it. *MOST: how far it scrolls */
+static void su_items_view(float x, float y, float w, float view, float scroll, float *smv, float *most, float dt, float a)
+{
+    float total = su_items_height(w), lh = ui_line_height(F_BODY);
+    *most = fmaxf(0, total - view);
+    *smv = sm(*smv, fminf(fmaxf(scroll, 0), *most), dt, 14);
+    if (view < lh)
+        return;
+    float yy = y - *smv;
+    vb_flush();
+    glEnable(GL_SCISSOR_TEST);
+    ui_scissor(x, y - 2, w, view + 2);
+    for (int i = 0; i < su_nitem; i++) {
+        float ih = ui_text_wrap_height(F_BODY, su_item[i], w - 36) + 7;
+        if (yy + ih >= y && yy <= y + view) {
+            ui_rect(x + 3, yy + lh * 0.40f, 6, 6, C(P_ACCENT, a));
+            ui_text_wrap(F_BODY, x + 22, yy, su_item[i], C(P_TEXT, 0.9f * a), w - 36);
+        }
+        yy += ih;
+    }
+    vb_flush();
+    glDisable(GL_SCISSOR_TEST);
+    if (*most > 0) {
+        float th = fmaxf(24, view * view / total);
+        ui_rect(x + w - 4, y, 4, view, C(P_TEXT, 0.12f * a));
+        ui_rect(x + w - 4, y + (view - th) * *smv / *most, 4, th, C(P_ACCENT, a));
+    }
+}
+
+/* the update's steps in a line: those done with a check, the one at work lit, the ones to come faint */
+static void su_steps(float x, float y, float w, int cur, float a)
+{
+    static const char *name[4] = { "Check", "Download", "Install", "Restart" };
+    float r = compact ? 7 : 9, tw[4], sum = 0, lhs = ui_line_height(F_SMALL);
+    for (int i = 0; i < 4; i++)
+        sum += tw[i] = 2 * r + 8 + ui_text_width(F_SMALL, name[i]);
+    float gap = fmaxf(16, (w - sum) / 3), cx = x, cy = y + r;
+    for (int i = 0; i < 4; i++) {
+        col on = C(P_ACCENT, a), off = C(P_TEXT, 0.30f * a), ink = C(P_BACKGROUND, a);
+        if (i == cur) {
+            float k = 0.5f + 0.5f * sinf(now * 4.2f);
+            blend_add();
+            ui_halo(cx + r * 0.4f, cy - r * 0.6f, r * 1.2f, r * 1.2f, r * (1.0f + 0.6f * k), C(P_ACCENT, (0.16f + 0.20f * k) * a));
+            blend_alpha();
+        }
+        vb_texture(0);
+        blend_alpha();
+        if (i < cur) {
+            ui_disc(cx + r, cy, r, on);
+            vb_texture(0);
+            stroke(cx + r * 0.52f, cy + r * 0.04f, cx + r * 0.86f, cy + r * 0.38f, r * 0.30f, ink);
+            stroke(cx + r * 0.86f, cy + r * 0.38f, cx + r * 1.50f, cy - r * 0.34f, r * 0.30f, ink);
+        } else if (i == cur) {
+            arc(cx + r, cy, r - 2.6f, r, 0, 6.2832f, on, on, 1);
+            ui_disc(cx + r, cy, r * 0.36f, on);
+        } else
+            arc(cx + r, cy, r - 2, r, 0, 6.2832f, off, off, 1);
+        ui_text(F_SMALL, cx + 2 * r + 8, cy - lhs * 0.5f - 1, name[i], C(P_TEXT, (i == cur ? 1 : i < cur ? 0.8f : 0.45f) * a), 0);
+        if (i < 3)
+            ui_rect(cx + tw[i] + 10, cy - 1, gap - 20, 2, i < cur ? C(P_ACCENT, 0.8f * a) : C(P_TEXT, 0.18f * a));
+        cx += tw[i] + gap;
+    }
+}
+
+/* a title that names the release: BEFORE, "Pinedra Collection 20261225", AFTER, and where that is wider than MAXW
+ * (640 x 480, a screen on its side) "release 20261225" between them */
+static void su_named(char *t, size_t n, int font, float maxw, const char *before, const char *after)
+{
+    snprintf(t, n, "%sPinedra Collection %s%s", before, su_rel, after);
+    if (ui_text_width(font, t) > maxw)
+        snprintf(t, n, "%s%s %s%s", before, *before ? "release" : "Release", su_rel, after);
+}
+
+/* the notice: a release of Pinedra is out. What it brings, Update now and Later */
+static void su_notice(float dt)
+{
+    static const char later_all[] = "You can also do it later, in Settings under Update, or with update_all as before.";
+    static const char later_off[] = "You can also do it later, in Settings under Update, or install the next offline "
+                                    "package as before.";
+    /* a card without update_all's entry: what the button does there besides */
+    static const char off[] = "This MiSTer was set up with the offline package. Update now also adds Pinedra to "
+                              "update_all.";
+    int noe = atomic_load(&su_noentry), of = compact ? F_SMALL : F_BODY;
+    const char *later = noe ? later_off : later_all;
+    float a = fminf(1, (now - t_su) / 0.2f);
+    ui_rect(0, 0, ui_w, ui_h, C(P_BACKGROUND, 0.6f * a));
+    int tf = compact ? F_HEAD : F_TITLE;
+    float w = fminf(ui_w - 2 * M, compact ? 600 : 860), x = (ui_w - w) / 2, pad = compact ? 20 : 32;
+    float iw = w - 2 * pad, bh = compact ? 44 : 56, gap = compact ? 24 : 36, r = compact ? 11 : 15;
+    float th = ui_line_height(tf), rh = ui_line_height(F_ROW);
+    char t[200];
+    su_named(t, sizeof t, tf, iw - 2 * r - 14, "", " is out");
+    float oh = noe ? ui_text_wrap_height(of, off, iw) + 8 : 0;
+    float fixed = 2 * pad + th + 14 + (su_title[0] ? rh + 10 : 0) + 20 + oh + ui_text_wrap_height(F_SMALL, later, iw) + 20 + bh;
+    /* its lines: all of them where they fit, else a window of them that scrolls (two lines at the least) */
+    float room = compact ? BOTTOM - TOP - fixed - 8 : fminf(BOTTOM - TOP - fixed, 250);
+    float ih = fminf(su_items_height(iw), fmaxf(room, 2 * ui_line_height(F_BODY)));
+    float h = fixed + ih, y = TOP + (BOTTOM - TOP - h) / 2, yy = y + pad;
+    ui_rect(x, y, w, h, C(P_BACKGROUND, a));     /* (nothing of the page shows through its text) */
+    panel(x, y, w, h, a);
+    ui_rect_outline(x, y, w, h, 2, C(P_ACCENT, a));
+    su_badge(x + pad + r, yy + th * 0.52f, r, a);
+    ui_text(tf, x + pad + 2 * r + 14, yy, fit(tf, t, iw - 2 * r - 14), C(P_TEXT, a), 0);
+    yy += th + 14;
+    if (su_title[0]) {
+        ui_text(F_ROW, x + pad, yy, fit(F_ROW, su_title, iw), C(P_ACCENT, a), 0);
+        yy += rh + 10;
+    }
+    su_items_view(x + pad, yy, iw, ih, su_scroll, &su_sm, &su_most, dt, a);
+    ui_rect(x + pad, yy + ih + 8, iw, 2, C(P_TEXT, 0.14f * a));         /* (the lines end here: what follows is the notice's own) */
+    yy += ih + 20;
+    if (noe) {
+        ui_text_wrap(of, x + pad, yy, off, C(P_TEXT, a), iw);
+        yy += oh;
+    }
+    yy += ui_text_wrap(F_SMALL, x + pad, yy, later, C(P_TEXT, 0.62f * a), iw) + 20;
+    float bw = fminf(compact ? 200 : 240, (iw - gap) / 2);
+    button(x + pad, yy, bw, bh, "Update now", a, su_btn == 0);
+    button(x + pad + bw + gap, yy, bw, bh, "Later", a, su_btn == 1);
+}
+
+/* the update's window: the install window's ring. A third of it for the look at the card's files, most of the
+ * rest for the download, the last piece for putting the files in place. At the end the check, and Pinedra
+ * Collection starts again by itself (su_frame). After a failure what the engine said, Try again and Close */
+static void su_window(float dt)
+{
+    int st = atomic_load(&su_run), ph = atomic_load(&su_phase);
+    float a = fminf(1, (now - t_su) / 0.25f);
+    ui_rect(0, 0, ui_w, ui_h, C(P_BACKGROUND, 0.78f * a));
+    int tf = compact ? F_HEAD : F_TITLE;
+    float pad = compact ? 20 : 34, R = compact ? 72 : 96, th = compact ? 13 : 17;
+    float w = fminf(ui_w - 2 * M, compact ? 600 : 960), bh = compact ? 46 : 54;
+    float lh = ui_line_height(F_BODY) * 1.38f, tl = ui_line_height(tf), ls = ui_line_height(F_SMALL);
+    float foot = fmaxf(bh, 2 * (compact ? 7 : 9) + 14 + ls);      /* the steps and a line, or the buttons */
+    float h = pad + tl * 1.5f + 2 * R + (compact ? 30 : 46) + foot + pad + (tate ? 5 * lh : 0);
+    h = fminf(h, BOTTOM - TOP);
+    float x = (ui_w - w) / 2, y = TOP + (BOTTOM - TOP - h) / 2, px = x + pad, ty = y + pad;
+    ui_rect(x, y, w, h, C(P_BACKGROUND, a));     /* (nothing of the page shows through its text) */
+    panel(x, y, w, h, a);
+    ui_rect_outline(x, y, w, h, 2, C(P_ACCENT, a));
+    /* Pinedra's mark in its corner, turning while the update runs, a shine over it at the end (not where the
+     * title needs the whole width: 640 x 480) */
+    float ms = compact ? 0 : 58, fin = t_su_end >= 0 ? now - t_su_end : 0;
+    float shine = st == 2 ? fmaxf(0, 1 - fabsf(fin - 0.55f) / 0.45f) : st == 1 ? fmaxf(0, 1 - fabsf(fmodf(now, 4) - 0.6f) / 0.45f) : 0;
+    if (ms > 0)
+        scene_mark_a(x + w - pad - ms * 0.40f, ty + tl * 0.55f, ms, st == 1 ? 0.55f * sinf(now * 1.1f) : 0.2f, shine, a);
+    char t[320], s1[64], s2[64];
+    float tw = w - 2 * pad - (ms > 0 ? ms + 12 : 0);
+    if (st == 2)
+        su_named(t, sizeof t, tf, tw, "", " is installed");
+    else if (st == 3)
+        snprintf(t, sizeof t, "Couldn't update Pinedra");
+    else if (st == 5)
+        snprintf(t, sizeof t, "Pinedra is up to date");
+    else
+        su_named(t, sizeof t, tf, tw, "Updating to ", "");
+    ui_text(tf, px, ty, fit(tf, t, tw), C(P_TEXT, a), 0);
+    float cy0 = ty + tl * 1.5f, by = y + h - bh - pad;
+    float gx = tate ? x + w / 2 : px + R + 12, gy = cy0 + R + (compact ? 8 : 14);
+    int fi = atomic_load(&su_file), fn = atomic_load(&su_files);
+    long long dn = atomic_load(&su_done), tot = atomic_load(&su_total);
+    float part = tot > 0 ? fminf(1, (float)dn / (float)tot) : fn > 0 ? fminf(1, (float)fi / (float)fn) : 0;
+    float target = st != 1 ? 1 : ph <= 1 ? 0.30f * part : ph == 2 ? 0.30f + 0.62f * part : 0.92f + 0.08f * part;
+    int wait = st == 1 && ph == 0;      /* the database is being read: no part to show yet */
+    ring_gauge(gx, gy, R, th, st == 3 ? 3 : st == 1 ? 1 : 2, target, wait, wait ? "..." : NULL,
+               ph <= 1 ? "checking" : ph == 2 ? "downloading" : "installing", &su_gauge,
+               t_su_end >= 0 ? now - t_su_end : 0, dt, a);
+
+    float ix = gx + R + (compact ? 26 : 46), iw2 = x + w - ix - pad, yy = gy - R + 4;
+    if (tate)
+        ix = px, iw2 = w - 2 * pad, yy = gy + R + 24;
+    if (st == 1) {
+        const char *l1 = ph == 0 ? "Asking for the new release" : ph == 1 ? "Looking at Pinedra's files"
+                         : ph == 2 ? "Downloading the new files" : "Putting the new files in place";
+        const char *l2 = ph == 0 ? "Please wait" : ph == 1 ? "to see which of them the new release changes"
+                         : ph == 2 ? "the same ones update_all would bring" : "Don't switch the MiSTer off now";
+        yy += ui_text_wrap(F_ROW, ix, yy, l1, C(P_TEXT, a), iw2) + lh * 0.2f;
+        yy += ui_text_wrap(F_BODY, ix, yy, l2, ph == 3 ? C(P_ACCENT, a) : C(P_TEXT, 0.62f * a), iw2) + lh * 0.3f;
+        if (ph == 2 && tot > 0) {
+            bytes_text(s1, sizeof s1, dn);
+            bytes_text(s2, sizeof s2, tot);
+            snprintf(t, sizeof t, "%s of %s", s1, s2);
+            ui_text(F_BODY, ix, yy, t, C(P_TEXT, a), 0);
+            yy += lh;
+        }
+        if (fn > 0) {
+            snprintf(t, sizeof t, "%d of %d files", fi, fn);
+            ui_text(F_BODY, ix, yy, t, C(P_TEXT, ph == 2 ? 0.85f * a : a), 0);
+        }
+    } else if (st == 2) {
+        bytes_text(s1, sizeof s1, su_got_bytes);
+        snprintf(t, sizeof t, "%d new file%s, %s", su_got_files, su_got_files == 1 ? "" : "s", s1);
+        ui_text(F_ROW, ix, yy, t, C(P_ACCENT, a), 0);
+        yy += lh * 1.3f;
+        ui_text_wrap(F_BODY, ix, yy, su_entry ? "Pinedra Collection starts again by itself and shows you what is new. "
+                     "Pinedra is in update_all now too." : "Pinedra Collection starts again by itself and shows you what is new.",
+                     C(P_TEXT, a), iw2);
+    }
+    if (st == 1 || st == 2) {
+        /* the steps along the bottom, under them what stays */
+        float sy = y + h - pad - ls - 14 - 2 * (compact ? 7 : 9);
+        su_steps(px, sy, fminf(w - 2 * pad, compact ? 560 : 720), st == 2 ? 3 : ph <= 1 ? 0 : ph == 2 ? 1 : 2, a);
+        ui_text(F_SMALL, px, y + h - pad - ls, fit(F_SMALL, "Your games, saves and settings stay as they are.", w - 2 * pad),
+                C(P_TEXT, 0.62f * a), 0);
+    }
+    if (st == 3) {
+        snprintf(t, sizeof t, "%s", su_err[0] ? su_err : "It failed");
+        t[0] = (char)toupper((unsigned char)t[0]);
+        yy += ui_text_wrap(F_BODY, ix, yy, t, C(P_ACCENT, a), iw2) + 8;
+        int noe = atomic_load(&su_noentry);
+        ui_text_wrap(F_SMALL, ix, yy, ph < 3 ? noe ? "Nothing was changed. You can try again, or install the new offline package."
+                     : "Nothing was changed. You can try again, or run update_all."
+                     : noe ? "Some files are the new ones already. Try again, or install the new offline package, to finish it."
+                     : "Some files are the new ones already. Try again, or run update_all, to finish it.",
+                     C(P_TEXT, 0.62f * a), iw2);
+        float bw = ui_text_width(F_ROW, "Try again") + 70;
+        button(px, by, bw, bh, "Try again", a, su_btn == 0);
+        button(px + bw + 24, by, ui_text_width(F_ROW, "Close") + 80, bh, "Close", a, su_btn == 1);
+    } else if (st == 5) {
+        ui_text_wrap(F_BODY, ix, yy, "The release that is installed is the newest one.", C(P_TEXT, a), iw2);
+        button(px, by, ui_text_width(F_ROW, "Close") + 80, bh, "Close", a, 1);
+    }
+}
+
+/* Settings, Update: the release that is out, what it brings, the button that takes it */
+static void su_panel(float px, float y, float iw, float ca, float dt)
+{
+    static const char help_all[] = "Downloads the new files and starts Pinedra Collection again, with your games, saves "
+                                   "and settings as they are. update_all brings the same update.";
+    static const char help_off[] = "Downloads the new files and starts Pinedra Collection again, with your games, saves "
+                                   "and settings as they are. This MiSTer was set up with the offline package, so "
+                                   "Update now also adds Pinedra to update_all.";
+    const char *help = atomic_load(&su_noentry) ? help_off : help_all;
+    char t[200], here[32];
+    float bh = compact ? 44 : 54, bw = ui_text_width(F_ROW, "Update now") + (compact ? 60 : 80);
+    float hh = ui_text_wrap_height(F_SMALL, help, iw - 14), by = BOTTOM - 12 - hh - 14 - bh;
+    versions_get("release", here, sizeof here);
+    su_named(t, sizeof t, F_ROW, iw, "", " is out");
+    ui_text(F_ROW, px, y, fit(F_ROW, t, iw), C(P_ACCENT, ca), 0);
+    y += ui_line_height(F_ROW) + 4;
+    if (here[0]) {
+        snprintf(t, sizeof t, "This MiSTer has %s.", here);
+        ui_text(F_BODY, px, y, t, C(P_TEXT, 0.62f * ca), 0);
+        y += ui_line_height(F_BODY) + 4;
+    }
+    y += compact ? 8 : 14;
+    if (su_title[0] && y + ui_line_height(F_BODY) < by - 10) {
+        ui_text(F_BODY, px, y, fit(F_BODY, su_title, iw), C(P_TEXT, ca), 0);
+        y += ui_line_height(F_BODY) + 8;
+    }
+    su_items_view(px, y, iw, fminf(su_items_height(iw), by - 12 - y), sup_scroll, &sup_sm, &sup_most, dt, ca);
+    button(px, by, bw, bh, "Update now", ca, sfocus);
+    ui_text_wrap(F_SMALL, px, by + bh + 14, help, C(P_TEXT, 0.62f * ca), iw - 14);
+}
+
 static void settings_page(float dt)
 {
     float a = page_a(), ox = page_x();
+    int ncat = nscat();
+    if (scat >= ncat)                   /* (the category Update, and its release no longer known) */
+        scat = ncat - 1, sfocus = 0;
     float lw = compact ? 200 : 300, lx = M + ox, lh = BOTTOM - TOP;
     int cf = compact ? F_BODY : F_ROW;
     float ch = compact ? 46 : 54, cy0 = TOP + 14;
@@ -10629,31 +11518,36 @@ static void settings_page(float dt)
         float sh = 46, xs[NSCAT], ws[NSCAT], sum = 0, x = lx + 12;
         lw = ui_w - 2 * M;
         panel(lx, TOP, lw, sh, a);
-        for (int c = 0; c < NSCAT; c++)
-            sum += ws[c] = ui_text_width(F_SMALL, SCATS[c].name) + (c == SCAT_MUSIC && mu_active() ? 22 : 0);
-        float gap = fminf(30, (lw - 24 - sum) / (NSCAT - 1));
-        for (int c = 0; c < NSCAT; c++)
+        for (int c = 0; c < ncat; c++)
+            sum += ws[c] = ui_text_width(F_SMALL, SCATS[c].name) + (c == SCAT_MUSIC && mu_active() ? 22 : 0) +
+                           (c == SCAT_UPDATE ? 22 : 0);
+        float gap = fminf(30, (lw - 24 - sum) / (ncat - 1));
+        for (int c = 0; c < ncat; c++)
             xs[c] = x, x += ws[c] + gap;
-        int c0 = (int)sm_cat, c1 = c0 < NSCAT - 1 ? c0 + 1 : c0;
+        int c0 = (int)sm_cat, c1 = c0 < ncat - 1 ? c0 + 1 : c0;
         float f = sm_cat - c0, fx = xs[c0] + (xs[c1] - xs[c0]) * f - 8, fw = ws[c0] + (ws[c1] - ws[c0]) * f + 16;
         if (!sfocus)
             focus_box(fx, TOP + 7, fw, sh - 14, a, 1);
         else
             ui_rect(fx, TOP + 7, fw, sh - 14, C(P_TEXT, 0.10f * a));
-        for (int c = 0; c < NSCAT; c++) {
+        for (int c = 0; c < ncat; c++) {
             float cw = ui_text(F_SMALL, xs[c], TOP + (sh - ui_line_height(F_SMALL)) / 2 - 1, SCATS[c].name,
                                C(P_TEXT, (c == scat ? 1 : 0.62f) * a), 0);
             if (c == SCAT_MUSIC && mu_active())
                 eq_glyph(xs[c] + cw + 8, TOP + (sh - 12) / 2, 12, a, music_state() == MS_PLAYING);
+            if (c == SCAT_UPDATE)
+                su_badge(xs[c] + cw + 14, TOP + sh / 2, 7, a);
         }
         dx = lx, dw = lw, ptop = TOP + sh + 10;
     } else {
         panel(lx, TOP, lw, lh, a);
-        for (int c = 0; c < NSCAT; c++) {
+        for (int c = 0; c < ncat; c++) {
             float cw = ui_text(cf, lx + 26, cy0 + c * ch + (ch - 4 - ui_line_height(cf)) / 2, SCATS[c].name,
                                C(P_TEXT, (c == scat ? 1 : 0.62f) * a), 0);
             if (c == SCAT_MUSIC && mu_active())     /* the music plays */
                 eq_glyph(lx + 26 + cw + 12, cy0 + c * ch + (ch - 4 - 14) / 2, 14, a, music_state() == MS_PLAYING);
+            if (c == SCAT_UPDATE)                   /* a release of Pinedra is out */
+                su_badge(lx + 26 + cw + (compact ? 16 : 20), cy0 + c * ch + (ch - 4) / 2, compact ? 8 : 10, a);
         }
         if (!sfocus)
             focus_box(lx + 10, cy0 + sm_cat * ch, lw - 20, ch - 4, a, 1);
@@ -10681,6 +11575,10 @@ static void settings_page(float dt)
     y += ui_line_height(tf) * 1.6f;
     if (scat == SCAT_THEMES) {
         themes_panel(px, y, iw, ca, a, dt);
+        return;
+    }
+    if (scat == SCAT_UPDATE) {
+        su_panel(px, y, iw, ca, dt);
         return;
     }
     float rh2 = compact ? 39 : 48;
@@ -11953,7 +12851,7 @@ static void picker(float dt)
  * clock, which Collection's games take from then on (the driver, 0.5.57/0.5.59). A test (clock.c) keeps the
  * highest clock passed; a test that did not end (a freeze) is found at the next start (clock_left) and
  * said. */
-enum { CLK_NONE, CLK_ASK, CLK_TEST, CLK_RESULT, CLK_FROZE, CLK_GPU_NOTE, CLK_GPU_BACK };
+enum { CLK_NONE, CLK_ASK, CLK_TEST, CLK_RESULT, CLK_FROZE, CLK_GPU_NOTE, CLK_GPU_BACK, CLK_ARC };
 static int clk_pending, clk_btn, clk_step, clk_good, clk_result;
 /* the GPU clock's notices (0.39.1), in the same dialog after the processor's: what 125 MHz means, once
  * after the update, and that the daemon set 100 MHz after a game stopped at 125 */
@@ -12014,16 +12912,196 @@ static void clk_start(int target)
     }
 }
 
+/* ---- MiSTer.ini's [arcade] and the titles with their own button names (0.54.0) ---------------------------
+ * An entry of the arcade kind makes main read MiSTer.ini's section [arcade] for the title too, which a player
+ * may have written for the arcade cores (another screen mode, a filter). padnames.c works out the lines that give
+ * the titles back what they have without that section (ini_block), and Collection asks once whether it may put
+ * them at the end of MiSTer.ini (CLK_ARC, in the notices' dialog). After a yes its block, between its two marks,
+ * is kept up to date without a word (another title with an entry, a changed [arcade]) and taken out when nothing
+ * wants it any more. After a "Not now" (settings/arcade_ini) the question stays away, and the row Arcade settings
+ * in Settings, General opens it. The file as it was before Collection's last change: settings/MiSTer.ini.before.
+ * PND_MISTER_INI names another file (the tests), and a test tree has its own beside its root: a test never
+ * writes to the card's */
+static char arc_block[6000], arc_games[300];
+static int arc_ngames, arc_pending, arc_on;
+
+static const char *arc_ini(void)
+{
+    static char p[1200];
+    const char *e = getenv("PND_MISTER_INI");
+    snprintf(p, sizeof p, "%s/MiSTer.ini", fat_base());
+    return e && *e ? e : p;
+}
+
+/* MiSTer.ini whole, from malloc. NULL without the file, and for one that is left alone: larger than 1 MB, or with
+ * a 0 byte in it */
+static char *arc_read(void)
+{
+    enum { MAX = 1 << 20 };
+    FILE *f = fopen(arc_ini(), "rb");
+    char *t = f ? malloc(MAX + 2) : NULL;
+    if (!t) {
+        if (f)
+            fclose(f);
+        return NULL;
+    }
+    size_t k = fread(t, 1, MAX + 1, f);
+    fclose(f);
+    if (k > MAX || memchr(t, 0, k)) {
+        free(t);
+        return NULL;
+    }
+    t[k] = 0;
+    return t;
+}
+
+/* the lines for the titles that have an entry of the arcade kind now: arc_block and the number of its settings
+ * lines, the titles' names for the question. -1 when it cannot be said (no file, more lines than arc_block
+ * holds). *TEXT: the file, from malloc */
+static int arc_work(char **text)
+{
+    static ini_title t[512];
+    int nt = 0, more = 0;
+    arc_block[0] = arc_games[0] = 0;
+    arc_ngames = 0;
+    *text = arc_read();
+    if (!*text)
+        return -1;
+    for (int g = 0; g < NGAMES && nt < 512; g++) {
+        char p[1100];
+        snprintf(p, sizeof p, "%s/%s.mra", menu_dir(), GAMES[g].name);
+        if (access(p, F_OK) != 0)
+            continue;
+        const char *c = core_file_of(g);
+        t[nt].set = core_of(g);
+        t[nt].own = c ? mra_rbf(c) : CONFIG_CORE;      /* (the core's own name is its file's) */
+        nt++;
+        size_t l = strlen(arc_games);
+        if (!more && l + strlen(GAMES[g].name) + 2 < sizeof arc_games - 24)
+            snprintf(arc_games + l, sizeof arc_games - l, "%s%s", l ? ", " : "", GAMES[g].name);
+        else
+            more++;
+    }
+    if (more)
+        snprintf(arc_games + strlen(arc_games), 24, " and %d more", more);
+    arc_ngames = nt;
+    int k = nt ? ini_block(*text, t, nt, arc_block, sizeof arc_block) : 0;
+    if (k < 0) {
+        arc_block[0] = 0;
+        free(*text);
+        *text = NULL;
+    }
+    return k;
+}
+
+/* MiSTer.ini with BLOCK in the place of Pinedra's ("": without one). The file as it is goes into settings/
+ * first, the new one is written beside it and renamed over it. 1 when done */
+static int arc_write(const char *text, const char *block)
+{
+    char bak[1200], tmp[1300];
+    char *nw = ini_block_put(text, block);
+    if (!nw)
+        return 0;
+    snprintf(bak, sizeof bak, "%s/settings", root);
+    mkdir(bak, 0755);
+    snprintf(bak, sizeof bak, "%s/settings/MiSTer.ini.before", root);
+    snprintf(tmp, sizeof tmp, "%s.pinedra", arc_ini());
+    int ok = text_put(bak, text) == 0;
+    FILE *f = ok ? fopen(tmp, "wb") : NULL;
+    if (f) {
+        ok = fputs(nw, f) >= 0 && fflush(f) == 0 && fsync(fileno(f)) == 0;
+        ok = fclose(f) == 0 && ok;
+        ok = ok && rename(tmp, arc_ini()) == 0;
+        if (!ok)
+            unlink(tmp);
+    } else
+        ok = 0;
+    free(nw);
+    return ok;
+}
+
+/* looked at after the menu's entries were brought up to date. Pinedra's block there: kept up to date or taken
+ * out, without a word. Not there and wanted: arc_lines, and with ASK the question, unless it was answered with
+ * "Not now" before */
+static void arc_check(int ask)
+{
+    char *s, p[1100];
+    int k = arc_work(&s);
+    arc_lines = 0;
+    if (k < 0)
+        return;
+    if (ini_block_there(s)) {
+        if (!ini_block_is(s, arc_block) && arc_write(s, arc_block))
+            printf("MiSTer.ini: Pinedra Collection's arcade lines %s\n", k ? "brought up to date" : "taken out");
+    } else if (k > 0) {
+        gpu_file(p, sizeof p, "arcade_ini");
+        arc_lines = k;
+        if (ask && access(p, F_OK) != 0)
+            arc_pending = 1;
+    }
+    free(s);
+}
+
+/* the row of Settings, General: the question again */
+static void arc_open(void)
+{
+    arc_check(0);
+    if (arc_lines > 0)
+        clk_mode = CLK_ARC, clk_btn = 0, t_clk = now;
+    else
+        say("MiSTer.ini needs no lines now");
+}
+
+/* the question answered: closed, and the Settings page's row, which may have gone, no longer under the focus */
+static void arc_close(void)
+{
+    clk_mode = CLK_NONE;
+    if (page == PG_SETTINGS) {
+        int n = scat_n(scat) + (scat == SCAT_BG);
+        if (sidx > n - 1)
+            sidx = n > 0 ? n - 1 : 0;
+        crow = scat_row(scat, sfocus ? (sidx < scat_n(scat) ? sidx : scat_n(scat) - 1) : 0);
+    }
+}
+
+static void arc_answer(int add)
+{
+    char *s = NULL, p[1100];
+    gpu_file(p, sizeof p, "arcade_ini");
+    if (!add) {
+        text_put(p, "no\n");
+        say("MiSTer.ini stays as it is");
+    } else {
+        int k = arc_work(&s);
+        if (k > 0 && arc_write(s, arc_block)) {
+            unlink(p);
+            arc_lines = 0;
+            say("Added to MiSTer.ini");
+        } else if (k == 0) {
+            arc_lines = 0;
+            say("MiSTer.ini needs no lines now");
+        } else
+            say("Couldn't write MiSTer.ini");
+        free(s);
+    }
+    arc_close();
+}
+
 /* each frame: the question when it is due and nothing else is open; a test's end; the dialog */
 static void clk_dialog(void);
 static void clk_frame(void)
 {
     int quiet = !clk_mode && !news_open && !keep_open && !pk.open && eng_g < 0 && mv_g < 0 && del_g < 0 &&
-                ini_g < 0 && warn_g < 0 && !vis_on && !err_mode && !ins_mode;
+                ini_g < 0 && warn_g < 0 && !vis_on && !err_mode && !ins_mode && !su_mode;
     if (clk_pending && quiet)
         clk_mode = clk_pending, clk_pending = 0, clk_btn = 0, t_clk = now;
     else if (gpu_pending && !clk_pending && quiet)
         clk_mode = gpu_pending, gpu_pending = 0, clk_btn = 0, t_clk = now;
+    else if (arc_due && arc_on && quiet) {
+        arc_due = 0;                    /* MiSTer.ini by the menu's entries: its question after the other notices */
+        arc_check(1);
+    } else if (arc_pending && quiet)
+        clk_mode = CLK_ARC, arc_pending = 0, clk_btn = 0, t_clk = now;
     if (clk_mode == CLK_TEST) {
         int step, good;
         float k;
@@ -12062,6 +13140,13 @@ static void clk_action(int a)
     } else if (clk_mode == CLK_TEST) {
         if (a == A_BACK)
             clock_test_stop();
+    } else if (clk_mode == CLK_ARC) {
+        if (a == A_LEFT && clk_btn > 0)
+            clk_btn--;
+        else if (a == A_RIGHT && clk_btn < 1)
+            clk_btn++;
+        else if (ok || a == A_BACK)
+            arc_answer(ok && clk_btn == 0);
     } else if (ok || a == A_BACK) {
         if (clk_mode == CLK_GPU_NOTE || clk_mode == CLK_GPU_BACK)
             gpu_note_done();
@@ -12077,7 +13162,11 @@ static void clk_hints(float *x, float y)
         hint(x, y, "B", "Stay at 800 MHz");
     } else if (clk_mode == CLK_TEST)
         hint(x, y, "B", "Stop the test");
-    else
+    else if (clk_mode == CLK_ARC) {
+        hint(x, y, "Left Right", "Choose");
+        hint(x, y, "A", "OK");
+        hint(x, y, "B", "Not now");
+    } else
         hint(x, y, "A", "OK");
 }
 
@@ -12135,6 +13224,14 @@ static void clk_dialog(void)
         snprintf(p[np++], 400, "You can try 125 MHz again in Settings, General, GPU clock. Please let us know on "
                  "Patreon or GitHub which MiSTer board you have, so that 125 MHz can work on more of them.");
         break;
+    case CLK_ARC:
+        snprintf(title, sizeof title, "Arcade settings in MiSTer.ini");
+        snprintf(p[np++], 400, "Your MiSTer.ini has a section for arcade cores, [arcade]. MiSTer also applies it "
+                 "to %s: %s.", arc_ngames == 1 ? "this game" : "these games", arc_games);
+        snprintf(p[np++], 400, "Pinedra Collection can add a few lines at the end of MiSTer.ini so %s now. You "
+                 "can also do this later in Settings, General.",
+                 arc_ngames == 1 ? "this game keeps the settings it has" : "these games keep the settings they have");
+        break;
     case CLK_FROZE:
         snprintf(title, sizeof title, "Back to %d MHz", good);
         snprintf(p[np++], 400, "The test of %d MHz didn't finish, so your MiSTer probably froze. Pinedra's games "
@@ -12163,12 +13260,27 @@ static void clk_dialog(void)
                      "Settings, General.", clk_set_mhz());
         }
     }
+    /* MiSTer.ini's question shows the lines it would add (without the marks): as many as fit */
+    char al[11][100];
+    int nal = 0, amore = 0;
+    for (const char *s = arc_block; clk_mode == CLK_ARC && *s;) {
+        size_t l = strcspn(s, "\r\n");
+        if (l && *s != ';' && nal < (compact ? 6 : 10))
+            snprintf(al[nal++], sizeof al[0], "%.*s", (int)l, s);
+        else if (l && *s != ';')
+            amore++;
+        s += l;
+        s += strspn(s, "\r\n");
+    }
+    if (amore)
+        snprintf(al[nal++], sizeof al[0], "and %d more line%s", amore, amore == 1 ? "" : "s");
     /* the body's font: the smaller one where the text would not fit the screen (the question at 640 x
      * 480: its layout is 800 x 600, and the text runs to about 600 rows in the body's font) */
     int bf = F_BODY;
     float h;
     for (;;) {
         h = 2 * pad + ui_line_height(tf) + 12 + 22 + (clk_mode == CLK_TEST ? bh2 : bh);
+        h += nal ? pg + nal * ui_line_height(F_SMALL) : 0;
         for (int i = 0; i < np; i++)
             h += ui_text_wrap_height(bf, p[i], iw) + (i ? pg : 0);
         if (h <= ui_h - 16 || bf == F_SMALL)
@@ -12182,6 +13294,10 @@ static void clk_dialog(void)
     yy += ui_line_height(tf) + 12;
     for (int i = 0; i < np; i++)
         yy += ui_text_wrap(bf, x + pad, yy, p[i], C(P_TEXT, 0.9f * a), iw) + (i < np - 1 ? pg : 0);
+    if (nal)
+        yy += pg;
+    for (int i = 0; i < nal; i++, yy += ui_line_height(F_SMALL))
+        ui_text(F_SMALL, x + pad + 24, yy, fit(F_SMALL, al[i], iw - 24), C(P_TEXT, 0.7f * a), 0);
     yy += 22;
     if (clk_mode == CLK_TEST) {
         ui_rect_outline(x + pad, yy, iw, bh2, 2, C(P_TEXT, 0.5f * a));
@@ -12190,6 +13306,11 @@ static void clk_dialog(void)
         static const char *lab[3] = { "Test 1000 MHz", "Test 1200 MHz", "Stay at 800 MHz" };
         float bw = (iw - 2 * gap) / 3;
         for (int i = 0; i < 3; i++)
+            button_f(x + pad + i * (bw + gap), yy, bw, bh, lab[i], a, clk_btn == i, compact ? F_SMALL : F_ROW);
+    } else if (clk_mode == CLK_ARC) {
+        static const char *lab[2] = { "Add", "Not now" };
+        float bw = fminf(compact ? 200 : 240, (iw - gap) / 2);
+        for (int i = 0; i < 2; i++)
             button_f(x + pad + i * (bw + gap), yy, bw, bh, lab[i], a, clk_btn == i, compact ? F_SMALL : F_ROW);
     } else {
         float bw = fminf(compact ? 200 : 240, iw);
@@ -12219,6 +13340,38 @@ static void ins_frame(void)
     }
     if (ins_mode)
         ins_dialog();
+}
+
+/* each frame: the notice when a newer release has been found and nothing else is open (after What's new and the
+ * clocks' questions), once for a release; the update's end; the notice or the window */
+static void su_frame(float dt)
+{
+    static int taken;
+    if (!taken && atomic_load(&su_state) == 2) {
+        taken = 1;
+        su_pending = su_auto && !su_seen();
+    }
+    int quiet = !su_mode && !clk_mode && !clk_pending && !gpu_pending && !news_open && !keep_open && !pk.open &&
+                eng_g < 0 && mv_g < 0 && del_g < 0 && ini_g < 0 && warn_g < 0 && upd_g < 0 && dlg < 0 && !proc_open &&
+                !vis_on && !err_mode && !ins_mode && !party && t_exit < 0;
+    if (su_pending && quiet && su_known()) {
+        su_pending = 0, su_mode = 1, su_btn = 0, t_su = now, su_scroll = su_sm = 0;
+        su_seen_write();
+    }
+    int st = atomic_load(&su_run);
+    if (su_mode == 2 && st == 4) {      /* cancelled: nothing was changed */
+        su_close();
+        say("Update cancelled");
+    }
+    if (su_mode == 2 && st >= 2 && t_su_end < 0)
+        t_su_end = now, su_btn = 0;
+    /* done: the check for a moment, then the new Pinedra Collection (main's end asks the daemon for it) */
+    if (su_mode == 2 && st == 2 && su_auto && !su_restart && t_exit < 0 && now - t_su_end > 2.6f)
+        su_restart = 1, t_exit = now;
+    if (su_mode == 1)
+        su_notice(dt);
+    else if (su_mode == 2)
+        su_window(dt);
 }
 
 /* A game's new program on its way (bgu_next): the footer's right end. A small ring with a piece that turns,
@@ -12308,6 +13461,28 @@ static void footer(void)
         hint(&x, y, "Left Right", "Choose");
         hint(&x, y, "A", "OK");
         hint(&x, y, "B", "Back to the menu");
+        return;
+    }
+    if (su_mode == 1) {
+        hint(&x, y, "Left Right", "Choose");
+        hint(&x, y, "A", "OK");
+        hint(&x, y, "B", "Later");
+        if (su_most > 0)
+            hint(&x, y, "Up Down", "Scroll");
+        return;
+    }
+    if (su_mode == 2) {
+        int st = atomic_load(&su_run);
+        if (st == 1) {
+            hint(&x, y, "...", "Updating: keep Pinedra Collection open until it's done");
+            if (atomic_load(&su_phase) < 3)
+                hint(&x, y, "B", "Cancel");
+        } else if (st == 3) {
+            hint(&x, y, "Left Right", "Choose");
+            hint(&x, y, "A", "OK");
+            hint(&x, y, "B", "Close");
+        } else if (st == 5)
+            hint(&x, y, "A", "Close");
         return;
     }
     if (news_open) {
@@ -12462,6 +13637,11 @@ static void footer(void)
         if (np_g >= 0)
             hint(&x, y, "Start", "Stop");
         hint(&x, y, "B", "Back");
+    } else if (page == PG_SETTINGS && scat == SCAT_UPDATE) {
+        hint(&x, y, "A", sfocus ? "Update now" : "Open");
+        hint(&x, y, "B", "Back");
+        if (sfocus && sup_most > 0)
+            hint(&x, y, "Up Down", "Scroll");
     } else if (page == PG_SETTINGS && scat == SCAT_THEMES) {
         hint(&x, y, "Up Down", "Choose");
         hint(&x, y, "B", "Back");
@@ -12804,6 +13984,7 @@ static void draw(float t, float dt)
         proc_dialog();
     clk_frame();
     ins_frame();
+    su_frame(dt);
     footer();
     int upd_line = bgu_line(dt);        /* a game's new program on its way: the footer's right end */
 
@@ -12975,6 +14156,7 @@ int main(int argc, char **argv)
         gpu_mhz_now = atoi(ASETTINGS[ASET_GPU].val[asetv[ASET_GPU]]);  /* the games' shortcuts by it */
         char changed[128];
         cores_sync(changed, sizeof changed);
+        arc_check(0);                   /* (MiSTer.ini's lines of Pinedra's, where the player said yes before) */
         filter_sync();                  /* update_all's filter: the games whose files are there */
         int n = 0;
         for (int g = 0; g < NGAMES; g++)
@@ -13055,6 +14237,10 @@ int main(int argc, char **argv)
         pthread_t th;                   /* gibletto's latest releases on GitHub (0.30.0) */
         if (pthread_create(&th, NULL, gl_thread, NULL) == 0)
             pthread_detach(th);
+        /* is a newer release of Pinedra out (0.53.0)? */
+        su_auto = !demo;
+        if (pthread_create(&th, NULL, su_check_thread, NULL) == 0)
+            pthread_detach(th);
     }
     /* what else uses the processor (0.33.0): Settings, CPU Activity, Processes, and the bug report's list (bugreport.sh
      * takes the file); on the error screen too, for its bug report */
@@ -13106,6 +14292,7 @@ int main(int argc, char **argv)
     /* then the processor clock's question (a first start with it), or what a test that did not end
      * left (clk_frame shows it once What's new is closed) */
     if (!err_mode && !demo) {
+        arc_on = 1;                     /* (then MiSTer.ini's question, where it has something to ask) */
         clk_pending = clk_froze ? CLK_FROZE : !cpu_chosen ? CLK_ASK : CLK_NONE;
         gpu_pending = gpu_note_due();   /* then the GPU clock's notice (0.39.1) */
     }
@@ -13128,9 +14315,30 @@ int main(int argc, char **argv)
             } else if (!strcmp(tok, "news")) {
                 now = t;
                 news_show(news_due);
+            } else if (!strcmp(tok, "arcade")) {
+                now = t;                /* MiSTer.ini's question (0.54.0), for pictures */
+                snprintf(arc_games, sizeof arc_games, "Cave Story");
+                snprintf(arc_block, sizeof arc_block, "[p_Cave Story]\nvideo_mode=6\nvscale_mode=0\n");
+                arc_ngames = 1, arc_lines = 2, clk_mode = CLK_ARC, clk_btn = 0, t_clk = now;
             } else if (!strcmp(tok, "clock")) {
                 now = t;                /* the processor clock's question (0.22.0), for pictures */
                 clk_mode = CLK_ASK, clk_btn = 0, t_clk = now;
+            } else if (!strcmp(tok, "update")) {
+                now = t;                /* the notice of a release that is out (0.53.0), once the check has found it */
+                for (int k = 0; k < 100 && atomic_load(&su_state) < 2; k++)
+                    usleep(100 * 1000);
+                if (su_known())
+                    su_mode = 1, su_btn = 0, t_su = now - 1, su_scroll = su_sm = 0;
+            } else if (!strncmp(tok, "updating", 8) && tok[8]) {
+                /* the update's window at a step, for pictures: 1 to 3 the engine's phases, f a failure */
+                now = t;
+                su_mode = 2, t_su = now - 1, t_su_end = -1, su_btn = 0;
+                atomic_store(&su_phase, tok[8] == 'f' ? 2 : tok[8] - '0');
+                atomic_store(&su_file, tok[8] == '1' ? 402 : 14), atomic_store(&su_files, tok[8] == '1' ? 637 : 23);
+                atomic_store(&su_done, tok[8] == '1' ? 71000000 : tok[8] == '2' ? 5347738 : 23),
+                atomic_store(&su_total, tok[8] == '1' ? 107966479 : tok[8] == '2' ? 9123456 : 23);
+                snprintf(su_err, sizeof su_err, "the download of pinedra/lib/libGL.so.1 failed (timed out): is the MiSTer online?");
+                atomic_store(&su_run, tok[8] == 'f' ? 3 : 1);
             } else if (!strcmp(tok, "sleep"))
                 usleep(1000 * 1000);    /* a second of real time for a thread (the music player's) */
             /* twelve frames a token; frame and fshot one, pad and keys none */
@@ -13213,7 +14421,7 @@ int main(int argc, char **argv)
         }
         /* while installing, 20 fps: innoextract unpacks on the ARM (3 MB/s alone) and needs the CPU
          * that the driver's threads, ahead of it in priority, would take at 60 */
-        int want = atomic_load(&iprog.state) == 1 ? 3 : 1;
+        int want = atomic_load(&iprog.state) == 1 || su_busy() ? 3 : 1;     /* (and Pinedra's own update: its engine) */
         if (want != interval)
             SDL_GL_SetSwapInterval(interval = want);
         draw(t, dt);
@@ -13222,7 +14430,8 @@ int main(int argc, char **argv)
         if (t_exit >= 0) {
             /* a game's new program on its way ends first (bgu_stop): nothing is fetched under a game */
             bgu_stop();
-            if (t - t_exit >= 0.5f && (!bgu_busy() || t - t_exit >= 0.5f + BGU_LEAVE_SECS))
+            su_stop();                  /* (and the question about a release, or an update not yet in place) */
+            if (t - t_exit >= 0.5f && ((!bgu_busy() && !su_busy()) || t - t_exit >= 0.5f + BGU_LEAVE_SECS))
                 break;
         }
     }
@@ -13255,6 +14464,15 @@ int main(int argc, char **argv)
         FILE *f = fopen("/tmp/pinedra_next", "w");
         if (f) {
             fprintf(f, "%s\n", tool_next);
+            fclose(f);
+        }
+    } else if (su_restart) {
+        /* Pinedra was updated (0.53.0): the daemon loads Pinedra Collection's core again (its "mgl PATH" loads
+         * the file as it is, the one it comes back to after a game), which starts the new program on the new
+         * core and driver. A new daemon takes over at that load */
+        FILE *f = fopen("/tmp/pinedra_next", "w");
+        if (f) {
+            fprintf(f, "mgl %s/config/Pinedra Collection.rbf\n", root);
             fclose(f);
         }
     }

@@ -62,7 +62,7 @@ if [ "${1:-}" = --off ]; then
     if [ -f "$PND/cores.txt" ]; then
         while IFS='|' read -r n d s; do
             case "$n" in '' | '#'*) continue ;; esac
-            rm -f "$MENUDIR/$n.mgl" "$MENUDIR/${n#p_}.mgl"
+            rm -f "$MENUDIR/$n.mgl" "$MENUDIR/${n#p_}.mgl" "$MENUDIR/${n#p_}.mra"
         done < "$PND/cores.txt"
     fi
     rm -f "$MENUDIR/ Pinedra Collection.mgl" "$MENUDIR/ Pinedra Config.mgl"
@@ -70,6 +70,12 @@ if [ "${1:-}" = --off ]; then
     for m in "$MENUDIR"/*.mgl; do
         grep -q '<rbf>pinedra/' "$m" 2> /dev/null && rm -f "$m"
     done
+    # the entries of the titles with their own button names, and the cores' copies they load
+    for m in "$MENUDIR"/*.mra; do
+        grep -q '<setname>p_' "$m" 2> /dev/null && rm -f "$m"
+    done
+    rm -f "$MENUDIR"/cores/Pinedra\ *.rbf "$MENUDIR"/cores/Pinedra\ *.new
+    rmdir "$MENUDIR/cores" 2> /dev/null
     rmdir "$MENUDIR" 2> /dev/null
     echo "Pinedra's daemon is stopped and no longer starts with the MiSTer;"
     echo "Pinedra's shortcuts are out of the menu, the folder \"Pinedra Collection\" too when empty."
