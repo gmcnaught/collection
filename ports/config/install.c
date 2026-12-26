@@ -395,6 +395,47 @@ static const rule ANIMALCROSSING[] = {
     { "", "gafe01*.iso", "disc", 0, 0, PAK_ANY, NULL, NULL, NULL, NULL, GC_DISC, "Animal Crossing.iso" },
     { "", "gafe01*.gcm", "disc", 0, 0, PAK_ANY, NULL, NULL, NULL, NULL, GC_DISC, "Animal Crossing.iso" },
 };
+/* Lumines and Lumines II (ports/lumines, ports/lumines2): the image of the player's own PSP disc whatever its name, taken
+ * only when the disc says that it is the US release (psp_disc): another game's image stays in the install folder */
+static const rule LUMINES[] = {
+    RA("lumines.iso", "", "*.iso", "", 0, 0, PAK_ANY, NULL, NULL),
+    RA("lumines.cso", "", "*.cso", "", 0, 0, PAK_ANY, NULL, NULL),
+};
+static const rule LUMINES2[] = {
+    RA("lumines2.iso", "", "*.iso", "", 0, 0, PAK_ANY, NULL, NULL),
+    RA("lumines2.cso", "", "*.cso", "", 0, 0, PAK_ANY, NULL, NULL),
+};
+
+/* Whether an image is of the PSP disc ID ("ULUS-10002"): its volume descriptor (sector 16) names it at 0x373. A .cso
+ * holds the sectors deflated, each found by a list of offsets: python3's zlib reads both. */
+static int psp_disc(const char *path, const char *id)
+{
+    /* Pass only a numeric file descriptor to the shell. The filename can contain anything. */
+    int fd = open(path, O_RDONLY);
+    if (fd < 0)
+        return 0;
+    char cmd[700], got[16] = "";
+    snprintf(cmd, sizeof cmd, "python3 -c 'import struct, zlib\n"
+             "f = open(\"/proc/%ld/fd/%d\", \"rb\")\n"
+             "h = f.read(24)\n"
+             "if h[:4] == b\"CISO\":\n"
+             "    size, = struct.unpack(\"<I\", h[16:20])\n"
+             "    f.seek(24 + 32768 // size * 4)\n"
+             "    a, b = struct.unpack(\"<II\", f.read(8))\n"
+             "    f.seek((a & 0x7fffffff) << h[21])\n"
+             "    d = f.read(size)\n"
+             "    d = d if a >> 31 else zlib.decompressobj(-15).decompress(d)\n"
+             "else:\n"
+             "    f.seek(32768)\n"
+             "    d = f.read(2048)\n"
+             "print(d[883:893].decode(\"latin-1\"))' 2> /dev/null", (long)getpid(), fd);
+    FILE *f = popen(cmd, "r");
+    int ok = f && fgets(got, sizeof got, f) && !strncmp(got, id, strlen(id));
+    if (f)
+        pclose(f);
+    close(fd);
+    return ok;
+}
 /* kimchiman52's Power Stone 2: the image of the player's own USA Dreamcast disc (T-1211N, version 1.000) into disc/.
  * A .gdi or a .cue whatever its name, taken only when the disc says that it is that release (ps2_disc, below), with
  * the track files it names (sheet_tracks): another release stays in the install folder. A .chd with Power Stone 2
@@ -675,6 +716,10 @@ static const game_rules GAMES[] = {
       "thbgm.dat, both.", "th07.dat and thbgm.dat from the game's folder"),
     G("pilotwings64", PW64, -1, "Pilotwings 64 needs an unmodified dump of your own USA Nintendo 64 cartridge.",
       "the USA cartridge dump, uncompressed (8 MiB, .z64, .v64 or .n64)"),
+    G("lumines", LUMINES, -1, "Lumines needs the image of your own PSP disc, the US release of Lumines: Puzzle Fusion "
+      "(ULUS10002).", "the disc's image (.iso or .cso)"),
+    G("lumines2", LUMINES2, -1, "Lumines II needs the image of your own PSP disc, the US release (ULUS10183).",
+      "the disc's image (.iso or .cso)"),
     G("animalcrossing", ANIMALCROSSING, -1, "Animal Crossing needs the image of your own USA GameCube disc (GAFE01, "
       "revision 0) as a plain .iso or .gcm. Other formats (RVZ, CISO, NKit) are converted to ISO in Dolphin first.",
       "the disc's whole image (.iso or .gcm) with Animal Crossing or GAFE01 in its name"),
@@ -1371,6 +1416,10 @@ static void scan_game(const char *root, const game_rules *g, const char *dir, in
                 if (r == PW64 && (fl[i].inst >= 0 || !pw64_cart(fl[i].path)))
                     continue;
                 if (r == DONUTDODO && (fl[i].inst >= 0 || !sha256_is(fl[i].path, DONUTDODO_SHA256)))
+                    continue;
+                if ((r == &LUMINES[0] || r == &LUMINES[1]) && (fl[i].inst >= 0 || !psp_disc(fl[i].path, "ULUS-10002")))
+                    continue;
+                if ((r == &LUMINES2[0] || r == &LUMINES2[1]) && (fl[i].inst >= 0 || !psp_disc(fl[i].path, "ULUS-10183")))
                     continue;
                 if ((r == &POWERSTONE2[0] || r == &POWERSTONE2[1]) && (fl[i].inst >= 0 || !ps2_disc(fl[i].path)))
                     continue;
@@ -2099,7 +2148,7 @@ int install_size_mb(const char *game_id)
         { "tnt", 25 }, { "hexen", 25 }, { "deathkings", 10 }, { "heretic", 20 }, { "cavestory", 6 }, { "tyrian", 12 },
         { "abuse", 170 }, { "homeworld", 320 },
         { "mdk", 155 },
-        { "darkforces", 70 }, { "pilotwings64", 20 },
+        { "darkforces", 70 }, { "pilotwings64", 20 }, { "lumines", 210 }, { "lumines2", 1140 },
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
         { "donutdodo", 35 },
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
