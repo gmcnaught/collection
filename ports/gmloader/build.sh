@@ -1,7 +1,7 @@
 #!/bin/bash
 # build.sh - gmloader-next, the loader that runs GameMaker's Android runner on the MiSTer's ARM, for the GameMaker
-# games on Pinedra GPU's core with the OpenGL ES 2 profile, Maldita Castilla and Cursed Castilla (ports/maldita,
-# ports/cursedcastilla), which share this folder (ports/launcher/shared.txt): built at its pinned commit in its own
+# games on Pinedra GPU's core with the OpenGL ES 2 profile, Maldita Castilla, Cursed Castilla and Undertale
+# (ports/maldita, ports/cursedcastilla, ports/undertale), which share this folder (ports/launcher/shared.txt): built at its pinned commit in its own
 # docker image (its Dockerfile.gmloader-build):
 #
 #     ports/gmloader/build.sh WORKDIR
@@ -11,7 +11,7 @@
 # which the core's games share), gmloader-sdl-keymap.patch (the gamepad as a game's keyboard,
 # GMLOADER_JOY_KEYMAP, with SDL's gamepads: Cursed Castilla's) and gmloader-egl-pace-sound.patch (the screen paces
 # the game, GMLOADER_FRAME_SLEEP=0; the runner's sound mixed at the sounds' 44.1 kHz, GMLOADER_AL_HZ).
-# The runner, for both games: GameMaker's Android runner of PortMaster's port of Cursed Castilla
+# The runner, for the two Castilla games (Undertale brings its own): GameMaker's Android runner of PortMaster's port of Cursed Castilla
 # (cursedcastilla.port, a zip with lib/ alone: here runner.apk), pinned by its SHA-256. It reads Maldita Castilla's
 # older data too; the runner in Maldita Castilla's own Android build does not read Cursed Castilla's.
 # Out: WORKDIR/gmloader-mister/ for /media/fat/pinedra/gmloader/ on the MiSTer, with gmloader, runner.apk, VERSION,

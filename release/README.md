@@ -60,6 +60,7 @@ This release has:
 - Maldita Castilla (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
 - Cursed Castilla, which is Maldita Castilla EX (gmloader-next, drawn by
   Pinedra GPU's OpenGL ES 2 core)
+- Undertale (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
 - Tyrian (OpenTyrian)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
   Collection installs from his GitHub)
@@ -98,7 +99,8 @@ wrong"). News and new versions: https://www.patreon.com/pinedragpu
   Defeat: the arcade's GD-ROM. For Touhou 6 and 7: the files of your own copy
   of the Windows game. For Animal Crossing: an image of your own USA
   GameCube disc. For Power Stone 2: an image of your own USA Dreamcast disc.
-  For Cursed Castilla: one build of your Steam copy.
+  For Cursed Castilla: one build of your Steam copy. For Undertale: your
+  installed copy from Steam or GOG.
 - Keyboard and mouse, or a controller.
 - Any display the MiSTer can drive: HDMI, or analog video including 15 kHz
   CRTs. Games start at 640 × 480, which works everywhere.
@@ -401,6 +403,14 @@ Steam downloaded into the install folder. The build Steam installs by itself
 does not work. The game's first start makes its own file from `data.win`. The left stick or the D-pad moves, A attacks, B
 jumps, and Start opens the game's menu. To leave, open the OSD and choose Quit
 to Pinedra Collection.
+
+Undertale is Toby Fox's role-playing game of 2015, which is sold on Steam and
+GOG. It needs the files of your own installed copy, the Windows or the Linux
+version: copy the game's folder (`data.win` and the `.ogg` files beside it;
+the Linux version's `assets` folder) into the install folder. The game's first
+start packs the music, which takes some 20 seconds. The left stick or the
+D-pad moves, A confirms, B cancels, X or Y opens the game's menu, and Start
+confirms too. To leave, open the OSD and choose Quit to Pinedra Collection.
 
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a
 `.deh` file of the same name if it comes with one), or a folder with one

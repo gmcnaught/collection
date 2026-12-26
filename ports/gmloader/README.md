@@ -1,8 +1,8 @@
 # gmloader-next with GameMaker's runner
 
 The program of the GameMaker games on Pinedra GPU's core with the OpenGL ES 2 profile,
-[Maldita Castilla](../maldita/) and [Cursed Castilla](../cursedcastilla/): one folder that both share
-(`ports/launcher/shared.txt`), `/media/fat/pinedra/gmloader/` on the MiSTer. A game's own folder holds its start
+[Maldita Castilla](../maldita/), [Cursed Castilla](../cursedcastilla/) and [Undertale](../undertale/): one folder
+that they share (`ports/launcher/shared.txt`), `/media/fat/pinedra/gmloader/` on the MiSTer. A game's own folder holds its start
 script, which writes gmloader's settings for the game and starts it from here.
 
 - gmloader-next, <https://github.com/gmcnaught/gmloader-next>, commit `c1ea1c1`, GPL 2: the loader for
@@ -21,7 +21,8 @@ script, which writes gmloader's settings for the game and starts it from here.
     (one instruction of `libopenal.so`, changed after a check that it is the one expected). The games' sounds are
     44,100 Hz; at 22,050 nothing over 11 kHz is left. At 44,100 the runner's output is the sounds themselves (a
     recording of it against the files: the difference 64 to 80 dB below the signal); at 48,000 its OpenAL resamples
-    by straight lines (17 to 20 dB below). SDL converts to the 48 kHz of `/dev/MrAudio`.
+    by straight lines (17 to 20 dB below). SDL converts to the 48 kHz of `/dev/MrAudio`. A runner with its OpenAL
+    inside `libyoyo.so` (Undertale's) has the rate as a variable, `ALCdevice_android::ms_freq`, which is set instead.
   - The Android `AudioTrack`'s blocking write leaves one write's worth queued in SDL in place of waiting for an
     empty queue in a loop that never sleeps.
   `GMLOADER_EGL_STAT=1` prints the step's and the swap's time for every 600 pictures and for each one over 25 ms.
@@ -32,9 +33,10 @@ script, which writes gmloader's settings for the game and starts it from here.
   <https://github.com/PortsMaster/PortMaster-New/tree/main/ports/cursedcastilla>, at commit `b79eda1`, pinned by its
   SHA-256 in `build.sh`. No game's data is in it.
 
-One runner for both games: Cursed Castilla's data is of GameMaker's bytecode 15, Maldita Castilla's of 14. This
-runner reads both. The one in Maldita Castilla's own Android build does not read Cursed Castilla's (it ends in
-`VARI_Load`), so it is not used.
+One runner for both Castilla games: Cursed Castilla's data is of GameMaker's bytecode 15, Maldita Castilla's of 14.
+This runner reads both. The one in Maldita Castilla's own Android build does not read Cursed Castilla's (it ends in
+`VARI_Load`), so it is not used. Undertale (bytecode 16) has a runner of its own in its package
+([`undertale`](../undertale/)): this one loads its data and ends before the first picture.
 
 ```sh
 bash ports/gmloader/build.sh work

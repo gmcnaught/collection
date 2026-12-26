@@ -318,6 +318,13 @@ static const game GAMES[] = {
     { "cursedcastilla", "Cursed Castilla", "cursedcastilla", "run", "../gmloader/gmloader", "gmloader-next",
       { "game.droid", "data.win" }, { "Steam version", "Steam version" }, "",
       "data.win from your Steam copy (depot 534291, manifest 8142126060031850682)", NULL, NULL },
+    /* Undertale (Toby Fox, 2015, sold) through gmloader-next (ports/undertale), on the same core, with the GameMaker
+     * runner of its own version (in its package): the player's own data of the Windows or the Linux version,
+     * data.win or game.unx with the music files (*.ogg) beside it. Its run.sh names the data game.droid and packs
+     * the music into the runner's file, undertale.apk, at the first start (install.c). The saves lie beside the data */
+    { "undertale", "Undertale", "undertale", "run", "../gmloader/gmloader", "gmloader-next",
+      { "game.droid", "data.win", "game.unx" }, { "Steam or GOG version", "Steam or GOG version", "Steam or GOG version" },
+      "", "data.win (the Linux version's game.unx) and the *.ogg files beside it, from your copy", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -367,6 +374,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
     { "cursedcastilla", ES2_CORE },
+    { "undertale", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
     { "virtuafighter4", VR2_CORE },
 #ifdef PND_OVERLAY
@@ -3597,7 +3605,7 @@ static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
                                 "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita",
-                                "cursedcastilla" };
+                                "cursedcastilla", "undertale" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3942,6 +3950,9 @@ static int res_ok(int g, int k)
         return !strcmp(RES[k], "640x480");
     /* Cursed Castilla: the same (its world is 288 x 216 too) */
     if (!strcmp(GAMES[g].id, "cursedcastilla"))
+        return !strcmp(RES[k], "640x480");
+    /* Undertale: its picture is 640 x 480, drawn as it is */
+    if (!strcmp(GAMES[g].id, "undertale"))
         return !strcmp(RES[k], "640x480");
     /* Lumines: a 4:3 picture whatever the size, drawn at it; a wider one would only have bars */
     if (!strcmp(GAMES[g].id, "lumines") || !strcmp(GAMES[g].id, "lumines2"))
@@ -4317,11 +4328,12 @@ static int vr2_own2(int g) { return !strcmp(GAMES[g].id, "virtuafighter4") ? SET
 
 /* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla and Cursed Castilla
  * (GameMaker). Faster without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh
- * sets both. Lumines and Lumines II the same: their steps are the PSP's display's */
+ * sets both. Lumines and Lumines II the same: their steps are the PSP's display's. Undertale (GameMaker) takes 30
+ * steps a second, one a picture: its run.sh sets vertical sync and a frame rate of 30 */
 static int paced_game(int g)
 {
     return !strcmp(GAMES[g].id, "maldita") || !strcmp(GAMES[g].id, "cursedcastilla") || !strcmp(GAMES[g].id, "lumines")
-           || !strcmp(GAMES[g].id, "lumines2");
+           || !strcmp(GAMES[g].id, "lumines2") || !strcmp(GAMES[g].id, "undertale");
 }
 
 static int nset(int g)
@@ -9000,6 +9012,13 @@ static const struct { const char *id, *text; } DESCS[] = {
                         "console, download_depot 534290 534291 8142126060031850682. The first start makes the "
                         "game's file from it. gmcnaught's port, through gmloader-next: "
                         "github.com/gmcnaught/gmloader-next" },
+    { "undertale", "Toby Fox's role-playing game of 2015: a child falls into the Underground, the land of the "
+                   "monsters, and looks for the way out. Every fight can end without a death: talk to the monsters, "
+                   "dodge their attacks, show mercy. The left stick or D-pad moves, A confirms, B cancels, X or Y "
+                   "opens the game's menu, Start confirms too. It needs your own copy, from Steam or GOG, the "
+                   "Windows or the Linux version: data.win (game.unx) and the *.ogg files beside it. The first "
+                   "start packs the music, some 20 seconds. gmcnaught's port, through gmloader-next, after "
+                   "PortMaster's: github.com/gmcnaught/gmloader-next" },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "

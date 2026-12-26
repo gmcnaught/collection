@@ -578,6 +578,19 @@ static const rule CURSEDCASTILLA[] = {
     RS(CURSED_DROID, "", "game.droid", "", 0, 1, PAK_ANY, NULL, NULL),
 };
 
+/* Undertale (ports/undertale): the player's own Windows version (data.win) or Linux version (game.unx, in its
+ * assets folder) with the music beside it, some 210 *.ogg files, all known by one of them beside them (another
+ * GameMaker game has a data.win too, and any game has *.ogg files). The port's run.sh names the data game.droid and
+ * packs the music into undertale.apk at the first start: that pair, made already, is taken as it is, each by the
+ * other beside it. Any of them is enough for the plan; run.sh says what is missing */
+static const rule UNDERTALE[] = {
+    R("", "data.win", "", 0, 0, PAK_ANY, "mus_zz_megalovania.ogg", NULL),
+    R("", "game.unx", "", 0, 0, PAK_ANY, "mus_zz_megalovania.ogg", NULL),
+    R("", "*.ogg", "", 0, 0, PAK_ANY, "mus_zz_megalovania.ogg", NULL),
+    R("", "game.droid", "", 0, 0, PAK_ANY, "undertale.apk", NULL),
+    R("", "undertale.apk", "", 0, 0, PAK_ANY, "game.droid", NULL),
+};
+
 #define G(id, rules, gog, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, gog, NULL }
 #define GS(id, rules, setup, sold, folder) { id, rules, (int)(sizeof rules / sizeof rules[0]), sold, folder, 1, setup }
 /* GOG's setup files as they were installed here (a newer version's number differs): Quake II: Quad
@@ -728,6 +741,10 @@ static const game_rules GAMES[] = {
       "on Steam, and of it one build: open Steam's console (steam://open/console) and enter download_depot 534290 "
       "534291 8142126060031850682. The build Steam installs by itself does not work.",
       "the folder Steam's console downloaded (data.win, 103,818,127 bytes, with Cursed_Castilla.exe beside it)"),
+    G("undertale", UNDERTALE, 2, "Undertale needs your own copy, which is sold on Steam and GOG: the Windows or the "
+      "Linux version, installed.",
+      "the installed game's folder (data.win and the *.ogg files beside it; the Linux version's assets folder, with "
+      "game.unx)"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",
@@ -2116,6 +2133,7 @@ int install_size_mb(const char *game_id)
         { "darkforces", 70 }, { "pilotwings64", 20 }, { "lumines", 210 }, { "lumines2", 1140 },
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
         { "cursedcastilla", 210 },    /* data.win and the game.droid made from it, for the time of the first start */
+        { "undertale", 260 },    /* the data and the music, 160 MB, and the music a second time while it is packed */
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
         { "virtuatennis2", 300 },
         { "virtuafighter4", 660 },

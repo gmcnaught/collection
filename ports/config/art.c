@@ -1091,6 +1091,10 @@ static const recipe RECIPES[] = {
     /* Cursed Castilla: the runner's file holds no picture and the game's data is not read here: the game's logo from
      * libretro-thumbnails (art_thumb), 500 x 300 on black, whole */
     { "cursedcastilla@thumb", SP_NONE, { { "", "cursedcastilla.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_CONTAIN } } },
+    /* Undertale: the game's logo, the box of its PlayStation Vita version in libretro-thumbnails (art_thumb), its
+     * part around the logo (512 x 683, the logo above the middle) */
+    { "undertale@thumb", SP_NONE, { { "", "undertale.png", K_PIC, NULL, NULL, { 0.0f, 0.107f, 1.0f, 0.562f }, WHOLE,
+                                      FIT_COVER } } },
     { "pilotwings64@thumb", SP_NONE, { { "", "pilotwings64.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Animal Crossing (kimchiman52's port): the title screen from libretro-thumbnails */
     { "animalcrossing@thumb", SP_NONE, { { "", "animalcrossing.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
@@ -1157,8 +1161,8 @@ int art_known(const char *id) { return recipe_of(id) != NULL; }
 
 /* where libretro-thumbnails keeps a game's title screen (its own name for the arcade set Pinedra Collection
  * installs), NULL none: the games whose own files may give no picture (gibletto's ports with their arcade
- * version alone, Ikaruga before its first start, Under Defeat, Animal Crossing, Cursed Castilla, whose logo it
- * is), and MDK and Dark Forces
+ * version alone, Ikaruga before its first start, Under Defeat, Animal Crossing, Cursed Castilla and Undertale,
+ * whose logo it is), and MDK and Dark Forces
  * (art_thumb_first). Voodoo Lights': this repository's ports/voodoo-lights/title.png, as no file of the game
  * gives one */
 const char *art_thumb(const char *id)
@@ -1203,6 +1207,8 @@ const char *art_thumb(const char *id)
                         "Border%20Down%20%28Rev%20A%29%20%28GDL-0023A%29.png" },
         { "cursedcastilla", "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_3DS/master/"
                             "Named_Boxarts/Cursed%20Castilla%20EX%20%28USA%29.png" },
+        { "undertale", "https://raw.githubusercontent.com/libretro-thumbnails/Sony_-_PlayStation_Vita/master/"
+                       "Named_Boxarts/Undertale%20%28USA%29.png" },
     };
     for (size_t i = 0; i < sizeof T / sizeof T[0]; i++)
         if (!strcmp(T[i].id, id))
