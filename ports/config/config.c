@@ -311,6 +311,24 @@ static const game GAMES[] = {
      * program and GameMaker's runner are in pinedra/gmloader, which Cursed Castilla shares (shared.txt) */
     { "maldita", "Maldita Castilla", "maldita", "run", "../gmloader/gmloader", "gmloader-next",
       { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
+    /* sukoshi1507's Sunstreak (2026), their own racing game for the browser in their native port (ports/sunstreak).
+     * Its picture's size is fixed when it is compiled: two programs of the same source, one entry. The Resolution
+     * row picks the program (run.sh): a 16:9 size the one drawn at 640 x 360, any other the one drawn at 320 x 200
+     * in 4:3, so the picture fills the screen either way, and the row offers one size for each (res_ok). Get the
+     * game takes both editions' files from the port's release (install.c's DEMOS), each into a folder of its own,
+     * sd/ and hd/; the scores beside them are both editions' */
+    { "sunstreak", "Sunstreak", "sunstreak", "run", "sunstreak", "sukoshi1507's port 1.0.1",
+      { "sd/game.dat.gz" }, { "Free download" }, "", "the folders sd/ and hd/ (Get the game downloads them)", NULL,
+      NULL },
+    /* Zapposh's Donut Dodo, the RetroPie Edition, through Godot 3.5.2 with FRT (ports/donutdodo), on Pinedra GPU's core
+     * with the OpenGL ES 2 profile (CORE_FILES): the player's own DonutDodo.pck, of the one version the port knows
+     * (install.c) */
+    { "donutdodo", "Donut Dodo", "donutdodo", "run", "donutdodo", "gmcnaught's port (Godot 3.5.2)",
+      { "DonutDodo.pck" }, { "RetroPie Edition" }, "", "DonutDodo.pck from your copy of the RetroPie Edition", NULL, NULL },
+    /* Cash Cow DX through Godot 4.3 with the port's changes (ports/cashcowdx): the player's own CashCowDX.pck of the
+     * GOG release, of the one version the port knows (install.c) */
+    { "cashcowdx", "Cash Cow DX", "cashcowdx", "run", "cashcowdx", "gmcnaught's port (Godot 4.3)",
+      { "CashCowDX.pck" }, { "Full game" }, "", "CashCowDX.pck from your copy of the GOG release", NULL, NULL },
     /* Cursed Castilla (Maldita Castilla EX; Locomalito and Abylight, 2016, sold) through gmloader-next
      * (ports/cursedcastilla), on the same core: the player's own data of the Steam version, data.win of the one build
      * the port knows, which its run.sh makes game.droid from at the first start, or game.droid made already
@@ -373,6 +391,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "underdefeat", VR2_CORE },
     { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
+    { "donutdodo", ES2_CORE },
     { "cursedcastilla", ES2_CORE },
     { "undertale", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
@@ -3036,6 +3055,10 @@ static const setting SETTINGS[] = {
       "originally, will not hit a solid 30fps.", 2, 0, { "Reduced", "Full" }, { "0", "1" } },
     { "VF.NET", "vfnet", "On reports your cards' records and matches to vfnet.cloud-ip.cc, a player site anyone can see. "
       "It gets your internet address too. The OSD's card page has your login.", 2, 0, { "Off", "On" }, { "0", "1" } },
+    /* Donut Dodo's own row: its run.sh loads the port's layout.gd (ports/donutdodo) for it */
+    { "CRT layout", "crt_layout", "On moves the score bar down and the whole picture up a little, so that a CRT that hides "
+      "the picture's edges (overscan) shows the scores and a level's floor. Nothing is scaled. Leave it Off for HDMI.",
+      2, 0, { "Off", "On" }, { "0", "1" } },
     /* The native Pilotwings launcher understands these rows when display.sh is installed. */
     { "Graphics", "pw_preset", "Enhanced gives you a sharper picture and more distant detail. Normal uses 640 x 480, "
       "original detail distances and MSAA.", 2, 0, { "Normal", "Enhanced" }, { "normal", "enhanced" } },
@@ -3092,7 +3115,8 @@ static const setting SETTINGS[] = {
 #define SET_BIOS 28                     /* hust's NAOMI ports' NAOMI BIOS */
 #define SET_DETAIL 29                   /* Virtua Fighter 4 FT's Detail */
 #define SET_VFNET 30                    /* ... its VF.NET */
-enum { SET_PW_PRESET = SET_VFNET + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
+#define SET_DONUT_CRT 31                /* Donut Dodo's CRT layout */
+enum { SET_PW_PRESET = SET_DONUT_CRT + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
        SET_PW_LOD, SET_PW_MIPS, SET_PW_MSAA, SET_PW_CAMERA, SET_PW_RESET };
 #define SET_LAST SET_PW_RESET            /* the last public row */
 #define MAX_ROWS 12                     /* rows a game's page shows at most */
@@ -3604,8 +3628,8 @@ static int fps_default(int g)
 static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
-                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita",
-                                "cursedcastilla", "undertale" };
+                                "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita", "sunstreak",
+                                "donutdodo", "cashcowdx", "cursedcastilla", "undertale" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3916,7 +3940,8 @@ static int own_240(int g)
 #include "overlay/config_own_240.inc"
 #endif
     return !strcmp(GAMES[g].id, "cavestory") || !strcmp(GAMES[g].id, "tyrian")
-           || !strcmp(GAMES[g].id, "abuse");
+           || !strcmp(GAMES[g].id, "abuse") || !strcmp(GAMES[g].id, "donutdodo")
+           || !strcmp(GAMES[g].id, "cashcowdx");
 }
 
 /* a game's window: the size the game keeps in its own configuration (gamecfg.c), else Pinedra's
@@ -3948,6 +3973,9 @@ static int res_ok(int g, int k)
     /* Maldita Castilla: drawn at 320 x 240 (its world is 288 x 216) whatever the setting, enlarged by the core */
     if (!strcmp(GAMES[g].id, "maldita"))
         return !strcmp(RES[k], "640x480");
+    /* Donut Dodo and Cash Cow DX: their 320 x 240 picture enlarged in whole steps, twice and three times */
+    if (!strcmp(GAMES[g].id, "donutdodo") || !strcmp(GAMES[g].id, "cashcowdx"))
+        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "960x720");
     /* Cursed Castilla: the same (its world is 288 x 216 too) */
     if (!strcmp(GAMES[g].id, "cursedcastilla"))
         return !strcmp(RES[k], "640x480");
@@ -3958,6 +3986,11 @@ static int res_ok(int g, int k)
     if (!strcmp(GAMES[g].id, "lumines") || !strcmp(GAMES[g].id, "lumines2"))
         return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "720x540") || !strcmp(RES[k], "800x600")
                || !strcmp(RES[k], "960x720");
+    /* Sunstreak: one size for each of its two programs, which the size's shape picks (its run.sh): 640 x 480 for
+     * the 4:3 picture drawn at 320 x 200, 640 x 360 for the 16:9 one drawn at that size. A larger size would
+     * show the same picture, only enlarged before the core does it */
+    if (!strcmp(GAMES[g].id, "sunstreak"))
+        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "640x360");
     /* Tyrian: its 320 x 200 picture enlarged in whole steps, centred: twice in 640 x 480, three times in
      * 960 x 720 and 1280 x 720 */
     if (!strcmp(GAMES[g].id, "tyrian"))
@@ -4013,14 +4046,15 @@ static void size_scan(int g)
 }
 
 /* a game's own setting, the row after the four every game has (-1: none). Quake III and Team Arena:
- * Auto download. Tyrian: Ship inertia. None where the switch does nothing: Duke Nukem 3D and Tomb Raider have no
- * mipmapped texture as they come (their textures take the same memory with every value), and a game
- * that stores its textures in 16 bits anyway. Tomb Raider: Mipmaps (0.7.11). Every other game:
+ * Auto download. Tyrian: Ship inertia. Donut Dodo: CRT layout. None where the switch does nothing: Duke Nukem 3D and Tomb Raider have no
+ * mipmapped texture as they come (their textures take the same memory with every value), Cash Cow DX has none
+ * either, and a game that stores its textures in 16 bits anyway. Tomb Raider: Mipmaps (0.7.11). Every other game:
  * Textures, a switch for every game that is not 16 bits anyway, but for the games on a core of their own
  * (CORE_FILES): the ES2 profile's driver has no PND_TEX16 */
 static int set_own(int g)
 {
-    static const char *none[] = { "duke3d", "cavestory", "abuse", "mdk", "darkforces", "pilotwings64", "lumines", "lumines2" };
+    static const char *none[] = { "duke3d", "cavestory", "abuse", "mdk", "darkforces", "pilotwings64", "lumines", "lumines2",
+                                  "sunstreak", "cashcowdx" };
     const char *id = GAMES[g].id;
     if (!strcmp(id, "q3") || !strcmp(id, "teamarena"))
         return SET_DL;
@@ -4028,6 +4062,8 @@ static int set_own(int g)
         return SET_MIPS;
     if (!strcmp(id, "tyrian"))
         return SET_INERTIA;
+    if (!strcmp(id, "donutdodo"))
+        return SET_DONUT_CRT;
 #ifdef PND_OVERLAY
 #include "overlay/config_set_own.inc"
 #endif
@@ -8994,6 +9030,12 @@ static const struct { const char *id, *text; } DESCS[] = {
     { "voodoo-lights", "Sergio Duarte's screensaver for 3dfx's Voodoo from 1997: sparks, flares and streaks of light "
                        "drifting past in a slow flight, at the Voodoo's 25 frames a second. Get the game downloads its "
                        "textures from the archive of the CD it came on. Any button ends it." },
+    { "sunstreak", "sukoshi1507's arcade racer of 2026 in the style of the eighties: eight worlds against the clock, a "
+                   "Grand Tour with eight routes, rival races, sprints against your own ghost and five bonus games. "
+                   "It comes in two editions with the same scores, records and ghosts, and the Resolution in its "
+                   "Settings picks one: 640 x 480 is the 4:3 picture, drawn at 320 x 200 pixels, 640 x 360 the 16:9 "
+                   "one. A or R is the gas, B, X or L the brake, Start pauses, Select goes back. Get the game "
+                   "downloads its files from the port's GitHub: https://github.com/sukoshi1507/sunstreak-pinedra" },
     { "homeworld", "Relic's real-time strategy game of 1999 in full 3D space: the mothership's fleet, built and "
                    "researched on the way, crosses the galaxy back to its homeworld in sixteen missions, with "
                    "skirmishes against the computer. Gardens of Kadesh, the HomeworldSDL fork of Relic's released "
@@ -9005,6 +9047,19 @@ static const struct { const char *id, *text; } DESCS[] = {
                  "bosses of Spanish legend at the end of each stage. Music by Gryzor87. The left stick or D-pad moves, "
                  "A attacks, B jumps, Start opens the game's menu. Freeware: Get the game downloads it. "
                  "gmcnaught's port, through gmloader-next: github.com/gmcnaught/gmloader-next" },
+    { "donutdodo", "Zapposh's arcade platformer, made as if it came from 1983: five single-screen levels and a bonus "
+                   "stage, each with rules of its own, in 16 colours, with a high score table and chiptunes by "
+                   "CosmicGem. The D-pad or left stick moves, B jumps and confirms, A goes back, X opens the "
+                   "options. Select or Start puts in a coin and pauses in a level, both together quit the game. It "
+                   "needs DonutDodo.pck from your own copy of the RetroPie Edition, version 1.39: "
+                   "https://zapposh.itch.io/donut-dodo-retropie-edition. gmcnaught's port, through Godot and FRT: "
+                   "https://github.com/gmcnaught/donut.dodo-mister" },
+    { "cashcowdx", "Sebastian Kostka's arcade platformer in the manner of the 1980s, produced by Pixel Games: win Cash "
+                   "Cow's riches back from the Pig Pockets through five levels of several screens each, with bonus "
+                   "stages and secrets, and without continues. "
+                   "The D-pad or left stick moves, B jumps and confirms, A goes back, Start pauses. It needs "
+                   "CashCowDX.pck from your own copy of the GOG release. gmcnaught's port, through Godot 4.3: "
+                   "https://github.com/gmcnaught/cash.cow.dx-mister" },
     { "cursedcastilla", "Maldita Castilla EX, Locomalito's and Abylight's extended version of 2016: Don Ramiro's fight "
                         "through the cursed lands of Tolomera with two more stages, eight in all, more bosses and "
                         "more enemies. Music by Gryzor87. The left stick or D-pad moves, A attacks, B jumps, Start "
@@ -9015,8 +9070,8 @@ static const struct { const char *id, *text; } DESCS[] = {
     { "undertale", "Toby Fox's role-playing game of 2015: a child falls into the Underground, the land of the "
                    "monsters, and looks for the way out. Every fight can end without a death: talk to the monsters, "
                    "dodge their attacks, show mercy. The left stick or D-pad moves, the lower button confirms, the "
-                   "right one cancels, the upper or left one opens the game's menu, Start confirms too. It needs your own copy, from Steam or GOG, the "
-                   "Windows or the Linux version: data.win (game.unx) and the *.ogg files beside it. The first "
+                   "right one cancels, the upper or left one opens the game's menu, Start confirms too. It needs "
+                   "your own copy, from Steam or GOG, the Windows or the Linux version: data.win (game.unx) and the *.ogg files beside it. The first "
                    "start packs the music, some 20 seconds. gmcnaught's port, through gmloader-next, after "
                    "PortMaster's: github.com/gmcnaught/gmloader-next" },
     /* gibletto's ports (0.21.0) */
@@ -9888,6 +9943,9 @@ static void game_settings(int g, float x, float y, float iw, float bottom, float
                  : "For 15 kHz CRTs: the game's 640 x 480 drawn as 240 lines, progressive. No flicker and more FPS, "
                    "but half the vertical resolution: small text may be hard to read (experimental). HDMI shows "
                    "every line doubled.");
+    else if (res && !strcmp(GAMES[g].id, "sunstreak"))
+        snprintf(help, sizeof help, "640 x 480 is the game's 4:3 picture, drawn at 320 x 200 (works on 15 kHz CRTs). "
+                 "640 x 360 is its 16:9 picture, drawn at that size. 640 x 480 unless set here.");
     else if (res && gsz[g].game)
         snprintf(help, sizeof help, "Stored in the game's own config (%s). Changing it in the game's own menu works "
                  "too.", strrchr(f, '/') ? strrchr(f, '/') + 1 : f);
@@ -10430,6 +10488,11 @@ static void install_dialog(float dt)
             snprintf(t, sizeof t, "Its textures are Sergio Duarte's own, from the screensaver's folder on the CD \"The "
                      "Best of Down Under Games\" (1997): not part of the Pinedra package. Each file is checked to be the "
                      "one the port was made with.");
+            ui_text_wrap(F_BODY, px, yy, t, C(P_TEXT, 0.85f * a), iw);
+        } else if (!strcmp(GAMES[g].dir, "sunstreak")) {
+            /* its program is in the package, its files come from the release that program was made for */
+            snprintf(t, sizeof t, "Its pictures, music and rules are the author's own, from the port's release: not part "
+                     "of the Pinedra package. The download is checked to be the release the program was made for.");
             ui_text_wrap(F_BODY, px, yy, t, C(P_TEXT, 0.85f * a), iw);
         } else if (dl_full(g)) {
             snprintf(t, sizeof t, "%s is freeware, so it isn't part of the Pinedra package. The download is checked to be "

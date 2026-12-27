@@ -54,8 +54,9 @@ it runs on Linux (`force_platform`), as in PortMaster's port.
 
 The game's logic takes 30 steps a second, one a picture. The screen paces it: vertical sync on, the driver's frame
 rate of 30 and the runner's own wait for the next step off (`GMLOADER_FRAME_SLEEP=0`). Pinedra Collection's page
-shows neither row for it, and `run.sh` sets both. Measured on a MiSTer: 29.99 pictures a second, none longer than
-two refreshes; with the runner's wait in place of the frame rate about one in twenty stayed for three.
+shows neither row for it, and `run.sh` sets both. Measured on a MiSTer on
+the name screen, 1,199 pictures each: 29.99 a second and none longer than two refreshes; with the runner's wait in
+place of the frame rate about one in a hundred stayed for three.
 
 The gamepad comes through Pinedra's SDL (`pinedra/lib`) and plays the game's keyboard, as in PortMaster's port
 (`GMLOADER_JOY_KEYMAP`), and the game sees no gamepad. The buttons go by their places, as the game's console versions

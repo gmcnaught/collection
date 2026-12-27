@@ -98,7 +98,7 @@ export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 # The game takes 30 steps a second, one a picture, and the screen paces it: vertical sync on and the driver's frame
 # rate of 30 (every second refresh of a 60 Hz screen), without the runner's own wait for the next step's time
 # (GMLOADER_FRAME_SLEEP=0, gmloader-egl-pace-sound.patch). With the runner's wait alone, 30.00 steps a second by the
-# clock beside a screen at 59.9x, about one picture in twenty stayed for three refreshes (50 ms). Without a frame
+# clock beside a screen at 59.9x, about one picture in a hundred stayed for three refreshes (50 ms). Without a frame
 # rate the game runs at twice its speed
 unset PND_VRR
 export PND_VSYNC=1 PND_HZ=30 GMLOADER_FRAME_SLEEP=${GMLOADER_FRAME_SLEEP-0}

@@ -1,0 +1,13 @@
+diff --git a/detect_godot3.py b/detect_godot3.py
+index 2c0df8e..d3c6979 100644
+--- a/detect_godot3.py
++++ b/detect_godot3.py
+@@ -52,7 +52,7 @@ def configure_arch(env):
+ 		env.Append(CCFLAGS=['-march=armv6', '-mfpu=vfp', '-mfloat-abi=hard'])
+ 		env.extra_suffix += '.arm32v6'
+ 	elif env['frt_arch'] == 'arm32v7':
+-		env.Append(CCFLAGS=['-march=armv7-a', '-mfpu=neon-vfpv4', '-mfloat-abi=hard'])
++		env.Append(CCFLAGS=['-march=armv7-a', '-mfpu=neon', '-mtune=cortex-a9', '-mfloat-abi=hard'])
+ 		env.extra_suffix += '.arm32v7'
+ 	elif env['frt_arch'] == 'arm64v8':
+ 		env.Append(CCFLAGS=['-march=armv8-a'])
