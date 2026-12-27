@@ -1139,7 +1139,7 @@ static const recipe RECIPES[] = {
                 FIT_CONTAIN } } },
     /* Undertale: the game's logo, the box of its PlayStation Vita version in libretro-thumbnails (art_thumb), its
      * part around the logo (512 x 683, the logo above the middle) */
-    { "undertale@thumb", SP_NONE, { { "", "undertale.png", K_PIC, NULL, NULL, { 0.0f, 0.107f, 1.0f, 0.562f }, WHOLE,
+    { "undertale@thumb", SP_NONE, { { "", "undertale.png", K_PIC, NULL, NULL, { 0.0f, 0.107f, 1.0f, 0.669f }, WHOLE,
                                       FIT_COVER } } },
     { "pilotwings64@thumb", SP_NONE, { { "", "pilotwings64.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Animal Crossing (kimchiman52's port): the title screen from libretro-thumbnails */
