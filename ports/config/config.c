@@ -9014,8 +9014,8 @@ static const struct { const char *id, *text; } DESCS[] = {
                         "github.com/gmcnaught/gmloader-next" },
     { "undertale", "Toby Fox's role-playing game of 2015: a child falls into the Underground, the land of the "
                    "monsters, and looks for the way out. Every fight can end without a death: talk to the monsters, "
-                   "dodge their attacks, show mercy. The left stick or D-pad moves, A confirms, B cancels, X or Y "
-                   "opens the game's menu, Start confirms too. It needs your own copy, from Steam or GOG, the "
+                   "dodge their attacks, show mercy. The left stick or D-pad moves, the lower button confirms, the "
+                   "right one cancels, the upper or left one opens the game's menu, Start confirms too. It needs your own copy, from Steam or GOG, the "
                    "Windows or the Linux version: data.win (game.unx) and the *.ogg files beside it. The first "
                    "start packs the music, some 20 seconds. gmcnaught's port, through gmloader-next, after "
                    "PortMaster's: github.com/gmcnaught/gmloader-next" },

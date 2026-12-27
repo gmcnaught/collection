@@ -58,8 +58,12 @@ shows neither row for it, and `run.sh` sets both. Measured on a MiSTer: 29.99 pi
 two refreshes; with the runner's wait in place of the frame rate about one in twenty stayed for three.
 
 The gamepad comes through Pinedra's SDL (`pinedra/lib`) and plays the game's keyboard, as in PortMaster's port
-(`GMLOADER_JOY_KEYMAP`), and the game sees no gamepad: the left stick or the d-pad moves, A confirms (Z), B cancels
-(X), X or Y opens the game's menu (C), Start confirms too (Enter), Back is Esc (held, the game quits).
+(`GMLOADER_JOY_KEYMAP`), and the game sees no gamepad. The buttons go by their places, as the game's console versions
+have them: the left stick or the d-pad moves, the lower button (Pinedra's B) confirms (Z), the right one (A) cancels
+(X), the upper or the left one (X, Y) opens the game's menu (C), Start confirms too (Enter), Select is Esc (held, the
+game quits). The game's own instruction screen names the keyboard's keys. MiSTer's button dialog (OSD, Define
+buttons) asks for these functions by name, "Confirm" and "Cancel" in place of B and A (`buttons.txt`, see
+`ports/README.md`).
 
 Without the core, its driver, the runner or the game's data the start ends with a line that says which is missing,
 and Pinedra Collection shows it.

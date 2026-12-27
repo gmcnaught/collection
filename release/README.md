@@ -409,8 +409,8 @@ GOG. It needs the files of your own installed copy, the Windows or the Linux
 version: copy the game's folder (`data.win` and the `.ogg` files beside it;
 the Linux version's `assets` folder) into the install folder. The game's first
 start packs the music, which takes some 20 seconds. The left stick or the
-D-pad moves, A confirms, B cancels, X or Y opens the game's menu, and Start
-confirms too. To leave, open the OSD and choose Quit to Pinedra Collection.
+D-pad moves, the lower button confirms, the right one cancels, the upper or
+left one opens the game's menu, and Start confirms too. To leave, open the OSD and choose Quit to Pinedra Collection.
 
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a
 `.deh` file of the same name if it comes with one), or a folder with one

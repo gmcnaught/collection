@@ -9,7 +9,7 @@
 # GameMaker Android runner of PortMaster's port of Undertale (undertale.port, a zip with lib/ and a splash picture:
 # here runner.apk), pinned by its SHA-256. The game is sold: none of it is in the package. run.sh makes the game's
 # runner file on the MiSTer at the first start, from this runner and the player's music files.
-# Out: WORKDIR/undertale-mister/ with run.sh, VERSION and runner.apk.
+# Out: WORKDIR/undertale-mister/ with run.sh, buttons.txt, VERSION and runner.apk.
 set -e
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$1"
@@ -30,6 +30,6 @@ O=$W/undertale-mister
 rm -rf "$O"
 mkdir -p "$O"
 cp "$W/undertale-runner.apk" "$O/runner.apk"
-cp "$HERE/run.sh" "$HERE/VERSION" "$O/"
+cp "$HERE/run.sh" "$HERE/buttons.txt" "$HERE/VERSION" "$O/"
 chmod +x "$O/run.sh"
 du -sh "$O"

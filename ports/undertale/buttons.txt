@@ -1,0 +1,14 @@
+# Undertale's pad, as run.sh sets it up (GMLOADER_JOY_KEYMAP): Pinedra's button, then the game's name for it.
+# MiSTer's button dialog asks for these names (ports/README.md, "The buttons' names").
+A       Cancel
+B       Confirm
+X       Menu
+Y       Menu 2
+L       -
+R       -
+Select  Quit (hold)
+Start   Confirm 2
+L2      -
+R2      -
+L3      -
+R3      -

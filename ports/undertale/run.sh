@@ -86,10 +86,12 @@ export GMLOADER_PRESENT=egl GMLOADER_BLITTER=0 GMLOADER_RENDER_W=640 GMLOADER_RE
 export GMLOADER_GL_DIR=$ES2 GMLOADER_EGL_RENDERER=${GMLOADER_EGL_RENDERER-Pinedra GPU ES2}
 export LD_LIBRARY_PATH=$ES2:$PKG/../lib LIBGL_DRIVERS_PATH=$ES2 EGL_PLATFORM=surfaceless LIBGL_ALWAYS_SOFTWARE=1 \
     GALLIUM_DRIVER=pinedra
-# The pad plays the game's keyboard, as in PortMaster's port (gmloader-sdl-keymap.patch): the d-pad or the left stick
-# the arrows, A z (confirm), B x (cancel), X and Y c (the game's menu), Start Enter (confirm), Back Esc (held: quit).
-# Bits: 0-3 right, left, down, up, 4 A, 5 B, 6 X, 7 Y, 8 Start, 9 Back
-export GMLOADER_JOY_KEYMAP=${GMLOADER_JOY_KEYMAP-0=right,1=left,2=down,3=up,4=z,5=x,6=c,7=c,8=enter,9=esc}
+# The pad plays the game's keyboard, as in PortMaster's port (gmloader-sdl-keymap.patch), by the buttons' places as
+# the game's console versions have them: the d-pad or the left stick the arrows, the lower button (Pinedra's B) z
+# (confirm), the right one (A) x (cancel), the upper and the left one (X, Y) c (the game's menu), Start Enter
+# (confirm), Select Esc (held: the game quits). buttons.txt says the same to MiSTer's button dialog.
+# Bits: 0-3 right, left, down, up, 4 A, 5 B, 6 X, 7 Y, 8 Start, 9 Back (Select)
+export GMLOADER_JOY_KEYMAP=${GMLOADER_JOY_KEYMAP-0=right,1=left,2=down,3=up,4=x,5=z,6=c,7=c,8=enter,9=esc}
 # gmloader opens a window of SDL's dummy driver, which never has the keyboard's focus: SDL drops a gamepad's presses
 # then, unless told to take them in the background too
 export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
