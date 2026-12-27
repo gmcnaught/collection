@@ -64,9 +64,9 @@ The Pinedra SPEC VR2 core, which Crazy Taxi's two versions, Giga Wing 2, Zero Gu
 repository releases it (github.com/pinedra-collection/pinedra-gpu-spec-vr2, the core file pinned by SHA-256 in
 `ports/vr2core`), under that repository's terms.
 
-Pinedra GPU's core with the OpenGL ES 2 profile, which Maldita Castilla, Donut Dodo, Cursed Castilla and
-Undertale run on, comes with its driver as a release of its own (pinned by SHA-256 in `ports/es2core`): the core under GPL 3, the driver under LGPL 3, Mesa
-21.3.9 around it mostly under MIT. Source: github.com/catallo/pinedra-gpu.
+Pinedra GPU's core with the OpenGL ES 2 profile, which Maldita Castilla, Cursed Castilla, Undertale and Donut Dodo run
+on, comes with its driver as a release of its own (pinned by SHA-256 in `ports/es2core`): the core under GPL 3, the driver under
+LGPL 3, Mesa 21.3.9 around it mostly under MIT. Source: github.com/catallo/pinedra-gpu.
 
 ## Pinedra Collection's own components
 

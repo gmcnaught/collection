@@ -16,6 +16,13 @@ from the GOG release.
 `CashCowDX.pck` from the GOG version, copied into the game's data folder (`/media/fat/games/pinedra/cashcowdx` unless
 Pinedra Collection moved it). Settings and high scores go below `data/` there.
 
+Pinedra Collection takes the Steam version's file too (24,861,552 bytes, 64 more than GOG's). In that file the
+GodotSteam add-on has no library for this processor, and the one script that uses it, `managers/steam_manager.gd`,
+does not load. The log says so at every start ("No GDExtension library found", "Identifier "Steam" not declared").
+No other script of the 160 in the file names that one: achievements and scores go out as signals, which nobody hears
+then, and the rest only ask which platform the build is for. Tried on a MiSTer with the script patches: the attract
+mode and play.
+
 ## How it draws
 
 Godot's Compatibility renderer needs OpenGL ES 3 and shaders. Here it runs with OpenGL calls that do nothing

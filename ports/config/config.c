@@ -311,6 +311,13 @@ static const game GAMES[] = {
      * program and GameMaker's runner are in pinedra/gmloader, which Cursed Castilla shares (shared.txt) */
     { "maldita", "Maldita Castilla", "maldita", "run", "../gmloader/gmloader", "gmloader-next",
       { "game.droid" }, { "Freeware game" }, "", "game.droid and mygame.apk (Get the game downloads them)", NULL, NULL },
+    /* Cursed Castilla (Maldita Castilla EX; Locomalito and Abylight, 2016, sold) through gmloader-next
+     * (ports/cursedcastilla), on the same core: the player's own data of the Steam version, data.win of the one build
+     * the port knows, which its run.sh makes game.droid from at the first start, or game.droid made already
+     * (install.c). The saves lie beside the data */
+    { "cursedcastilla", "Cursed Castilla", "cursedcastilla", "run", "../gmloader/gmloader", "gmloader-next",
+      { "game.droid", "data.win" }, { "Steam version", "Steam version" }, "",
+      "data.win from your Steam copy (depot 534291, manifest 8142126060031850682)", NULL, NULL },
     /* sukoshi1507's Sunstreak (2026), their own racing game for the browser in their native port (ports/sunstreak).
      * Its picture's size is fixed when it is compiled: two programs of the same source, one entry. The Resolution
      * row picks the program (run.sh): a 16:9 size the one drawn at 640 x 360, any other the one drawn at 320 x 200
@@ -326,16 +333,9 @@ static const game GAMES[] = {
     { "donutdodo", "Donut Dodo", "donutdodo", "run", "donutdodo", "gmcnaught's port (Godot 3.5.2)",
       { "DonutDodo.pck" }, { "RetroPie Edition" }, "", "DonutDodo.pck from your copy of the RetroPie Edition", NULL, NULL },
     /* Cash Cow DX through Godot 4.3 with the port's changes (ports/cashcowdx): the player's own CashCowDX.pck of the
-     * GOG release, of the one version the port knows (install.c) */
+     * GOG release or of Steam's, of the one version the port knows (install.c) */
     { "cashcowdx", "Cash Cow DX", "cashcowdx", "run", "cashcowdx", "gmcnaught's port (Godot 4.3)",
-      { "CashCowDX.pck" }, { "Full game" }, "", "CashCowDX.pck from your copy of the GOG release", NULL, NULL },
-    /* Cursed Castilla (Maldita Castilla EX; Locomalito and Abylight, 2016, sold) through gmloader-next
-     * (ports/cursedcastilla), on the same core: the player's own data of the Steam version, data.win of the one build
-     * the port knows, which its run.sh makes game.droid from at the first start, or game.droid made already
-     * (install.c). The saves lie beside the data */
-    { "cursedcastilla", "Cursed Castilla", "cursedcastilla", "run", "../gmloader/gmloader", "gmloader-next",
-      { "game.droid", "data.win" }, { "Steam version", "Steam version" }, "",
-      "data.win from your Steam copy (depot 534291, manifest 8142126060031850682)", NULL, NULL },
+      { "CashCowDX.pck" }, { "Full game" }, "", "CashCowDX.pck from your copy, GOG's or Steam's", NULL, NULL },
     /* Undertale (Toby Fox, 2015, sold) through gmloader-next (ports/undertale), on the same core, with the GameMaker
      * runner of its own version (in its package): the player's own data of the Windows or the Linux version,
      * data.win or game.unx with the music files (*.ogg) beside it. Its run.sh names the data game.droid and packs
@@ -391,8 +391,8 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "underdefeat", VR2_CORE },
     { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
-    { "donutdodo", ES2_CORE },
     { "cursedcastilla", ES2_CORE },
+    { "donutdodo", ES2_CORE },
     { "undertale", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
     { "virtuafighter4", VR2_CORE },
@@ -3978,12 +3978,12 @@ static int res_ok(int g, int k)
     /* Maldita Castilla: drawn at 320 x 240 (its world is 288 x 216) whatever the setting, enlarged by the core */
     if (!strcmp(GAMES[g].id, "maldita"))
         return !strcmp(RES[k], "640x480");
-    /* Donut Dodo and Cash Cow DX: their 320 x 240 picture enlarged in whole steps, twice and three times */
-    if (!strcmp(GAMES[g].id, "donutdodo") || !strcmp(GAMES[g].id, "cashcowdx"))
-        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "960x720");
     /* Cursed Castilla: the same (its world is 288 x 216 too) */
     if (!strcmp(GAMES[g].id, "cursedcastilla"))
         return !strcmp(RES[k], "640x480");
+    /* Donut Dodo and Cash Cow DX: their 320 x 240 picture enlarged in whole steps, twice and three times */
+    if (!strcmp(GAMES[g].id, "donutdodo") || !strcmp(GAMES[g].id, "cashcowdx"))
+        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "960x720");
     /* Undertale: its picture is 640 x 480, drawn as it is */
     if (!strcmp(GAMES[g].id, "undertale"))
         return !strcmp(RES[k], "640x480");
@@ -9054,6 +9054,13 @@ static const struct { const char *id, *text; } DESCS[] = {
                  "bosses of Spanish legend at the end of each stage. Music by Gryzor87. The left stick or D-pad moves, "
                  "A attacks, B jumps, Start opens the game's menu. Freeware: Get the game downloads it. "
                  "gmcnaught's port, through gmloader-next: github.com/gmcnaught/gmloader-next" },
+    { "cursedcastilla", "Maldita Castilla EX, Locomalito's and Abylight's extended version of 2016: Don Ramiro's fight "
+                        "through the cursed lands of Tolomera with two more stages, eight in all, more bosses and "
+                        "more enemies. Music by Gryzor87. The left stick or D-pad moves, A attacks, B jumps, Start "
+                        "opens the game's menu. It needs data.win from your own Steam copy, of one build: in Steam's "
+                        "console, download_depot 534290 534291 8142126060031850682. The first start makes the "
+                        "game's file from it. gmcnaught's port, through gmloader-next: "
+                        "github.com/gmcnaught/gmloader-next" },
     { "donutdodo", "Zapposh's arcade platformer, made as if it came from 1983: five single-screen levels and a bonus "
                    "stage, each with rules of its own, in 16 colours, with a high score table and chiptunes by "
                    "CosmicGem. The D-pad or left stick moves, B jumps and confirms, A goes back, X opens the "
@@ -9065,20 +9072,13 @@ static const struct { const char *id, *text; } DESCS[] = {
                    "Cow's riches back from the Pig Pockets through five levels of several screens each, with bonus "
                    "stages and secrets, and without continues. "
                    "The D-pad or left stick moves, B jumps and confirms, A goes back, Start pauses. It needs "
-                   "CashCowDX.pck from your own copy of the GOG release. gmcnaught's port, through Godot 4.3: "
+                   "CashCowDX.pck from your own copy, GOG's or Steam's. gmcnaught's port, through Godot 4.3: "
                    "https://github.com/gmcnaught/cash.cow.dx-mister" },
-    { "cursedcastilla", "Maldita Castilla EX, Locomalito's and Abylight's extended version of 2016: Don Ramiro's fight "
-                        "through the cursed lands of Tolomera with two more stages, eight in all, more bosses and "
-                        "more enemies. Music by Gryzor87. The left stick or D-pad moves, A attacks, B jumps, Start "
-                        "opens the game's menu. It needs data.win from your own Steam copy, of one build: in Steam's "
-                        "console, download_depot 534290 534291 8142126060031850682. The first start makes the "
-                        "game's file from it. gmcnaught's port, through gmloader-next: "
-                        "github.com/gmcnaught/gmloader-next" },
     { "undertale", "Toby Fox's role-playing game of 2015: a child falls into the Underground, the land of the "
                    "monsters, and looks for the way out. Every fight can end without a death: talk to the monsters, "
                    "dodge their attacks, show mercy. The left stick or D-pad moves, the lower button confirms, the "
-                   "right one cancels, the upper or left one opens the game's menu, Start confirms too. It needs "
-                   "your own copy, from Steam or GOG, the Windows or the Linux version: data.win (game.unx) and the *.ogg files beside it. The first "
+                   "right one cancels, the upper or left one opens the game's menu, Start confirms too. It needs your own copy, from Steam or GOG, the "
+                   "Windows or the Linux version: data.win (game.unx) and the *.ogg files beside it. The first "
                    "start packs the music, some 20 seconds. gmcnaught's port, through gmloader-next, after "
                    "PortMaster's: github.com/gmcnaught/gmloader-next" },
     /* gibletto's ports (0.21.0) */

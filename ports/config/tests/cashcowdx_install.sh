@@ -2,8 +2,9 @@
 # cashcowdx_install.sh - the host check of Cash Cow DX's install rule (install.c): CashCowDX.pck with the right SHA-256 is
 # found in a folder and under another spelling, and goes to the top of the game's folder under its own name; one with
 # another content or another size and one inside a .7z stay in the install folder, and the window's text says which version is needed.
-# The stand-in files are made up: no game data. insttest is built twice, with the game's own sum, which no stand-in has,
-# and with the stand-in's. Status 0 when every plan is as meant.
+# The Steam release's file, of its own size and sum, is taken as GOG's is; each size goes with its own sum alone.
+# The stand-in files are made up: no game data. insttest is built twice, with the game's own sums, which no stand-in has,
+# and with the stand-ins'. Status 0 when every plan is as meant.
 set -eu
 cd "$(dirname "$0")/.."
 T=$(mktemp -d "${TMPDIR:-/tmp}/cashcowdx.XXXXXX")
@@ -11,8 +12,13 @@ trap 'rm -rf "$T"' EXIT
 fail() { echo "cashcowdx_install: FAILED: $*"; exit 1; }
 truncate -s 24861488 "$T/good"
 SUM=$(sha256sum < "$T/good" | cut -d' ' -f1)
+{ echo steam; tail -c +7 "$T/good"; truncate -s 64 "$T/pad"; cat "$T/pad"; } > "$T/steam"       # 64 bytes longer
+[ "$(wc -c < "$T/steam")" = 24861552 ] || fail "the Steam stand-in's size"
+SSUM=$(sha256sum < "$T/steam" | cut -d' ' -f1)
 ${CC:-cc} -O1 -w -o "$T/game" tests/insttest.c tr1psx.c -lpthread
-${CC:-cc} -O1 -w -DCASHCOWDX_SHA256="\"$SUM\"" -o "$T/insttest" tests/insttest.c tr1psx.c -lpthread
+${CC:-cc} -O1 -w -DCASHCOWDX_SHA256="\"$SUM\"" -DCASHCOWDX_STEAM_SHA256="\"$SSUM\"" -o "$T/insttest" tests/insttest.c tr1psx.c -lpthread
+# each size with the other's sum: neither stand-in may pass
+${CC:-cc} -O1 -w -DCASHCOWDX_SHA256="\"$SSUM\"" -DCASHCOWDX_STEAM_SHA256="\"$SUM\"" -o "$T/crossed" tests/insttest.c tr1psx.c -lpthread
 mkdir "$T/tools"
 # 7zr's listing of an archive that holds the file, whatever the archive
 cat > "$T/tools/7zr" << 'EOF'
@@ -63,6 +69,39 @@ stays size CashCowDX.pck
 mkdir -p "$T/own/install"; cp "$T/good" "$T/own/install/CashCowDX.pck"
 plan own install "$T/game"
 stays own CashCowDX.pck
+# the Steam release's file: taken as GOG's is, under the same name
+mkdir -p "$T/steamok/install/Cash Cow DX"
+cp "$T/steam" "$T/steamok/install/Cash Cow DX/CashCowDX.pck"; echo x > "$T/steamok/install/Cash Cow DX/CashCowDX.exe"
+plan steamok install
+grep -q '^plan: 1 files, .*complete 1' "$T/steamok.out" || fail "steam: $(head -n 1 "$T/steamok.out")"
+[ "$(sha256sum < "$T/steamok/cashcowdx/CashCowDX.pck" | cut -d' ' -f1)" = "$SSUM" ] || fail "steam: not installed whole"
+[ ! -e "$T/steamok/install/Cash Cow DX/CashCowDX.pck" ] || fail "steam: still in the install folder"
+[ -f "$T/steamok/install/Cash Cow DX/CashCowDX.exe" ] || fail "steam: another file was taken"
+plan steamok
+grep -q '^plan: 0 files, .*complete 1' "$T/steamok.out" || fail "steam, in place: $(head -n 1 "$T/steamok.out")"
+# Steam's size, another content
+mkdir -p "$T/steamother/install"
+{ echo other; tail -c +7 "$T/steam"; } > "$T/steamother/install/CashCowDX.pck"
+plan steamother install
+stays steamother CashCowDX.pck
+# Steam's size with the game's own sums
+mkdir -p "$T/steamown/install"; cp "$T/steam" "$T/steamown/install/CashCowDX.pck"
+plan steamown install "$T/game"
+stays steamown CashCowDX.pck
+# each size goes with its own sum alone
+for c in good steam; do
+    mkdir -p "$T/x$c/install"; cp "$T/$c" "$T/x$c/install/CashCowDX.pck"
+    plan "x$c" install "$T/crossed"
+    stays "x$c" CashCowDX.pck
+done
+# both releases' files: one is installed, the other stays
+mkdir -p "$T/both/install/gog" "$T/both/install/steam"
+cp "$T/good" "$T/both/install/gog/CashCowDX.pck"; cp "$T/steam" "$T/both/install/steam/CashCowDX.pck"
+plan both install
+grep -q '^plan: 1 files, .*complete 1' "$T/both.out" || fail "both: $(head -n 1 "$T/both.out")"
+B=$(sha256sum < "$T/both/cashcowdx/CashCowDX.pck" | cut -d' ' -f1)
+[ "$B" = "$SUM" ] || [ "$B" = "$SSUM" ] || fail "both: neither file was installed whole"
+[ "$(ls "$T/both/install/gog" "$T/both/install/steam" | grep -c 'CashCowDX.pck')" = 1 ] || fail "both: not one of the two left"
 # inside an archive: not taken
 mkdir -p "$T/packed/install"; echo x > "$T/packed/install/game.7z"
 plan packed install

@@ -1126,6 +1126,9 @@ static const recipe RECIPES[] = {
     { "crazytaxi@thumb", SP_NONE, { { "", "crazytaxi.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Maldita Castilla: the title in the game's Android build, the 4:3 part around it */
     { "maldita", SP_NONE, { { "mygame.apk", "assets/splash.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
+    /* Cursed Castilla: the runner's file holds no picture and the game's data is not read here: the game's logo from
+     * libretro-thumbnails (art_thumb), 500 x 300 on black, whole */
+    { "cursedcastilla@thumb", SP_NONE, { { "", "cursedcastilla.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_CONTAIN } } },
     /* Donut Dodo: the game's icon, 256 x 256, whole. Its logo is a WebP in Godot's own texture file, which is not read
      * here */
     { "donutdodo", SP_NONE, { { "DonutDodo.pck", "Art/Icons/DonutDodo_Icon_256x256.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
@@ -1134,9 +1137,6 @@ static const recipe RECIPES[] = {
      * is not read here */
     { "cashcowdx", SP_NONE, { { "CashCowDX.pck", "icons/cash_cow_icon_256x256_01.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
                 FIT_CONTAIN } } },
-    /* Cursed Castilla: the runner's file holds no picture and the game's data is not read here: the game's logo from
-     * libretro-thumbnails (art_thumb), 500 x 300 on black, whole */
-    { "cursedcastilla@thumb", SP_NONE, { { "", "cursedcastilla.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_CONTAIN } } },
     /* Undertale: the game's logo, the box of its PlayStation Vita version in libretro-thumbnails (art_thumb), its
      * part around the logo (512 x 683, the logo above the middle) */
     { "undertale@thumb", SP_NONE, { { "", "undertale.png", K_PIC, NULL, NULL, { 0.0f, 0.107f, 1.0f, 0.562f }, WHOLE,

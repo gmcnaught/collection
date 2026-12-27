@@ -8,7 +8,7 @@ core needs. Read it before adding a title that does not draw through the GL driv
 | Core | Tag | Its file on the card | What draws through it | Titles |
 |---|---|---|---|---|
 | Pinedra GPU, the GL core | `PNDR` | `pinedra/config/Pinedra Collection.rbf`, and `config/cores/Pinedra Collection 125 MHz.rbf` | Programs through the GL driver, `libGL.so.1` | Every title but the ones below |
-| Pinedra GPU with the OpenGL ES 2 profile | `PES2` | `pinedra/es2core/Pinedra ES2.rbf`, and `Pinedra ES2 100 MHz.rbf` beside it | Programs through Mesa with the profile's driver, `pinedra/es2core/lib`: OpenGL ES 2.0 and 1.1, desktop OpenGL 2.1 | Maldita Castilla, Donut Dodo, Cursed Castilla, Undertale |
+| Pinedra GPU with the OpenGL ES 2 profile | `PES2` | `pinedra/es2core/Pinedra ES2.rbf`, and `Pinedra ES2 100 MHz.rbf` beside it | Programs through Mesa with the profile's driver, `pinedra/es2core/lib`: OpenGL ES 2.0 and 1.1, desktop OpenGL 2.1 | Maldita Castilla, Cursed Castilla, Undertale, Donut Dodo |
 | Pinedra SPEC VR2 | `PVR2` | `pinedra/vr2core/Pinedra SPEC VR2.rbf` | A game's own program that writes the Dreamcast's and NAOMI's graphics chip's commands. No driver | Crazy Taxi, Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT, Chaos Field, Border Down, Power Stone 2, and Ikaruga and Under Defeat, which have a MiSTer main program of their own |
 
 The GL core is shared: every game on it loads the same file under the game's own name, the shortcut's
@@ -168,9 +168,8 @@ video lines takes it out too.
 
 ## The ES2 profile's core: where it stands
 
-Its titles are Maldita Castilla (`ports/maldita`), the first, Donut Dodo (`ports/donutdodo`), Cursed Castilla
-(`ports/cursedcastilla`) and Undertale (`ports/undertale`). The core and its driver are a pinned release in
-`ports/es2core`.
+Its titles are Maldita Castilla (`ports/maldita`), the first, Cursed Castilla (`ports/cursedcastilla`), Undertale
+(`ports/undertale`) and Donut Dodo (`ports/donutdodo`). The core and its driver are a pinned release in `ports/es2core`.
 
 - A title on it gets the shared core's common rows (Resolution, Analog video, Vertical sync, Show FPS, Frame rate),
   which its driver honours, but no Textures row (`config.c`, `set_own`). Maldita Castilla and Cursed Castilla have no

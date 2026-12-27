@@ -22,8 +22,9 @@ follows [Maldita Castilla's](../maldita/).
 
 The player's own Steam copy, and of it one build, the one PortMaster's patch was made from: in Steam's console
 (`steam://open/console`), `download_depot 534290 534291 8142126060031850682`. Pinedra Collection takes `data.win`
-out of the folder Steam downloaded (known by its size, 103,818,127 bytes, and `Cursed_Castilla.exe` beside it;
-SHA-256 `cb34b4e2d5867e2e9f22330e184b6ba4f2263d6ec64980d293b47a11618b5038`) into the game's data folder
+out of the folder Steam downloaded, or the file by itself (known by its size, 103,818,127 bytes, and by the game's
+number and build time in its header; SHA-256 `cb34b4e2d5867e2e9f22330e184b6ba4f2263d6ec64980d293b47a11618b5038`) into
+the game's data folder
 (`/media/fat/games/pinedra/cursedcastilla` unless Pinedra Collection moved it). The first start makes `game.droid`
 from it with xdelta3, some 15 seconds, checks the result's SHA-256 and removes `data.win`. xdelta3 refuses the
 `data.win` of another build. A `game.droid` made already (103,818,255 bytes) is taken as it is. The game keeps its
