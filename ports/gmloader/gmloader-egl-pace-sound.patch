@@ -1,5 +1,5 @@
 diff --git a/gmloader/libyoyo.cpp b/gmloader/libyoyo.cpp
-index 99cebdd..0238e30 100755
+index 99cebdd..7c555e8 100755
 --- a/gmloader/libyoyo.cpp
 +++ b/gmloader/libyoyo.cpp
 @@ -166,6 +166,16 @@ ABI_ATTR static void game_end_reimpl(RValue *ret, void *self, void *other, int a
@@ -19,7 +19,7 @@ index 99cebdd..0238e30 100755
  ABI_ATTR static double force_platform_type()
  {
      return FORCE_PLATFORM;
-@@ -421,6 +431,38 @@ void patch_libyoyo(so_module *mod)
+@@ -421,6 +431,47 @@ void patch_libyoyo(so_module *mod)
      hook_symbol(mod, "_Z22alBufferMarkNeedsFreedj", (uintptr_t)&alNoop, 1);
      hook_symbol(mod, "_Z17alBufferDebugNamejPKc", (uintptr_t)&alNoop, 1);
  
@@ -39,6 +39,8 @@ index 99cebdd..0238e30 100755
 +    // GMLOADER_AL_HZ=N: the rate the runner's OpenAL mixes at. Its AudioTrack output sets 22050 Hz, whatever the
 +    // sounds' own rate (44100 Hz in Maldita Castilla and Cursed Castilla): nothing over 11 kHz is left, a muffled
 +    // sound. One instruction of libopenal.so's open function, 0x185c before alc_opensl_init: movw ip, #22050.
++    // A runner with its own OpenAL inside libyoyo.so (PortMaster's for Undertale) has no libopenal.so: its rate is a
++    // variable, ALCdevice_android::ms_freq, 22050 too, which the device's constructor reads.
 +    {
 +        const char *hz = getenv("GMLOADER_AL_HZ");
 +        unsigned v = hz ? (unsigned)atoi(hz) : 0;
@@ -51,6 +53,13 @@ index 99cebdd..0238e30 100755
 +                warning("OpenAL: mixes at %u Hz in place of 22050\n", v);
 +            } else
 +                warning("OpenAL: GMLOADER_AL_HZ not applied (unrecognised libopenal.so)\n");
++        } else if (uint32_t *freq = v >= 8000 && v <= 48000 && !init
++                       ? (uint32_t *)so_symbol(mod, "_ZN17ALCdevice_android7ms_freqE") : NULL) {
++            if (*freq == 22050) {
++                *freq = v;
++                warning("OpenAL: mixes at %u Hz in place of 22050 (the runner's own)\n", v);
++            } else
++                warning("OpenAL: GMLOADER_AL_HZ not applied (the runner's rate is %u)\n", (unsigned)*freq);
 +        } else if (hz)
 +            warning("OpenAL: GMLOADER_AL_HZ not applied\n");
 +    }

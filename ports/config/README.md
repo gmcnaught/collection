@@ -184,7 +184,7 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   (0.52.0: Border Down's `data/romfs`, an arcade disc's, which `gd_files` opens as `gd_open` opens a Dreamcast
   disc's by its `1ST_READ.BIN`; Power Stone 2's `data`, where the titles' table leaves the voices and sounds out),
   the Ogg Vorbis songs inside
-  GameMaker's `game.droid` (Maldita Castilla), Touhou 7's `thbgm.dat` with its loop points from
+  GameMaker's `game.droid` (Maldita Castilla, Bar Hop), Touhou 7's `thbgm.dat` with its loop points from
   `th07.dat`, and Cave Story's Organya songs, which `organya.h` plays with the game's wave table and
   drums as its engine does. Ikaruga's, Under Defeat's, Tyrian's and Homeworld's pieces are played by a
   program of their ports. The Visualizer button opens projectM (`ports/projectm`).

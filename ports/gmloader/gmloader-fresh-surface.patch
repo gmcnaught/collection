@@ -1,0 +1,55 @@
+--- a/thunks/khronos/gles2.cpp
++++ b/thunks/khronos/gles2.cpp
+@@ -1,3 +1,4 @@
++#include <stdlib.h>
+ #include <SDL2/SDL.h>
+ #include "glad.h"
+ 
+@@ -90,7 +91,28 @@
+     glad_glTexImage2D(target, level, ifmt, w, h, border, fmt, type, px);
+     if (target == GL_TEXTURE_2D && level == 0) Blitter_OnTexImage2D(0, w, h, fmt, type, px);
+ }
+-static void GLBindFramebuffer_b(GLenum t, GLuint f) { glad_glBindFramebuffer(t, f); Blitter_OnBindFramebuffer(t, f); }
++// GMLOADER_FRESH_SURFACE=1 (GMLOADER_PRESENT=egl): the first surface a picture draws into, the game's application
++// surface, is cleared as it is bound. For a game that draws over all of it anyway and leaves its rooms' clearing off:
++// a GPU that draws in tiles then need not load the picture before.
++volatile int g_new_picture;   // main.cpp, after each swap
++static void FreshSurface()
++{
++    static int on = -1;
++    if (on < 0) { const char *e = getenv("GMLOADER_FRESH_SURFACE"); on = e && *e == '1'; }
++    if (!on || !g_new_picture) return;
++    g_new_picture = 0;
++    GLboolean mask[4]; GLfloat col[4]; const GLboolean sc = glad_glIsEnabled(GL_SCISSOR_TEST);
++    glad_glGetBooleanv(GL_COLOR_WRITEMASK, mask);
++    glad_glGetFloatv(GL_COLOR_CLEAR_VALUE, col);
++    if (sc) glad_glDisable(GL_SCISSOR_TEST);
++    glad_glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
++    glad_glClearColor(0, 0, 0, 1);
++    glad_glClear(GL_COLOR_BUFFER_BIT);
++    glad_glClearColor(col[0], col[1], col[2], col[3]);
++    glad_glColorMask(mask[0], mask[1], mask[2], mask[3]);
++    if (sc) glad_glEnable(GL_SCISSOR_TEST);
++}
++static void GLBindFramebuffer_b(GLenum t, GLuint f) { glad_glBindFramebuffer(t, f); if (f) FreshSurface(); Blitter_OnBindFramebuffer(t, f); }
+ static void GLFramebufferTexture2D_b(GLenum t, GLenum at, GLenum tt, GLuint tex, GLint lv) {
+     glad_glFramebufferTexture2D(t, at, tt, tex, lv); Blitter_OnFramebufferTexture2D(at, tex);
+ }
+--- a/gmloader/main.cpp
++++ b/gmloader/main.cpp
+@@ -641,6 +641,7 @@
+ 
+ #ifdef MISTER_NATIVE_VIDEO
+ extern volatile int g_swap_paces;   // libyoyo.cpp
++extern volatile int g_new_picture;   // gles2.cpp, GMLOADER_FRESH_SURFACE
+ extern volatile int g_audio_starved;   // media_AudioTrack.cpp
+ static int g_egl_w, g_egl_h;                      // GMLOADER_PRESENT=egl (mister/present_egl.h)
+ static EGLDisplay g_egl_dpy;
+@@ -1185,6 +1186,7 @@
+             cont = RunnerJNILib::Process(env, 0, g_egl_w, g_egl_h, 0, 0, 0, 0, 0, 60);
+             uint64_t t1 = SDL_GetPerformanceCounter();
+             if (RunnerJNILib::canFlip(env, 0)) g_egl_swap(g_egl_dpy, g_egl_surf);
++            g_new_picture = 1;
+             uint64_t t2 = SDL_GetPerformanceCounter(); double f = 1000.0 / SDL_GetPerformanceFrequency();
+             double per = pt ? (t2 - pt) * f : 0; pt = t2;
+             if (g_swap_paces) {

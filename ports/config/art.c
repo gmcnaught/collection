@@ -1129,6 +1129,8 @@ static const recipe RECIPES[] = {
     /* Cursed Castilla: the runner's file holds no picture and the game's data is not read here: the game's logo from
      * libretro-thumbnails (art_thumb), 500 x 300 on black, whole */
     { "cursedcastilla@thumb", SP_NONE, { { "", "cursedcastilla.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_CONTAIN } } },
+    /* Bar Hop: a picture of the game, from PortMaster's port (its own are in GameMaker's texture format, not read here) */
+    { "barhop@thumb", SP_NONE, { { "", "barhop.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Donut Dodo: the game's icon, 256 x 256, whole. Its logo is a WebP in Godot's own texture file, which is not read
      * here */
     { "donutdodo", SP_NONE, { { "DonutDodo.pck", "Art/Icons/DonutDodo_Icon_256x256.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
@@ -1207,7 +1209,8 @@ int art_known(const char *id) { return recipe_of(id) != NULL; }
  * version alone, Ikaruga before its first start, Under Defeat, Animal Crossing, Cursed Castilla, whose logo it
  * is), and MDK and Dark Forces
  * (art_thumb_first). Voodoo Lights': this repository's ports/voodoo-lights/title.png, as no file of the game
- * gives one, and Sunstreak's ports/sunstreak/title.png, which its author made for it */
+ * gives one, and Sunstreak's ports/sunstreak/title.png, which its author made for it. Bar Hop's: PortMaster's picture
+ * of the game, at the commit its files come from (install.c) */
 const char *art_thumb(const char *id)
 {
     static const struct { const char *id, *url; } T[] = {
@@ -1222,6 +1225,8 @@ const char *art_thumb(const char *id)
         { "voodoo-lights", "https://raw.githubusercontent.com/pinedra-collection/collection/main/ports/voodoo-lights/"
                            "title.png" },
         { "sunstreak", "https://raw.githubusercontent.com/pinedra-collection/collection/main/ports/sunstreak/title.png" },
+        { "barhop", "https://raw.githubusercontent.com/PortsMaster/PortMaster-New/"
+                    "90e4d2ac4fccad5a5762355803c3a5f9eb23d35f/ports/barhop/screenshot.png" },
         { "crazytaxi", "https://raw.githubusercontent.com/libretro-thumbnails/Sega_-_Naomi/main/Named_Titles/"
                        "Crazy%20Taxi.png" },
         { "pilotwings64", "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_64/master/"

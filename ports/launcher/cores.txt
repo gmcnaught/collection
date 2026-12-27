@@ -53,6 +53,7 @@ p_Lumines|lumines|run
 p_Lumines II|lumines2|run
 p_Maldita Castilla|maldita|run|pinedra/es2core/Pinedra ES2
 p_Cursed Castilla|cursedcastilla|run|pinedra/es2core/Pinedra ES2
+p_Bar Hop|barhop|run|pinedra/es2core/Pinedra ES2
 p_Donut Dodo|donutdodo|run|pinedra/es2core/Pinedra ES2
 p_Cash Cow DX|cashcowdx|run
 p_Crazy Taxi|crazytaxi|run|pinedra/vr2core/Pinedra SPEC VR2

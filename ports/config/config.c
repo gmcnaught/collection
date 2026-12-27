@@ -318,6 +318,10 @@ static const game GAMES[] = {
     { "cursedcastilla", "Cursed Castilla", "cursedcastilla", "run", "../gmloader/gmloader", "gmloader-next",
       { "game.droid", "data.win" }, { "Steam version", "Steam version" }, "",
       "data.win from your Steam copy (depot 534291, manifest 8142126060031850682)", NULL, NULL },
+    /* Hypnotic Owl's Bar Hop (2022, free) through gmloader-next (ports/barhop), on the same core: the game's data,
+     * game.droid, and GameMaker's runner beside it, which Get the game takes from PortMaster's port (install.c) */
+    { "barhop", "Bar Hop", "barhop", "run", "../gmloader/gmloader", "gmloader-next",
+      { "game.droid" }, { "Free game" }, "", "game.droid and the folder lib (Get the game downloads them)", NULL, NULL },
     /* sukoshi1507's Sunstreak (2026), their own racing game for the browser in their native port (ports/sunstreak).
      * Its picture's size is fixed when it is compiled: two programs of the same source, one entry. The Resolution
      * row picks the program (run.sh): a 16:9 size the one drawn at 640 x 360, any other the one drawn at 320 x 200
@@ -385,6 +389,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "powerstone2", VR2_CORE },
     { "maldita", ES2_CORE },
     { "cursedcastilla", ES2_CORE },
+    { "barhop", ES2_CORE },
     { "donutdodo", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
     { "virtuafighter4", VR2_CORE },
@@ -3051,6 +3056,10 @@ static const setting SETTINGS[] = {
     { "CRT layout", "crt_layout", "On moves the score bar down and the whole picture up a little, so that a CRT that hides "
       "the picture's edges (overscan) shows the scores and a level's floor. Nothing is scaled. Leave it Off for HDMI.",
       2, 0, { "Off", "On" }, { "0", "1" } },
+    /* Bar Hop's own row: its run.sh hides the overlay's object (ports/barhop) */
+    { "CRT overlay", "crt_overlay", "The scanlines, dark edges and rounded corners that the game draws over its picture. Off "
+      "for a real CRT, which has its own. At 640 x 240 they are always off.",
+      2, 0, { "On", "Off" }, { "1", "0" } },
     /* The native Pilotwings launcher understands these rows when display.sh is installed. */
     { "Graphics", "pw_preset", "Enhanced gives you a sharper picture and more distant detail. Normal uses 640 x 480, "
       "original detail distances and MSAA.", 2, 0, { "Normal", "Enhanced" }, { "normal", "enhanced" } },
@@ -3108,7 +3117,8 @@ static const setting SETTINGS[] = {
 #define SET_DETAIL 29                   /* Virtua Fighter 4 FT's Detail */
 #define SET_VFNET 30                    /* ... its VF.NET */
 #define SET_DONUT_CRT 31                /* Donut Dodo's CRT layout */
-enum { SET_PW_PRESET = SET_DONUT_CRT + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
+#define SET_BARHOP_CRT 32               /* Bar Hop's CRT overlay */
+enum { SET_PW_PRESET = SET_BARHOP_CRT + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
        SET_PW_LOD, SET_PW_MIPS, SET_PW_MSAA, SET_PW_CAMERA, SET_PW_RESET };
 #define SET_LAST SET_PW_RESET            /* the last public row */
 #define MAX_ROWS 12                     /* rows a game's page shows at most */
@@ -3621,7 +3631,7 @@ static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
                                 "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita", "sunstreak",
-                                "donutdodo", "cashcowdx", "cursedcastilla" };
+                                "donutdodo", "cashcowdx", "cursedcastilla", "barhop" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3968,6 +3978,9 @@ static int res_ok(int g, int k)
     /* Cursed Castilla: the same (its world is 288 x 216 too) */
     if (!strcmp(GAMES[g].id, "cursedcastilla"))
         return !strcmp(RES[k], "640x480");
+    /* Bar Hop: drawn at its own 640 x 480 */
+    if (!strcmp(GAMES[g].id, "barhop"))
+        return !strcmp(RES[k], "640x480");
     /* Donut Dodo and Cash Cow DX: their 320 x 240 picture enlarged in whole steps, twice and three times */
     if (!strcmp(GAMES[g].id, "donutdodo") || !strcmp(GAMES[g].id, "cashcowdx"))
         return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "960x720");
@@ -4035,8 +4048,8 @@ static void size_scan(int g)
 }
 
 /* a game's own setting, the row after the four every game has (-1: none). Quake III and Team Arena:
- * Auto download. Tyrian: Ship inertia. Donut Dodo: CRT layout. None where the switch does nothing: Duke Nukem 3D and Tomb Raider have no
- * mipmapped texture as they come (their textures take the same memory with every value), Cash Cow DX has none
+ * Auto download. Tyrian: Ship inertia. Donut Dodo: CRT layout. Bar Hop: CRT overlay. None where the switch does nothing:
+ * Duke Nukem 3D and Tomb Raider have no mipmapped texture as they come (their textures take the same memory with every value), Cash Cow DX has none
  * either, and a game that stores its textures in 16 bits anyway. Tomb Raider: Mipmaps (0.7.11). Every other game:
  * Textures, a switch for every game that is not 16 bits anyway, but for the games on a core of their own
  * (CORE_FILES): the ES2 profile's driver has no PND_TEX16 */
@@ -4053,6 +4066,8 @@ static int set_own(int g)
         return SET_INERTIA;
     if (!strcmp(id, "donutdodo"))
         return SET_DONUT_CRT;
+    if (!strcmp(id, "barhop"))
+        return SET_BARHOP_CRT;
 #ifdef PND_OVERLAY
 #include "overlay/config_set_own.inc"
 #endif
@@ -4351,13 +4366,13 @@ static int vr2_own(int g) { return bios_row(g) ? SET_BIOS : !strcmp(GAMES[g].id,
 /* ... and a second one, after it */
 static int vr2_own2(int g) { return !strcmp(GAMES[g].id, "virtuafighter4") ? SET_VFNET : -1; }
 
-/* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla and Cursed Castilla
- * (GameMaker). Faster without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh
+/* a game whose logic takes one step a picture and that is made for the screen's 60: Maldita Castilla, Cursed Castilla and
+ * Bar Hop (GameMaker). Faster without vertical sync, slower at a lower frame rate, so its page has neither row, and its run.sh
  * sets both. Lumines and Lumines II the same: their steps are the PSP's display's */
 static int paced_game(int g)
 {
-    return !strcmp(GAMES[g].id, "maldita") || !strcmp(GAMES[g].id, "cursedcastilla") || !strcmp(GAMES[g].id, "lumines")
-           || !strcmp(GAMES[g].id, "lumines2");
+    return !strcmp(GAMES[g].id, "maldita") || !strcmp(GAMES[g].id, "cursedcastilla") || !strcmp(GAMES[g].id, "barhop")
+           || !strcmp(GAMES[g].id, "lumines") || !strcmp(GAMES[g].id, "lumines2");
 }
 
 static int nset(int g)
@@ -9042,6 +9057,12 @@ static const struct { const char *id, *text; } DESCS[] = {
                         "console, download_depot 534290 534291 8142126060031850682. The first start makes the "
                         "game's file from it. gmcnaught's port, through gmloader-next: "
                         "github.com/gmcnaught/gmloader-next" },
+    { "barhop", "Hypnotic Owl's rhythm game of 2022 inspired by Frogger: hop across the street, the footpath and the "
+                "river to the bar and back home, seven days in a row, in time with the music and without getting hit or falling "
+                "in. Each day is harder and has a tune of its own, and hops, coins and safe returns score points for "
+                "the high score table. The D-pad or left stick hops, A, B or Start confirms, Select goes back to the "
+                "title and from there out of the game. Free: Get the game downloads it from PortMaster's port. "
+                "https://hypnoticowl.itch.io/bar-hop" },
     { "donutdodo", "Zapposh's arcade platformer, made as if it came from 1983: five single-screen levels and a bonus "
                    "stage, each with rules of its own, in 16 colours, with a high score table and chiptunes by "
                    "CosmicGem. The D-pad or left stick moves, B jumps and confirms, A goes back, X opens the "

@@ -1,0 +1,31 @@
+--- a/thunks/libc/stdio.cpp
++++ b/thunks/libc/stdio.cpp
+@@ -22,9 +22,18 @@
+ BIONIC_FILE *stdout_impl = &__sF_fake[1];
+ BIONIC_FILE *stderr_impl = &__sF_fake[2];
+ 
++// GMLOADER_GAME_FILE=path: the file that the runner reads as game.droid, for a start script that changed something in a
++// copy of it
++static const char *game_file(const char *path)
++{
++    static const char *to = getenv("GMLOADER_GAME_FILE");
++    const char *b = path ? strrchr(path, '/') : NULL;
++    return to && *to && path && !strcmp(b ? b + 1 : path, "game.droid") ? to : path;
++}
++
+ ABI_ATTR BIONIC_FILE *fopen_impl(const char *arg1, const char* arg2)
+ {
+-    FILE *f = fopen(arg1, arg2);
++    FILE *f = fopen(game_file(arg1), arg2);
+     if (!f)
+         return NULL;
+ 
+@@ -35,7 +44,7 @@
+ 
+ ABI_ATTR BIONIC_FILE *fopen64_impl(const char *arg1, const char* arg2)
+ {
+-    FILE *f = fopen64(arg1, arg2);
++    FILE *f = fopen64(game_file(arg1), arg2);
+     if (!f)
+         return NULL;
+ 

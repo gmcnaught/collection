@@ -1,0 +1,64 @@
+--- a/Makefile.gmloader
++++ b/Makefile.gmloader
+@@ -32,7 +32,7 @@
+ 
+ # General compilation flags
+ OPTM?=-O2 -ggdb
+-COMMONFLAGS:=-Wno-strict-aliasing -Werror=return-type -I. -I./thunks/ -I./loader/ -I./gmloader/ -I./build/${ARCH}/thunks/libc -I./jni/ -I./3rdparty/json/include -I./3rdparty/stb -I./3rdparty/lua -I./3rdparty/libzip/lib -I./3rdparty/libzip-config ${MFGPU_INC} ${OPTM} -MMD
++COMMONFLAGS:=-Wno-strict-aliasing -Werror=return-type -I. -I./thunks/ -I./loader/ -I./gmloader/ -I./build/${ARCH}/thunks/libc -I./jni/ -I./3rdparty/json/include -I./3rdparty/stb -I./3rdparty/lua -I./3rdparty/libzip/lib -I./3rdparty/libzip-config -I./3rdparty/opensles/include ${MFGPU_INC} ${OPTM} -MMD
+ CFLAGS:=$(shell ${PKG_CONFIG} sdl2 --cflags) ${COMMONFLAGS}
+ CXXFLAGS:=-std=gnu++2a -fuse-cxa-atexit $(shell ${PKG_CONFIG} sdl2 --cflags) ${COMMONFLAGS}
+ 
+--- a/gmloader/main.cpp
++++ b/gmloader/main.cpp
+@@ -385,6 +385,7 @@
+ extern DynLibFunction symtable_libc[];
+ extern DynLibFunction symtable_zlib[];
+ extern DynLibFunction symtable_gles2[];
++extern DynLibFunction symtable_opensles[];   // thunks/opensles: OpenSL ES over SDL, for a runner with liboboe.so
+ 
+ extern double FORCE_PLATFORM;
+ 
+@@ -396,6 +397,7 @@
+     symtable_libc,
+     symtable_zlib,
+     symtable_gles2,
++    symtable_opensles,
+     NULL
+ };
+ 
+--- a/loader/so_util.cpp
++++ b/loader/so_util.cpp
+@@ -328,6 +328,7 @@
+         filename.starts_with("libdl.so") ||
+         filename.starts_with("liblog.so") ||
+         filename.starts_with("libandroid.so") ||
++        filename.starts_with("libOpenSLES.so") ||
+         filename.starts_with("libz.so") ||
+         filename.starts_with("libm.so"))
+       return true;
+--- a/thunks/libc/misc.cpp
++++ b/thunks/libc/misc.cpp
+@@ -61,7 +61,9 @@
+     char *fn = strdup(filename);
+     char *ex = basename(fn);
+     int ret = strncmp(ex, "libEGL", 6) == 0 ||
+-              strncmp(ex, "libGL", 5) == 0;
++              strncmp(ex, "libGL", 5) == 0 ||
++              // asked for by name: OpenAL Soft in older runners would take it in place of its AudioTrack output
++              (getenv("GMLOADER_OPENSLES") && strncmp(ex, "libOpenSLES", 11) == 0);
+ 
+     return (ret) ? (void*)0xDEAD : NULL;
+ }
+--- a/thunks/opensles/opensles.cpp
++++ b/thunks/opensles/opensles.cpp
+@@ -347,6 +347,9 @@
+         return SL_RESULT_RESOURCE_ERROR;
+     }
+ 
++    warning("opensles: %d Hz, %d channels, SDL driver %s\n", want.freq, want.channels,
++            SDL_GetCurrentAudioDriver() ? SDL_GetCurrentAudioDriver() : "(none)");
++
+     *pPlayer = (SLObjectItf)&player->obj.itf;
+     return SL_RESULT_SUCCESS;
+ }

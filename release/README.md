@@ -60,6 +60,7 @@ This release has:
 - Maldita Castilla (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
 - Cursed Castilla, which is Maldita Castilla EX (gmloader-next, drawn by
   Pinedra GPU's OpenGL ES 2 core)
+- Bar Hop (gmloader-next, drawn by Pinedra GPU's OpenGL ES 2 core)
 - Donut Dodo (gmcnaught's port through Godot 3.5.2, drawn by Pinedra GPU's
   OpenGL ES 2 core)
 - Cash Cow DX (gmcnaught's port through Godot 4.3)
@@ -81,8 +82,8 @@ This release has:
 Pinedra Collection downloads the Quake, Doom, Heretic and Duke Nukem 3D
 shareware episodes and the Quake III Arena demo for you ("Get the demo"), and
 Cave Story, Tyrian and Maldita Castilla, which are freeware, whole ("Get the
-game"). "Get the game" also downloads Abuse, GLExcess, Voodoo Lights, Sunstreak and
-Super Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
+game"). "Get the game" also downloads Abuse, Bar Hop, GLExcess, Voodoo Lights,
+Sunstreak and Super Geometry Dust. For Super Geometry Dust, **Move** in the game's Settings takes the high scores
 and in-game settings with the game. **Delete** removes them too. To keep them, use the
 [standalone uninstall script](https://github.com/Turbochop/super-geometry-dust-pinedra/releases/latest/download/uninstall_super_geometry_dust.sh)
 from the port's release instead.
@@ -406,6 +407,13 @@ Steam downloaded into the install folder. The build Steam installs by itself
 does not work. The game's first start makes its own file from `data.win`. The left stick or the D-pad moves, A attacks, B
 jumps, and Start opens the game's menu. To leave, open the OSD and choose Quit
 to Pinedra Collection.
+
+Bar Hop is Hypnotic Owl's free rhythm game of 2022 after Frogger: hop to the
+bar and back home on seven days, in time with the music. "Get the game"
+downloads it from PortMaster's port (17 MB), so the MiSTer has to be online for
+it. The D-pad or the left stick hops, and A, B or Start confirms. Select goes
+from a game back to the title, and from the title out of the game. The game's
+site: https://hypnoticowl.itch.io/bar-hop
 
 Sunstreak is sukoshi1507's own arcade racer of 2026, free, in two editions
 under one entry. The Resolution in its Settings picks one: 640 x 480 is the

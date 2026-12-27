@@ -4,5 +4,5 @@
 # pinedra_engine.py brings it with each of them.
 timidity doom duke3d hexen
 vr2core crazytaxi gigawing2 zerogunner2 kofneowave chaosfield borderdown virtuatennis2 virtuafighter4 ikaruga underdefeat powerstone2
-es2core maldita cursedcastilla donutdodo
-gmloader maldita cursedcastilla
+es2core maldita cursedcastilla donutdodo barhop
+gmloader maldita cursedcastilla barhop

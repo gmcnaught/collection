@@ -600,6 +600,17 @@ static const rule MALDITA[] = {
     RS(MALDITA_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
 };
 
+/* Bar Hop (ports/barhop): the game's data and GameMaker's Android runner (its 32-bit ARM libraries), out of PortMaster's
+ * port. Its 64-bit ones have the same names in another folder, so the folder and the size tell them apart */
+static const long long BARHOP_DROID[] = { 5270619, 0 }, BARHOP_YOYO[] = { 7419460, 0 }, BARHOP_OBOE[] = { 181928, 0 },
+                       BARHOP_CXX[] = { 600840, 0 };
+static const rule BARHOP[] = {
+    RS(BARHOP_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
+    RS(BARHOP_YOYO, "armeabi-v7a", "libyoyo.so", "lib/armeabi-v7a", 1, 1, PAK_ANY, NULL, NULL),
+    RS(BARHOP_OBOE, "armeabi-v7a", "liboboe.so", "lib/armeabi-v7a", 1, 1, PAK_ANY, NULL, NULL),
+    RS(BARHOP_CXX, "armeabi-v7a", "libc++_shared.so", "lib/armeabi-v7a", 1, 1, PAK_ANY, NULL, NULL),
+};
+
 /* Donut Dodo (ports/donutdodo): DonutDodo.pck of the RetroPie Edition, version 1.39, which the port was made for, known
  * by its size and its SHA-256. Another version's stays in the install folder, and so does one inside an archive, where
  * it can't be read before it is unpacked. The tests give a sum of their own */
@@ -802,6 +813,8 @@ static const game_rules GAMES[] = {
       "on Steam, and of it one build: open Steam's console (steam://open/console) and enter download_depot 534290 "
       "534291 8142126060031850682. The build Steam installs by itself does not work.",
       "data.win (103,818,127 bytes) from the folder Steam's console downloaded, by itself or with the folder"),
+    G("barhop", BARHOP, -1, "Bar Hop is free: Get the game downloads it.",
+      "the folders assets and lib, unpacked from barhop.port (a zip) of PortMaster's port"),
     G("donutdodo", DONUTDODO, -1, "Donut Dodo needs your own copy of Donut Dodo - RetroPie Edition, which Zapposh sells "
       "at zapposh.itch.io/donut-dodo-retropie-edition. Only version 1.39 works, which this port was made for: the "
       "file of another version or edition is not taken and stays in the install folder.",
@@ -2092,6 +2105,16 @@ static const demo_src DEMOS[] = {
       { { "mygame.apk", NULL, 2219310 }, { "saves/game.droid", "game.droid", 49439338 },
         { "LICENSE.malditacastilla.txt", NULL, 19126 }, { "maldita-castilla-readme.txt", NULL, 743 }, { NULL, NULL, 0 } },
       NULL, 0, NULL, NULL, 0, 1, NULL, { { NULL, NULL, NULL, 0 } }, NULL },
+    /* Hypnotic Owl's Bar Hop (2022), free, from PortMaster's port of it, which has the author's permission to pass the
+     * game on: barhop.port, a zip whatever its name, at a commit of PortMaster-New. Of it the game's data and the
+     * 32-bit runner, to where the port looks for them (ports/barhop/run.sh) */
+    { "barhop", "https://raw.githubusercontent.com/PortsMaster/PortMaster-New/90e4d2ac4fccad5a5762355803c3a5f9eb23d35f/"
+      "ports/barhop/barhop/barhop.port", "github.com",
+      "0847856dc397b001211510b69b5cf7b9f38cdc5228315f2751d46ad0e8c31928", "", 17494204,
+      { { "assets/game.droid", "game.droid", 5270619 }, { "lib/armeabi-v7a/libyoyo.so", NULL, 7419460 },
+        { "lib/armeabi-v7a/liboboe.so", NULL, 181928 }, { "lib/armeabi-v7a/libc++_shared.so", NULL, 600840 },
+        { NULL, NULL, 0 } },
+      NULL, 0, NULL, NULL, 0, 1, NULL, { { NULL, NULL, NULL, 0 } }, NULL },
     /* GLExcess (Paolo Martella's demo of 2001; 0.25.0): its textures from the source release on its own
      * site (GPL 2: the folder data/ of glexcess.tar.gz, the build's same file), and its original
      * soundtrack, the seven full tracks of the site's music page (his own music, which no package
@@ -2239,6 +2262,7 @@ int install_size_mb(const char *game_id)
         { "darkforces", 70 }, { "pilotwings64", 20 }, { "lumines", 210 }, { "lumines2", 1140 },
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
         { "cursedcastilla", 210 },    /* data.win and the game.droid made from it, for the time of the first start */
+        { "barhop", 14 },
         { "donutdodo", 35 },
         { "cashcowdx", 25 },
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
@@ -2684,9 +2708,9 @@ static int fetch_one(const char *stage, const demo_src *d, long long before)
         return 1;
     }
     size_t zl = strlen(d->url);
-    if (zl > 4 && !strcmp(d->url + zl - 4, ".zip")) {
+    if ((zl > 4 && !strcmp(d->url + zl - 4, ".zip")) || (zl > 5 && !strcmp(d->url + zl - 5, ".port"))) {
         /* a zip whose files are listed (a release of a game's port: its game files out of it, at their paths
-         * below `dir`) */
+         * below `dir`). PortMaster's .port files are zips too */
         un[a++] = "unzip";
         un[a++] = "-o";
         un[a++] = "-q";
