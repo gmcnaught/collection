@@ -3060,8 +3060,8 @@ static const setting SETTINGS[] = {
       "the picture's edges (overscan) shows the scores and a level's floor. Nothing is scaled. Leave it Off for HDMI.",
       2, 0, { "Off", "On" }, { "0", "1" } },
     /* Undertale's own row: its run.sh hands gmloader the rooms drawn at 480 lines for it (ports/undertale) */
-    { "15 kHz lines", "crt_switch", "240p and 480i changes with the game on a 15 kHz CRT: 240 steady lines, and all 480 "
-      "in battles, whose speech bubbles need them. Needs 640 x 480 here and Auto in Settings. HDMI may go black at a change.",
+    { "15 kHz lines", "crt_switch", "For a 15 kHz CRT: 240p and 480i is 240 steady lines, and all 480 in battles. Needs "
+      "640 x 480 here and Auto in Settings. HDMI may go black at a change.",
       2, 0, { "As in Settings", "240p and 480i" }, { "0", "1" } },
     /* The native Pilotwings launcher understands these rows when display.sh is installed. */
     { "Graphics", "pw_preset", "Enhanced gives you a sharper picture and more distant detail. Normal uses 640 x 480, "
