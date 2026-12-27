@@ -336,6 +336,11 @@ static const game GAMES[] = {
      * GOG release or of Steam's, of the one version the port knows (install.c) */
     { "cashcowdx", "Cash Cow DX", "cashcowdx", "run", "cashcowdx", "gmcnaught's port (Godot 4.3)",
       { "CashCowDX.pck" }, { "Full game" }, "", "CashCowDX.pck from your copy, GOG's or Steam's", NULL, NULL },
+    /* Neverball 1.6.0 (ports/neverball), on Pinedra GPU's core with the OpenGL ES 2 profile (CORE_FILES): free, its
+     * data in the package, so it needs nothing in its data folder (data_free), which keeps its settings, replays
+     * and high scores */
+    { "neverball", "Neverball", "neverball", "run", "neverball", "Neverball 1.6.0",
+      { ".neverball" }, { "Free game" }, "", "nothing: the game comes whole with its package", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -386,6 +391,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "maldita", ES2_CORE },
     { "cursedcastilla", ES2_CORE },
     { "donutdodo", ES2_CORE },
+    { "neverball", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
     { "virtuafighter4", VR2_CORE },
 #ifdef PND_OVERLAY
@@ -738,8 +744,7 @@ static int data_free(int g)
 #ifdef PND_OVERLAY
 #include "overlay/config_data_free.inc"
 #endif
-    (void)g;
-    return 0;
+    return !strcmp(GAMES[g].id, "neverball");
 }
 
 /* a mission pack's game, -1 none: the pack plays only with that game's full data (its first
@@ -3621,7 +3626,7 @@ static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
                                 "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita", "sunstreak",
-                                "donutdodo", "cashcowdx", "cursedcastilla" };
+                                "donutdodo", "cashcowdx", "cursedcastilla", "neverball" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -9055,6 +9060,11 @@ static const struct { const char *id, *text; } DESCS[] = {
                    "The D-pad or left stick moves, B jumps and confirms, A goes back, Start pauses. It needs "
                    "CashCowDX.pck from your own copy, GOG's or Steam's. gmcnaught's port, through Godot 4.3: "
                    "https://github.com/gmcnaught/cash.cow.dx-mister" },
+    { "neverball", "Robert Kooima's and the Neverball team's game of skill: tilt the floor to roll a ball through each "
+                   "level to its goal, and collect enough coins on the way before the clock runs out. 183 levels in "
+                   "eight sets, from easy to hard. The left stick or the D-pad tilts the floor, the right stick turns "
+                   "the camera, B confirms, A goes back, Start pauses. Free software (GPL), it comes whole with its package. "
+                   "gmcnaught's port of the game's OpenGL ES version: https://neverball.org" },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "

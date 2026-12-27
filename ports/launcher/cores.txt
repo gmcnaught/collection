@@ -55,6 +55,7 @@ p_Maldita Castilla|maldita|run|pinedra/es2core/Pinedra ES2
 p_Cursed Castilla|cursedcastilla|run|pinedra/es2core/Pinedra ES2
 p_Donut Dodo|donutdodo|run|pinedra/es2core/Pinedra ES2
 p_Cash Cow DX|cashcowdx|run
+p_Neverball|neverball|run|pinedra/es2core/Pinedra ES2
 p_Crazy Taxi|crazytaxi|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Giga Wing 2|gigawing2|run|pinedra/vr2core/Pinedra SPEC VR2
 p_Zero Gunner 2|zerogunner2|run|pinedra/vr2core/Pinedra SPEC VR2

@@ -1137,6 +1137,9 @@ static const recipe RECIPES[] = {
      * is not read here */
     { "cashcowdx", SP_NONE, { { "CashCowDX.pck", "icons/cash_cow_icon_256x256_01.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
                 FIT_CONTAIN } } },
+    /* Neverball: its data is in the package, not in the data folder: the game's own icon from its repository (art_thumb),
+     * whole */
+    { "neverball@thumb", SP_NONE, { { "", "neverball.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_CONTAIN } } },
     { "pilotwings64@thumb", SP_NONE, { { "", "pilotwings64.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Animal Crossing (kimchiman52's port): the title screen from libretro-thumbnails */
     { "animalcrossing@thumb", SP_NONE, { { "", "animalcrossing.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
@@ -1207,7 +1210,8 @@ int art_known(const char *id) { return recipe_of(id) != NULL; }
  * version alone, Ikaruga before its first start, Under Defeat, Animal Crossing, Cursed Castilla, whose logo it
  * is), and MDK and Dark Forces
  * (art_thumb_first). Voodoo Lights': this repository's ports/voodoo-lights/title.png, as no file of the game
- * gives one, and Sunstreak's ports/sunstreak/title.png, which its author made for it */
+ * gives one, and Sunstreak's ports/sunstreak/title.png, which its author made for it. Neverball's: its
+ * own repository's icon, at the commit the port is built from */
 const char *art_thumb(const char *id)
 {
     static const struct { const char *id, *url; } T[] = {
@@ -1251,6 +1255,8 @@ const char *art_thumb(const char *id)
                         "Border%20Down%20%28Rev%20A%29%20%28GDL-0023A%29.png" },
         { "cursedcastilla", "https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Nintendo_3DS/master/"
                             "Named_Boxarts/Cursed%20Castilla%20EX%20%28USA%29.png" },
+        { "neverball", "https://raw.githubusercontent.com/Neverball/neverball/16945b8abe77fdaf0d3b6728f7cd25819bb0a707/"
+                       "dist/neverball_512.png" },
     };
     for (size_t i = 0; i < sizeof T / sizeof T[0]; i++)
         if (!strcmp(T[i].id, id))

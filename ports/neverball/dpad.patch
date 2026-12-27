@@ -1,0 +1,19 @@
+--- a/ball/main.c
++++ b/ball/main.c
+@@ -249,6 +249,16 @@
+ 
+         case SDL_JOYAXISMOTION:
+             st_stick(e.jaxis.axis, JOY_VALUE(e.jaxis.value));
++            break;
++
++        case SDL_JOYHATMOTION:
++            /* The D-pad as the first stick, all the way. */
++            st_stick(config_get_d(CONFIG_JOYSTICK_AXIS_X0),
++                     (e.jhat.value & SDL_HAT_RIGHT) ? +1.0f :
++                     (e.jhat.value & SDL_HAT_LEFT)  ? -1.0f : 0.0f);
++            st_stick(config_get_d(CONFIG_JOYSTICK_AXIS_Y0),
++                     (e.jhat.value & SDL_HAT_DOWN)  ? +1.0f :
++                     (e.jhat.value & SDL_HAT_UP)    ? -1.0f : 0.0f);
+             break;
+ 
+         case SDL_JOYBUTTONDOWN:

@@ -63,6 +63,7 @@ This release has:
 - Donut Dodo (gmcnaught's port through Godot 3.5.2, drawn by Pinedra GPU's
   OpenGL ES 2 core)
 - Cash Cow DX (gmcnaught's port through Godot 4.3)
+- Neverball (Neverball 1.6.0, drawn by Pinedra GPU's OpenGL ES 2 core)
 - Tyrian (OpenTyrian)
 - Sunstreak (sukoshi1507's own racing game, in their port)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
@@ -447,6 +448,14 @@ scores are not there on the MiSTer. The D-pad or the left stick
 moves, B jumps and confirms, A goes back and Start pauses. To leave, open the
 OSD and choose Quit to Pinedra Collection. gmcnaught's port:
 https://github.com/gmcnaught/cash.cow.dx-mister
+
+Neverball is a free game of skill: tilt the floor to roll a ball through each
+level to its goal, and collect enough coins on the way before the clock runs
+out. It needs no files of yours: open its page in Pinedra Collection and choose
+Install (118 MB). The left stick or the D-pad tilts the floor, the right stick
+turns the camera, B confirms, A goes back and Start pauses. To leave, choose Quit in the
+game's menu, or open the OSD and choose Quit to Pinedra Collection. The game's
+site: https://neverball.org
 
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a
 `.deh` file of the same name if it comes with one), or a folder with one

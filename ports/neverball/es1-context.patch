@@ -1,0 +1,18 @@
+--- a/share/video.c
++++ b/share/video.c
+@@ -166,6 +166,15 @@
+     SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,  16);
+     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
+ 
++#if ENABLE_OPENGLES
++    /* An OpenGL ES 1.1 context for the build for OpenGL ES 1.1: without it SDL makes a desktop OpenGL one, in
++     * which the ES calls (glOrthof: the menus' projection; glClipPlanef: the reflections' plane) do nothing */
++
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 1);
++    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
++#endif
++
+     /* Try to set the currently specified mode. */
+ 
+     log_printf("Creating a window (%dx%d, %s)\n",

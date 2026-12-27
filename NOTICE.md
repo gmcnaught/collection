@@ -24,6 +24,7 @@ folder. The patches are changes to those projects and are under the same licence
 | Cursed Castilla's data patch | xdelta 3.0.11, and PortMaster's patch.xdelta | github.com/jmacd/xdelta, github.com/PortsMaster/PortMaster-New | xdelta: GPL 2, its liblzma: public domain. The patch as PortMaster distributes it |
 | Donut Dodo | Godot 3.5.2 with FRT 2.1.0 | github.com/godotengine/godot, github.com/efornara/frt | MIT |
 | Cash Cow DX | Godot 4.3 with gmcnaught's port | github.com/godotengine/godot, github.com/gmcnaught/cash.cow.dx-mister | MIT (Godot, and the port's code here: `ports/cashcowdx/LICENSE`); GPL 3 (the port's script patches, which `build.sh` downloads) |
+| Neverball | Neverball 1.6.0, with SDL2_ttf, FreeType and libjpeg-turbo linked in | github.com/Neverball/neverball | GPL 2 or later; the data's pieces under their own free licences (in the package, `licenses-Neverball/`). SDL2_ttf: zlib; FreeType: its own licence; libjpeg-turbo: BSD |
 | Cave Story | NXEngine-evo | github.com/nxengine/nxengine-evo | GPL 3 |
 | GLExcess | GLExcess 1.0, with freeglut 2.8.1's shapes | glexcess.com | GPL 2; freeglut: X11 licence |
 | Voodoo Lights | Sérgio Duarte's screensaver of 1997, its sources as released | discmaster.textfiles.com (the CD "The Best of Down Under Games") | as stated there |
@@ -64,7 +65,7 @@ The Pinedra SPEC VR2 core, which Crazy Taxi's two versions, Giga Wing 2, Zero Gu
 repository releases it (github.com/pinedra-collection/pinedra-gpu-spec-vr2, the core file pinned by SHA-256 in
 `ports/vr2core`), under that repository's terms.
 
-Pinedra GPU's core with the OpenGL ES 2 profile, which Maldita Castilla, Cursed Castilla and Donut Dodo run on, comes
+Pinedra GPU's core with the OpenGL ES 2 profile, which Maldita Castilla, Cursed Castilla, Donut Dodo and Neverball run on, comes
 with its driver as a release of its own (pinned by SHA-256 in `ports/es2core`): the core under GPL 3, the driver under
 LGPL 3, Mesa 21.3.9 around it mostly under MIT. Source: github.com/catallo/pinedra-gpu.
 
