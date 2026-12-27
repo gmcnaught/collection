@@ -7,10 +7,11 @@
 #     ports/gmloader/build.sh WORKDIR
 #
 # gmloader-next draws with GMLOADER_PRESENT=egl (its pbuffer shown by eglSwapBuffers) and its blitter off, so every
-# GL call reaches Mesa. Three patches: gmloader-gl-dir.patch (Mesa's libraries from the core's folder, ports/es2core,
+# GL call reaches Mesa. Four patches: gmloader-gl-dir.patch (Mesa's libraries from the core's folder, ports/es2core,
 # which the core's games share), gmloader-sdl-keymap.patch (the gamepad as a game's keyboard,
-# GMLOADER_JOY_KEYMAP, with SDL's gamepads: Cursed Castilla's) and gmloader-egl-pace-sound.patch (the screen paces
-# the game, GMLOADER_FRAME_SLEEP=0; the runner's sound mixed at the sounds' 44.1 kHz, GMLOADER_AL_HZ).
+# GMLOADER_JOY_KEYMAP, with SDL's gamepads: Cursed Castilla's), gmloader-egl-pace-sound.patch (the screen paces
+# the game, GMLOADER_FRAME_SLEEP=0; the runner's sound mixed at the sounds' 44.1 kHz, GMLOADER_AL_HZ) and
+# gmloader-crt-lines.patch (480i in the rooms named, 240p in the others, GMLOADER_480I_ROOMS: Undertale's).
 # The runner, for the two Castilla games (Undertale brings its own): GameMaker's Android runner of PortMaster's port of Cursed Castilla
 # (cursedcastilla.port, a zip with lib/ alone: here runner.apk), pinned by its SHA-256. It reads Maldita Castilla's
 # older data too; the runner in Maldita Castilla's own Android build does not read Cursed Castilla's.
@@ -47,6 +48,7 @@ git -C "$S" checkout -q -- gmloader jni
 git -C "$S" apply "$HERE/gmloader-gl-dir.patch"
 git -C "$S" apply "$HERE/gmloader-sdl-keymap.patch"
 git -C "$S" apply "$HERE/gmloader-egl-pace-sound.patch"
+git -C "$S" apply "$HERE/gmloader-crt-lines.patch"
 
 IMAGE=gmloader-armhf-build:bullseye
 docker image inspect $IMAGE > /dev/null 2>&1 || docker build -q -f "$S/Dockerfile.gmloader-build" -t $IMAGE "$S"

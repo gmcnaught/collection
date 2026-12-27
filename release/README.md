@@ -453,8 +453,9 @@ version: copy the game's folder (`data.win` and the `.ogg` files beside it;
 the Linux version's `assets` folder) into the install folder. The game's first
 start packs the music, which takes some 20 seconds. The left stick or the
 D-pad moves, the lower button confirms, the right one cancels, the upper or
-left one opens the game's menu, and Start confirms too. To leave, open the
-OSD and choose Quit to Pinedra Collection.
+left one opens the game's menu, and Start confirms too. For a 15 kHz CRT the
+game's settings have 15 kHz lines, "240p and 480i": steady 240 lines, and all
+480 in battles. To leave, open the OSD and choose Quit to Pinedra Collection.
 
 Doom's games take add-ons, map packs and mods. Put a `.wad` file (with a
 `.deh` file of the same name if it comes with one), or a folder with one

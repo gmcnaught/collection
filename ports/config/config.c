@@ -3059,6 +3059,10 @@ static const setting SETTINGS[] = {
     { "CRT layout", "crt_layout", "On moves the score bar down and the whole picture up a little, so that a CRT that hides "
       "the picture's edges (overscan) shows the scores and a level's floor. Nothing is scaled. Leave it Off for HDMI.",
       2, 0, { "Off", "On" }, { "0", "1" } },
+    /* Undertale's own row: its run.sh hands gmloader the rooms drawn at 480 lines for it (ports/undertale) */
+    { "15 kHz lines", "crt_switch", "240p and 480i changes with the game on a 15 kHz CRT: 240 steady lines, and all 480 "
+      "in battles, whose speech bubbles need them. Needs 640 x 480 here and Auto in Settings. HDMI may go black at a change.",
+      2, 0, { "As in Settings", "240p and 480i" }, { "0", "1" } },
     /* The native Pilotwings launcher understands these rows when display.sh is installed. */
     { "Graphics", "pw_preset", "Enhanced gives you a sharper picture and more distant detail. Normal uses 640 x 480, "
       "original detail distances and MSAA.", 2, 0, { "Normal", "Enhanced" }, { "normal", "enhanced" } },
@@ -3116,7 +3120,8 @@ static const setting SETTINGS[] = {
 #define SET_DETAIL 29                   /* Virtua Fighter 4 FT's Detail */
 #define SET_VFNET 30                    /* ... its VF.NET */
 #define SET_DONUT_CRT 31                /* Donut Dodo's CRT layout */
-enum { SET_PW_PRESET = SET_DONUT_CRT + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
+#define SET_UNDERTALE_LINES 32          /* Undertale's 15 kHz lines */
+enum { SET_PW_PRESET = SET_UNDERTALE_LINES + 1, SET_PW_RATE, SET_PW_ASPECT, SET_PW_PANEL, SET_PW_SIZE,
        SET_PW_LOD, SET_PW_MIPS, SET_PW_MSAA, SET_PW_CAMERA, SET_PW_RESET };
 #define SET_LAST SET_PW_RESET            /* the last public row */
 #define MAX_ROWS 12                     /* rows a game's page shows at most */
@@ -4064,6 +4069,8 @@ static int set_own(int g)
         return SET_INERTIA;
     if (!strcmp(id, "donutdodo"))
         return SET_DONUT_CRT;
+    if (!strcmp(id, "undertale"))
+        return SET_UNDERTALE_LINES;
 #ifdef PND_OVERLAY
 #include "overlay/config_set_own.inc"
 #endif

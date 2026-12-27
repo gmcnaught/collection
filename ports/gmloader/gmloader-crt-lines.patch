@@ -1,0 +1,87 @@
+diff --git a/gmloader/main.cpp b/gmloader/main.cpp
+--- a/gmloader/main.cpp
++++ b/gmloader/main.cpp
+@@ -10,6 +10,8 @@
+ #include <sys/stat.h>
+ #include <errno.h>
+ #include <time.h>
++#include <fcntl.h>
++#include <sys/mman.h>
+ 
+ #include "platform.h"
+ #include "so_util.h"
+@@ -639,6 +641,58 @@
+ 
+ #ifdef MISTER_NATIVE_VIDEO
+ extern volatile int g_swap_paces;   // libyoyo.cpp
++// GMLOADER_480I_ROOMS="room_battle,...": the rooms (by the game's own names) that a game draws at all 480 lines, for a
++// game that draws the others at 240 and doubles them. At 15 kHz the lines are interlaced in these rooms and progressive
++// in the others (480i and 240p), as consoles changed their mode. It is Pinedra's option "15 kHz lines" (the option
++// word's bits 4:3: 0 Auto, 1 Interlaced, 2 Progressive), held through the control block's 0x68; the core takes it at a
++// field's end. Only over Auto and at 60 Hz (progressive at 50 Hz has 288 lines); Auto again at the end.
++static volatile uint32_t *g_lines_ctl;
++static void lines_hold(uint32_t lines)
++{
++    volatile uint32_t *c = g_lines_ctl;
++    uint32_t held = c[0x6C / 4] == 0x444C4F48 ? c[0x68 / 4] : 0;      // "HOLD": the other options held stay so
++    c[0x68 / 4] = (held & ~0x18u) | 0x18u << 16 | lines << 3;
++    c[0x6C / 4] = 0x444C4F48;
++}
++static void lines_room(int room)
++{
++    static const char *list = getenv("GMLOADER_480I_ROOMS");
++    static const char *(*room_name)(int);
++    static int last_room = -1, last = -1;
++    if (!list || !*list || room < 0 || room == last_room)
++        return;
++    last_room = room;
++    if (!g_lines_ctl) {
++        const char *why = NULL;
++        int fd = open("/dev/mem", O_RDWR | O_SYNC);
++        void *m = fd < 0 ? MAP_FAILED : mmap(NULL, 0x3000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0x31000000);
++        if (fd >= 0) close(fd);
++        volatile uint32_t *c = (volatile uint32_t *)m;
++        room_name = (const char *(*)(int))so_symbol(libyoyo, "_Z9Room_Namei");
++        if (m == MAP_FAILED) why = "no /dev/mem";
++        else if (c[0x10 / 4] != 0x32534550 && c[0x10 / 4] != 0x52444E50) why = "not Pinedra's core";
++        else if (!room_name) why = "the runner has no Room_Name";
++        else if (c[0x2010 / 4] & 0x38) why = "15 kHz lines is not on Auto, or 50 Hz";
++        if (why) {
++            warning("GMLOADER_480I_ROOMS: left as it is (%s)\n", why);
++            if (m != MAP_FAILED) munmap(m, 0x3000);
++            list = NULL;
++            return;
++        }
++        g_lines_ctl = c;
++    }
++    const char *name = room_name(room);
++    size_t n = name ? strlen(name) : 0;
++    int full = 0;
++    for (const char *q = list; n && (q = strstr(q, name)); q += n)
++        if ((q == list || q[-1] == ',') && (q[n] == ',' || !q[n])) { full = 1; break; }
++    if (full == last)
++        return;
++    last = full;
++    lines_hold(full ? 1 : 2);
++    warning("GMLOADER_480I_ROOMS: %s, %s\n", n ? name : "?", full ? "480i" : "240p");
++}
++
+ extern volatile int g_audio_starved;   // media_AudioTrack.cpp
+ static int g_egl_w, g_egl_h;                      // GMLOADER_PRESENT=egl (mister/present_egl.h)
+ static EGLDisplay g_egl_dpy;
+@@ -1181,6 +1235,7 @@
+             if (st < 0) { const char *e = getenv("GMLOADER_EGL_STAT"); st = e && *e == '1'; }
+             uint64_t t0 = SDL_GetPerformanceCounter();
+             cont = RunnerJNILib::Process(env, 0, g_egl_w, g_egl_h, 0, 0, 0, 0, 0, 60);
++            if (Current_Room) lines_room((int)*Current_Room);
+             uint64_t t1 = SDL_GetPerformanceCounter();
+             if (RunnerJNILib::canFlip(env, 0)) g_egl_swap(g_egl_dpy, g_egl_surf);
+             uint64_t t2 = SDL_GetPerformanceCounter(); double f = 1000.0 / SDL_GetPerformanceFrequency();
+@@ -1270,6 +1325,7 @@
+     }
+ 
+ #ifdef MISTER_NATIVE_VIDEO
++    if (g_lines_ctl) lines_hold(0);
+     NativeVideoWriter_Shutdown();
+     if (sdl_texture)  SDL_DestroyTexture(sdl_texture);
+     if (sdl_renderer) SDL_DestroyRenderer(sdl_renderer);

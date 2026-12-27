@@ -58,6 +58,15 @@ shows neither row for it, and `run.sh` sets both. Measured on a MiSTer on
 the name screen, 1,199 pictures each: 29.99 a second and none longer than two refreshes; with the runner's wait in
 place of the frame rate about one in a hundred stayed for three.
 
+On a 15 kHz CRT the game can change its lines as it goes, as consoles did: Pinedra Collection's row **15 kHz lines**
+at "240p and 480i" (`crt_switch=1` in `settings/undertale.cfg`, off without it). Walking around, the menus and the
+dialogue boxes are a 320 x 240 view doubled, so 240 steady lines show them whole. The battles, the dates, the end's
+rooms and the credits are drawn at all 480 lines, and the small letters of the speech bubbles lose half of their rows
+at 240, so there the lines are interlaced. `run.sh` hands gmloader these rooms by name (`GMLOADER_480I_ROOMS`, see
+[`gmloader`](../gmloader/)). In the 240-line rooms a few effects are finer than that and lose lines: slanted lasers
+and webs, falling specks, the edge of a darkness. It needs the size of 640 x 480 and Settings' 15 kHz lines on Auto.
+HDMI: with `vsync_adjust` in `MiSTer.ini` MiSTer sets the HDMI mode again at each change, so leave it off there.
+
 The gamepad comes through Pinedra's SDL (`pinedra/lib`) and plays the game's keyboard, as in PortMaster's port
 (`GMLOADER_JOY_KEYMAP`), and the game sees no gamepad. The buttons go by their places, as the game's console versions
 have them: the left stick or the d-pad moves, the lower button (Pinedra's B) confirms (Z), the right one (A) cancels

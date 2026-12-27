@@ -102,6 +102,17 @@ export SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1
 # rate the game runs at twice its speed
 unset PND_VRR
 export PND_VSYNC=1 PND_HZ=30 GMLOADER_FRAME_SLEEP=${GMLOADER_FRAME_SLEEP-0}
+# Pinedra Collection's 15 kHz lines (settings/undertale.cfg's crt_switch=, read here: the shared settings.sh knows no
+# title's own rows): 240p, and 480i in the rooms that the game draws at all 480 lines (gmloader-crt-lines.patch), by
+# the game's names for them. In the others its view is 320 x 240, doubled, so every second line shows it whole. Not with
+# Collection's 640 x 240, which is 240 lines throughout
+_switch=$(sed -n 's/^crt_switch=\([01]\).*$/\1/p' "/media/fat/pinedra/settings/${PND_GAME:-undertale}.cfg" 2> /dev/null | tail -n 1)
+if [ "${_switch:-0}" = 1 ] && [ "${PND_240P:-0}" != 1 ]; then
+    _rooms=room_start,room_battle,room_floweybattle,room_fastbattle,room_storybattle,room_gameover,room_papdate,room_adate
+    _rooms=$_rooms,room_quizholder,room_friendtest,room_floweyx,room_f_phrase,room_flowey_endchoice,room_asrielappears
+    _rooms=$_rooms,room_asrielmemory,room_asrieltest,room_afinaltest,room_end_castroll,room_end_mtebott,room_end_theend
+    export GMLOADER_480I_ROOMS="${GMLOADER_480I_ROOMS-$_rooms,room_creditsdodger}"
+fi
 # Sound: Pinedra's SDL driver for /dev/MrAudio, which the core paces (gmloader's default is ALSA, a second resampler
 # paced by a dummy card), and the runner's OpenAL mixing at the sounds' and the music's own 44,100 Hz in place of
 # its 22,050 Hz, which leaves nothing over 11 kHz

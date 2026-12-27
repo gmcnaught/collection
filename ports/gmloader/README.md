@@ -28,6 +28,12 @@ script, which writes gmloader's settings for the game and starts it from here.
   `GMLOADER_EGL_STAT=1` prints the step's and the swap's time for every 600 pictures and for each one over 25 ms.
   The sound goes out through Pinedra's SDL driver for `/dev/MrAudio` (`SDL_AUDIODRIVER=mraudio` in the run scripts);
   gmloader-next's default here is ALSA.
+- `gmloader-crt-lines.patch`: `GMLOADER_480I_ROOMS=room_battle,...`, the rooms, by the game's names, that a game draws
+  at all 480 lines when it doubles a 240-line picture in the others. At 15 kHz the lines are then interlaced (480i) in
+  these rooms and progressive (240p) in the others. It holds the core's option "15 kHz lines" through the control
+  block's 0x68, only when that is on Auto and at 60 Hz, and leaves it on Auto at the end; without the variable nothing
+  changes. With `vsync_adjust` in `MiSTer.ini` MiSTer sets the HDMI mode again at each change, which a TV may show as
+  black. Undertale's row in Pinedra Collection sets it.
 - `runner.apk`: GameMaker's Android runner (`lib/`: `libyoyo.so`, `libopenal.so`), the file `cursedcastilla.port` of
   PortMaster's port of Cursed Castilla (Ganimoth's),
   <https://github.com/PortsMaster/PortMaster-New/tree/main/ports/cursedcastilla>, at commit `b79eda1`, pinned by its
