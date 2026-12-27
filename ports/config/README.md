@@ -188,6 +188,13 @@ CRT shows it whole) or at 1280 x 720 on HDMI.
   `th07.dat`, and Cave Story's Organya songs, which `organya.h` plays with the game's wave table and
   drums as its engine does. Ikaruga's, Under Defeat's, Tyrian's and Homeworld's pieces are played by a
   program of their ports. The Visualizer button opens projectM (`ports/projectm`).
+- **A Godot game's music** (0.56.0: Donut Dodo, Cash Cow DX). The game's `.pck` holds no `.ogg` file but what the
+  engine's import made of each, and `godotpck.h` reads both forms. Godot 3 keeps the file whole inside a resource:
+  the track is that range of the `.pck`. Godot 4 keeps only the Vorbis packets, page by page, with each page's
+  position: `gdp_ogg` puts them back into Ogg pages with their checksums when a track is opened, and the mixer
+  plays the result as any Ogg file. The titles' tables name the levels' music by the soundtracks' titles and leave
+  the jingles and sounds out. Donut Dodo's levels start with a few seconds of their own before the piece the game
+  repeats: the list has the piece (`tests/godottest.c`).
 - **One `naomi.zip` for every game that takes it** (0.52.0). The install moved the NAOMI's BIOS set into the first
   game installed with it, and the next one found none: Chaos Field or Border Down first, and Crazy Taxi's arcade
   version had nothing to install. A rule can now say that its file is shared (`RC` in `install.c`, `inst_file`'s
@@ -238,6 +245,7 @@ all games and the installed ones.
 | `art.c`, `art.h` | The games' pictures from their own files: Quake's PAK, Doom's WAD, Build's GRP, Relic's BIG (stored entries), ZIP; PCX, LMP, Doom patches, Build ART tiles, JPEG, PNG, TGA, BMP (stb_image); kept as JPEG |
 | `gamecfg.c`, `gamecfg.h` | A game's window size in the game's own configuration file, as each engine writes it |
 | `music.c`, `music.h` | The music player: where each game keeps its music, MUS as MIDI, playing through SDL2_mixer (opened with `dlopen`) |
+| `godotpck.h` | The Ogg Vorbis pieces inside a Godot game's `.pck` for the music player: Godot 3's files, Godot 4's packets as an Ogg file again |
 | `addons.c`, `addons.h` | The add-ons of the Doom-engine games: which WADs, folders and DeHackEd patches in `addons/` fit which game, read from the WAD's directory |
 | `storage.c`, `storage.h` | The MiSTer's drives: the SD card, USB drives `/media/usb0` to `usb7`, the network share; names and free space |
 | `gdrom.c`, `gdrom.h` | A Dreamcast GD-ROM's files from a `.cue`, `.gdi` or `.iso` image or a copied disc, read-only (for gibletto's ports) |

@@ -50,6 +50,7 @@ static unsigned be16(const uint8_t *p) { return (unsigned)p[0] << 8 | p[1]; }
 static unsigned be32(const uint8_t *p) { return (unsigned)p[0] << 24 | (unsigned)p[1] << 16 | (unsigned)p[2] << 8 | p[3]; }
 #include "dfgob.h"
 #include "organya.h"
+#include "godotpck.h"
 
 static uint8_t *read_at(FILE *f, unsigned long off, size_t n)
 {
@@ -1141,6 +1142,49 @@ static void scan_org(const char *path, ilist *L)
     qsort(L->v + first, (size_t)(L->n - first), sizeof *L->v, by_key);
 }
 
+/* ---- a Godot game's music (Donut Dodo, Cash Cow DX): the Ogg Vorbis pieces of its .pck -----------
+ * godotpck.h finds them. Godot 3's is the .ogg file itself, a range of the .pck. Godot 4's is the import's
+ * resource, which open_track turns back into an Ogg file. The label: the piece's own name as a title, a level's
+ * music without the "loop" its file is called by */
+typedef struct {
+    ilist *L;
+    const char *path;
+} pck_ctx;
+
+static void pck_found(const gdp_piece *p, void *ctx)
+{
+    pck_ctx *c = ctx;
+    item *it = push(c->L);
+    if (!it)
+        return;
+    char up[64];
+    size_t k = 0;
+    for (const char *q = p->name; *q && k + 1 < sizeof up; q++)
+        up[k++] = *q == '_' ? ' ' : (char)toupper((unsigned char)*q);
+    up[k] = 0;
+    if (k > 5 && !strcmp(up + k - 5, " LOOP"))
+        up[k - 5] = 0;
+    title_case(up, it->t.label, sizeof it->t.label);
+    snprintf(it->nm, sizeof it->nm, "%s", p->name);
+    snprintf(it->key, sizeof it->key, "%s", p->name);
+    snprintf(it->t.path, sizeof it->t.path, "%s", c->path);
+    it->t.kind = MT_RANGE;
+    it->t.fmt = MF_OGG;
+    it->t.off = p->off, it->t.len = p->len;
+}
+
+static void scan_pck(const char *path, ilist *L)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f)
+        return;
+    int first = L->n;
+    gdp_scan(f, pck_found, &(pck_ctx){ L, path });
+    fclose(f);
+    if (L->n - first > 1)
+        qsort(L->v + first, (size_t)(L->n - first), sizeof *L->v, by_key);
+}
+
 /* where each game's music lies, in its data folder: sources between ';', each a kind and a place
  * (alternatives between '|', the first found counts):
  *   d  a folder of files          z  a folder's zip archives, their music/
@@ -1153,10 +1197,11 @@ static void scan_org(const char *path, ilist *L)
  *   afs a CRI AFS archive of ADX pieces     gm  a GameMaker game's data file
  *   th7 Touhou 7's thbgm.dat (+ its archive, whose thbgm.fmt says where the pieces lie)
  *   org Cave Story's folder of Organya songs
+ *   pck a Godot game's .pck (godotpck.h)
  * A place that is there but holds no music gives way to the next alternative.
  * Not here: games whose music is no file but notes for a console's or an arcade board's sound chip with no
  * player of their own (Pilotwings 64, Animal Crossing, Giga Wing 2, Zero Gunner 2, Crazy Taxi's arcade
- * version), and Donut Dodo and Cash Cow DX, whose music is inside their .pck in Godot's own form */
+ * version) */
 static const struct { const char *id, *src; } SRC[] = {
     { "quake", "d id1/music" },
     { "armagon", "d hipnotic/music" },
@@ -1211,6 +1256,10 @@ static const struct { const char *id, *src; } SRC[] = {
     /* Power Stone 2 (kimchiman52's port): the disc's ADX files, at the top of the files prepare.sh takes out of it.
      * Most are voices and sounds, which the titles' table leaves out (MN_ONLY) */
     { "powerstone2", "a data" },
+    /* Donut Dodo and Cash Cow DX: the pieces inside the game's own file, as Godot's import left them. Most of them
+     * are jingles and sounds, which the titles' tables leave out (MN_ONLY) */
+    { "donutdodo", "pck DonutDodo.pck" },
+    { "cashcowdx", "pck CashCowDX.pck" },
 #ifdef PND_OVERLAY
 #include "overlay/music_src.inc"
 #endif
@@ -1568,6 +1617,26 @@ static const mname N_HOMEWORLD[] = {
     { "Track 45", "Before mission 14" }, { "Track 46", "Before mission 15" }, { "Track 47", "Before mission 16" },
     { "Track 48", "Ending" }, { "Track 29", "Credits" },
     { NULL, NULL } };
+/* Donut Dodo: the levels' music by the titles of Sean Bialo's soundtrack (Donut Dodo Original Soundtrack, 2021), in
+ * its order. Each level's music is two files, a few seconds that lead in and the piece that the game then repeats:
+ * the piece is listed, the lead-in is not. "Game Won" is not on the soundtrack */
+static const mname N_DONUTDODO[] = {
+    { "fun_house_fiasco_loop", "Fun House Fiasco" }, { "construction_site_loop", "Construction Site Chaos" },
+    { "ferris_wheel_frenzy_loop", "Ferris Wheel Frenzy" }, { "candy_store_crush_loop", "Candy Store Crush" },
+    { "dodos_lair_loop", "Dodo's Lair" }, { "bonus_pumpkin_bounce_loop", "Bonus Pumpkin Bounce" },
+    { "game_won", "Game Won" },
+    { NULL, NULL } };
+/* Cash Cow DX: the titles of the soundtrack (Cash Cow DX Soundtrack, 2025, by Tui, who is Vincent Verger), in its
+ * order. It names three levels otherwise than the game's files and screens do: Loony Loops, Bounce Blast (the
+ * game's Barrel Blast) and Minecart Mania (Minecart Mayhem). Extra Bonus is the bonus level's music and Initials
+ * Please the high scores'. The boss's music and the ending's are named by what the game shows there: the
+ * soundtrack's "Let's Party" may be either, which no source says */
+static const mname N_CASHCOWDX[] = {
+    { "looney_loops_loop", "Loony Loops" }, { "barrel_blast_loop", "Bounce Blast" },
+    { "wacky_waves_loop", "Wacky Waves" }, { "minecart_mayhem_loop", "Minecart Mania" },
+    { "zipwire_zany_loop", "Zipwire Zany" }, { "boss_loop", "Payback Time" }, { "bonus_level", "Extra Bonus" },
+    { "score_loop", "Initials Please" }, { "game_won", "Game Won" },
+    { NULL, NULL } };
 #ifdef PND_OVERLAY
 #include "overlay/music_names_defs.inc"
 #endif
@@ -1599,6 +1668,8 @@ static const struct { const char *id; const mname *names; int flags; } NAMES[] =
     { "powerstone2", N_POWERSTONE2, MN_ORDER | MN_ONLY },
     { "crazytaxi", N_CRAZYTAXI, 0 },
     { "homeworld", N_HOMEWORLD, MN_ORDER },
+    { "donutdodo", N_DONUTDODO, MN_ORDER | MN_ONLY },
+    { "cashcowdx", N_CASHCOWDX, MN_ORDER | MN_ONLY },
 #ifdef PND_OVERLAY
 #include "overlay/music_names_rows.inc"
 #endif
@@ -1674,6 +1745,8 @@ static void scan_source(const char *kind, const char *p, const char *base, const
         scan_th7(p, base, L);
     else if (!strcmp(kind, "org"))
         scan_org(p, L);
+    else if (!strcmp(kind, "pck"))
+        scan_pck(p, L);
     /* Heretic's and Hexen's music as their engine plays it: its OPL player (0.20.0) */
     if ((!strcmp(kind, "wh") || !strcmp(kind, "wx")) && opl_exe[0])
         for (int i = first; i < L->n; i++)
@@ -2617,6 +2690,11 @@ static Mix_Music *open_track(const mtrack *t, void **mem, char *err, size_t en)
             uint8_t *mid = mus2mid(d, n, &n);
             free(d);
             d = mid;
+        }
+        if (d && n >= 4 && !memcmp(d, "RSRC", 4)) {     /* Godot 4's Ogg Vorbis: an Ogg file again (godotpck.h) */
+            uint8_t *ogg = gdp_ogg(d, n, &n);
+            free(d);
+            d = ogg;
         }
     } else {
         uint8_t lh[30];
