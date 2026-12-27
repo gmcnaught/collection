@@ -378,6 +378,37 @@ static int sha256_is(const char *path, const char *want)
     return !strncmp(last.sum, want, 64);
 }
 
+/* whether a file is the main.pak of Plants vs. Zombies' Game of the Year Edition, whichever language's or shop's: other
+ * games of its maker have a main.pak too, and the game's first edition has none of the pictures for achievements and
+ * the Zombatar. Every byte of it is XORed with F7h: C0 4A C0 BA, the version 0, then an entry a file: its flags (80h: the
+ * end), its name's length, the name, its size (4 bytes) and its date (8) */
+static int pvz_pak(const char *path)
+{
+    static const uint8_t head[8] = { 0xc0, 0x4a, 0xc0, 0xba, 0, 0, 0, 0 };
+    FILE *f = fopen(path, "rb");
+    int lawn = 0, goty = 0, c;
+    if (!f)
+        return 0;
+    for (int i = 0; i < 8; i++)
+        if (getc(f) != (head[i] ^ 0xf7)) {
+            fclose(f);
+            return 0;
+        }
+    while (!(lawn && goty) && (c = getc(f)) != EOF && !((c ^ 0xf7) & 0x80)) {
+        char nm[256];
+        int n = getc(f);
+        if (n == EOF || (n ^= 0xf7, fread(nm, 1, (size_t)n, f) != (size_t)n) || fseek(f, 12, SEEK_CUR))
+            break;
+        for (int i = 0; i < n; i++)
+            nm[i] = (char)tolower((uint8_t)nm[i] ^ 0xf7);
+        nm[n] = 0;
+        lawn |= !strcmp(nm, "properties\\lawnstrings.txt");
+        goty |= strstr(nm, "zombatar") || strstr(nm, "achievement");
+    }
+    fclose(f);
+    return lawn && goty;
+}
+
 static int pw64_cart(const char *path)
 {
     char sum[80] = "";
@@ -627,6 +658,10 @@ static const rule CASHCOWDX[] = {
     { "", "cashcowdx.pck", "", 1, 0, PAK_ANY, NULL, NULL, NULL, NULL, CASHCOWDX_PCK, "CashCowDX.pck" },
 };
 
+/* Plants vs. Zombies (ports/pvz): main.pak of the Game of the Year Edition, known by what it holds (pvz_pak). The files
+ * of the folder properties beside it are in it too. Inside an archive it can't be read before it is unpacked */
+static const rule PVZ[] = { RA("main.pak", "", "main.pak", "", 1, 0, PAK_ANY, NULL, NULL) };
+
 /* Cursed Castilla (ports/cursedcastilla): the Steam version's data.win of the one build the port takes, known by its
  * size and its header (cursed_win: another GameMaker game's file has the same name), with the rest of the folder
  * Steam's console downloaded or by itself. The port's run.sh makes game.droid from it at the first start and checks
@@ -810,6 +845,9 @@ static const game_rules GAMES[] = {
       "made for works: the file of another version is not taken and stays in the install folder.",
       "CashCowDX.pck (GOG: 24,861,488 bytes, unpacked from the Linux installer, where it is in data/noarch/game. "
       "Steam: 24,861,552 bytes, from the installed game's folder)"),
+    G("pvz", PVZ, -1, "Plants vs. Zombies needs your own copy of the Game of the Year Edition, from Steam for example. "
+      "The main.pak of the game's first edition or of another game is not taken and stays in the install folder.",
+      "main.pak from the installed game's folder (Steam: 45,453,180 bytes), by itself or with the folder"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",
@@ -1469,6 +1507,8 @@ static void scan_game(const char *root, const game_rules *g, const char *dir, in
                 if (r == CASHCOWDX &&
                     (fl[i].inst >= 0 || !sha256_is(fl[i].path, fl[i].size == CASHCOWDX_STEAM_SIZE ? CASHCOWDX_STEAM_SHA256
                                                                                                  : CASHCOWDX_SHA256)))
+                    continue;
+                if (r == PVZ && (fl[i].inst >= 0 || !pvz_pak(fl[i].path)))
                     continue;
                 if (r == &CURSEDCASTILLA[0] && (fl[i].inst >= 0 || !cursed_win(fl[i].path)))
                     continue;
@@ -2241,6 +2281,7 @@ int install_size_mb(const char *game_id)
         { "cursedcastilla", 210 },    /* data.win and the game.droid made from it, for the time of the first start */
         { "donutdodo", 35 },
         { "cashcowdx", 25 },
+        { "pvz", 50 },
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
         { "virtuatennis2", 300 },
         { "virtuafighter4", 660 },

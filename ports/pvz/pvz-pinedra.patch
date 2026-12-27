@@ -1,0 +1,1896 @@
+diff --git a/src/Lawn/System/PoolEffect.cpp b/src/Lawn/System/PoolEffect.cpp
+index 19997b0..859c1e2 100644
+--- a/src/Lawn/System/PoolEffect.cpp
++++ b/src/Lawn/System/PoolEffect.cpp
+@@ -28,6 +28,7 @@
+ #include "graphics/GLImage.h"
+ #include "graphics/Graphics.h"
+ #include "graphics/GLInterface.h"
++#include <arm_neon.h>
+ 
+ constexpr const int CAUSTIC_IMAGE_WIDTH = 128;
+ constexpr const int CAUSTIC_IMAGE_HEIGHT = 64;
+@@ -64,6 +65,10 @@ void PoolEffect::PoolEffectInitialize()
+ 			index++;
+ 		}
+ 	}
++	mCausticRows.resize(256 * 512);
++	for (int y = 0; y < 256; y++)
++		for (int x = 0; x < 512; x++)
++			mCausticRows[y * 512 + x] = mCausticGrayscaleImage[y * 256 + (x & 255)];
+ }
+ 
+ unsigned int PoolEffect::BilinearLookupFixedPoint(unsigned int u, unsigned int v)
+@@ -94,37 +99,45 @@ void PoolEffect::UpdateWaterEffect()
+ 	const unsigned int aTimePool0Over8 = aTimePool0 / 8;
+ 	const unsigned int aTimePool0Over10 = aTimePool0 / 10;
+ 
+-	int idx = 0;
++	// Pinedra: BilinearLookupFixedPoint for whole rows, eight at once. A step in x is two texels, so the four weights are the
++	// same all along a row, and a row's texels lie one after the other in mCausticRows, where each row is there twice
++	const unsigned char* aGray = mCausticRows.data();
++	const auto aRow = [aGray](unsigned int u, unsigned int v, unsigned char* out)
++	{
++		const unsigned int u1 = (u & 0xFFFE) + 1, v1 = (v & 0xFFFE) + 1, u0 = 65536 - u1, v0 = 65536 - v1;
++		const uint16_t w01 = (u0 * v1) >> 16, w11 = (u1 * v1) >> 16, w00 = (u0 * v0) >> 16, w10 = (u1 * v0) >> 16;
++		const unsigned int i = (u >> 16) & 255;
++		const unsigned char* r0 = aGray + ((v >> 16) & 255) * 512 + i;
++		const unsigned char* r1 = aGray + (((v >> 16) + 1) & 255) * 512 + i;
++		const auto aPart = [](uint8x8_t t, uint16_t w)
++		{
++			const uint16x8_t a = vmovl_u8(t);
++			return vcombine_u16(vshrn_n_u32(vmull_n_u16(vget_low_u16(a), w), 16), vshrn_n_u32(vmull_n_u16(vget_high_u16(a), w), 16));
++		};
++		for (int x = 0; x < CAUSTIC_IMAGE_WIDTH; x += 8, r0 += 16, r1 += 16)
++		{
++			// The last row that is read ends one byte before its copy does: 255 + 256 of 512
++			const uint8x8x2_t t0 = vld2_u8(r0), t1 = vld2_u8(r1);
++			const uint16x8_t aSum = vaddq_u16(vaddq_u16(aPart(t1.val[0], w01), aPart(t1.val[1], w11)), vaddq_u16(aPart(t0.val[0], w00), aPart(t0.val[1], w10)));
++			vst1_u8(out + x, vmovn_u16(aSum));
++		}
++	};
++	unsigned char* pix = reinterpret_cast<unsigned char*>(mCausticImage->mBits.get());
+ 	for (int y = 0; y < CAUSTIC_IMAGE_HEIGHT; y++)
+ 	{
+-		unsigned int timeV1 = (256 - y) << 17;
+-		unsigned int timeV0 = y << 17;
+-
+-		for (int x = 0; x < CAUSTIC_IMAGE_WIDTH; x++)
++		unsigned char a0[CAUSTIC_IMAGE_WIDTH], a1[CAUSTIC_IMAGE_WIDTH];
++		aRow(0u - aTimePool1Over6, (static_cast<unsigned int>(256 - y) << 17) + aTimePool0Over8, a1);
++		aRow(aTimePool0Over10, static_cast<unsigned int>(y) << 17, a0);
++		for (int x = 0; x < CAUSTIC_IMAGE_WIDTH; x += 8, pix += 32)
+ 		{
+-			uint32_t* pix = &mCausticImage->mBits[idx];
+-
+-			unsigned int timeU = x << 17;
+-			int a1 = static_cast<unsigned char>(BilinearLookupFixedPoint(timeU - aTimePool1Over6, timeV1 + aTimePool0Over8)); //scroll speed
+-			int a0 = static_cast<unsigned char>(BilinearLookupFixedPoint(timeU + aTimePool0Over10, timeV0)); //scroll speed
+-			unsigned char a = static_cast<unsigned char>((a0 + a1) / 2);
+-
+-			unsigned char alpha;
+-			if (a >= 160U)
+-			{
+-				alpha = 255 - 2 * (a - 160U);
+-			}
+-			else if (a >= 128U)
+-			{
+-				alpha = 5 * (a - 128U);
+-			}
+-			else
+-			{
+-				alpha = 0;
+-			}
+-
+-			*pix = (*pix & 0x00FFFFFF) + ((static_cast<int>(alpha) / 3) << 24); //alpha of caustic effect
+-			idx++;
++			// The caustic's alpha, a third of: from 160 up 255 - 2 * (a - 160), from 128 up 5 * (a - 128), else 0
++			const uint8x8_t a = vhadd_u8(vld1_u8(a0 + x), vld1_u8(a1 + x));
++			const uint8x8_t aHigh = vsub_u8(vdup_n_u8(255), vshl_n_u8(vsub_u8(a, vdup_n_u8(160)), 1));
++			const uint8x8_t aLow = vmul_u8(vqsub_u8(a, vdup_n_u8(128)), vdup_n_u8(5));
++			const uint8x8_t anAlpha = vbsl_u8(vcge_u8(a, vdup_n_u8(160)), aHigh, aLow);
++			const uint8x8_t aWhite = vdup_n_u8(255);
++			// a third is times 171 / 512
++			vst4_u8(pix, (uint8x8x4_t{{ aWhite, aWhite, aWhite, vshr_n_u8(vshrn_n_u16(vmull_u8(anAlpha, vdup_n_u8(171)), 8), 1) }}));
+ 		}
+ 	}
+ 
+@@ -271,7 +284,12 @@ void PoolEffect::PoolEffectDraw(Sexy::Graphics* g, bool theIsNight)
+ 		g->DrawTrianglesTex(IMAGE_POOL_SHADING, aVertArray[1], 150);
+ 	}
+ 	//update positions
+-	UpdateWaterEffect();
++	// Pinedra: 30 times a second is enough for light that moves this slowly
++	if (mCausticImage->mBitsChangedCount == 0 || static_cast<unsigned int>(mPoolCounter) - mCausticCounter >= 3u)
++	{
++		mCausticCounter = mPoolCounter;
++		UpdateWaterEffect();
++	}
+ 	//send something to OpenGL
+ 	GLInterface* anInterface = ((GLImage*)g->mDestImage)->mGLInterface;
+ 
+diff --git a/src/Lawn/System/PoolEffect.h b/src/Lawn/System/PoolEffect.h
+index 1437a64..b3b459d 100644
+--- a/src/Lawn/System/PoolEffect.h
++++ b/src/Lawn/System/PoolEffect.h
+@@ -37,9 +37,11 @@ class PoolEffect
+ {
+ public:
+ 	std::vector<unsigned char>			mCausticGrayscaleImage;
++	std::vector<unsigned char>			mCausticRows; // Pinedra: the same with each row twice, one after the other
+ 	std::unique_ptr<Sexy::MemoryImage>	mCausticImage;
+ 	LawnApp*			mApp;
+ 	unsigned int		mPoolCounter;
++	unsigned int			mCausticCounter = 0; // mPoolCounter at the last change of mCausticImage
+ 
+ public:
+ 	void				PoolEffectInitialize();
+diff --git a/src/Lawn/Widget/NewUserDialog.cpp b/src/Lawn/Widget/NewUserDialog.cpp
+index cf66467..3a12f9b 100644
+--- a/src/Lawn/Widget/NewUserDialog.cpp
++++ b/src/Lawn/Widget/NewUserDialog.cpp
+@@ -23,6 +23,9 @@
+ #include "../../LawnApp.h"
+ #include "../../Resources.h"
+ #include "../LawnCommon.h"
++#include "../System/ProfileMgr.h"
++#include "../System/PlayerInfo.h"
++#include <format>
+ #include "widget/WidgetManager.h"
+ 
+ NewUserDialog::NewUserDialog(LawnApp* theApp, bool isRename) : LawnDialog(
+@@ -50,6 +53,15 @@ void NewUserDialog::AddedToManager(WidgetManager* theWidgetManager)
+ 	LawnDialog::AddedToManager(theWidgetManager);
+ 	AddWidget(mNameEditWidget.get());
+ 	theWidgetManager->SetFocus(mNameEditWidget.get());
++
++	// Pinedra: a gamepad has no letters, so there is a name to accept: the first that no player has
++	if (mApp->mControllerMode && mId == static_cast<int>(Dialogs::DIALOG_CREATEUSER))
++	{
++		std::string aName = "Player";
++		for (int i = 2; mApp->mProfileMgr->GetProfileMap().count(aName) != 0; i++)
++			aName = std::format("Player {}", i);
++		SetName(aName);
++	}
+ }
+ 
+ void NewUserDialog::RemovedFromManager(WidgetManager* theWidgetManager)
+diff --git a/src/LawnApp.cpp b/src/LawnApp.cpp
+index 2bbd74e..7352a7e 100644
+--- a/src/LawnApp.cpp
++++ b/src/LawnApp.cpp
+@@ -2303,7 +2303,9 @@ bool LawnApp::UpdateApp()
+     mLastFrameTime = currentFrameTime;
+     // =========================================
+ 	
++#ifdef PVZP_PROFILE
+     Sexy::PvzpProfiler::Instance().Update(mDeltaTime);
++#endif
+ 
+     bool updated = SexyAppBase::UpdateApp();
+ 
+diff --git a/src/PvzpLib/PvzpProfiler.h b/src/PvzpLib/PvzpProfiler.h
+index 67695be..858479b 100644
+--- a/src/PvzpLib/PvzpProfiler.h
++++ b/src/PvzpLib/PvzpProfiler.h
+@@ -105,6 +105,12 @@ private:
+     std::string mName;
+ };
+ 
++// Pinedra: a scope costs two system calls on the MiSTer's processor and a search by name, for each track of each
++// animation: a quarter of the game's time in its main menu
++#ifdef PVZP_PROFILE
+ #define PROFILE_SCOPE(name) Sexy::ProfileScope _profile_scope_##__LINE__(name)
++#else
++#define PROFILE_SCOPE(name) ((void)0)
++#endif
+ 
+ } // namespace Sexy
+\ No newline at end of file
+diff --git a/src/PvzpLib/Reanimator.cpp b/src/PvzpLib/Reanimator.cpp
+index 8680c15..3311670 100644
+--- a/src/PvzpLib/Reanimator.cpp
++++ b/src/PvzpLib/Reanimator.cpp
+@@ -511,7 +511,8 @@ void Reanimation::Update()
+ 			aTrack->mShakeY = RandRangeFloat(-aTrack->mShakeOverride, aTrack->mShakeOverride);
+ 		}
+ 
+-		if (strncasecmp(mDefinition->mTracks.tracks[aTrackIndex].mName, "attacher__", 10) == 0)  // IsAttacher
++		const char* aName = mDefinition->mTracks.tracks[aTrackIndex].mName;
++		if ((aName[0] | 0x20) == 'a' && strncasecmp(aName, "attacher__", 10) == 0)  // IsAttacher
+ 			UpdateAttacherTrack(aTrackIndex);
+ 
+ 		if (aTrack->mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
+@@ -601,11 +602,14 @@ void Reanimation::MatrixFromTransform(const ReanimatorTransform& theTransform, S
+ 	float aSkewX = -DEG_TO_RAD(theTransform.mSkewX);
+ 	float aSkewY = -DEG_TO_RAD(theTransform.mSkewY);
+ 
+-	theMatrix.m00 = cos(aSkewX) * theTransform.mScaleX;
+-	theMatrix.m10 = -sin(aSkewX) * theTransform.mScaleX;
++	// Pinedra: in single precision, and once when both angles are the same, as they are for a part that only turns
++	const float aCosX = cosf(aSkewX), aSinX = sinf(aSkewX);
++	const bool aSame = aSkewX == aSkewY;
++	theMatrix.m00 = aCosX * theTransform.mScaleX;
++	theMatrix.m10 = -aSinX * theTransform.mScaleX;
+ 	theMatrix.m20 = 0.0f;
+-	theMatrix.m01 = sin(aSkewY) * theTransform.mScaleY;
+-	theMatrix.m11 = cos(aSkewY) * theTransform.mScaleY;
++	theMatrix.m01 = (aSame ? aSinX : sinf(aSkewY)) * theTransform.mScaleY;
++	theMatrix.m11 = (aSame ? aCosX : cosf(aSkewY)) * theTransform.mScaleY;
+ 	theMatrix.m21 = 0.0f;
+ 	theMatrix.m02 = theTransform.mTransX;
+ 	theMatrix.m12 = theTransform.mTransY;
+@@ -652,6 +656,10 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, [[maybe_unused]] int
+ 	
+ 	ReanimatorTransform aTransform;
+ 	ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[theTrackIndex];
++	// Pinedra: a track that shows nothing in this frame (half of them) is not worked out. A blend keeps the frame's mFrame
++	if (FloatRoundToInt(mDefinition->mTracks.tracks[theTrackIndex].mTransforms.mTransforms[theFrameTime->mAnimFrameBeforeInt].mFrame) < 0
++		&& aTrackInstance->mBlendCounter <= 0)
++		return false;
+ 	GetCurrentTransform(theTrackIndex, &aTransform, theFrameTime);
+ 	int aImageFrame = FloatRoundToInt(aTransform.mFrame);  // cel index within the image
+ 	if (aImageFrame < 0)  // no image to draw
+@@ -941,8 +949,18 @@ void Reanimation::DrawRenderGroup(Graphics* g, int theRenderGroup)
+ 	PvzpTriangleGroup aTriangleGroup;
+ 	ReanimatorFrameTime aFrameTime;
+ 	GetFrameTime(&aFrameTime);
+-	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
++	const int aTrackCount = mDefinition->mTracks.count;
++	for (int aTrackIndex = 0; aTrackIndex < aTrackCount; aTrackIndex++)
+ 	{
++		// Pinedra: each track's frames are in a place of their own, seldom in the cache; asked for a few tracks early
++		__builtin_prefetch(&mTrackInstances[aTrackIndex + 3]);
++		if (aTrackIndex + 3 < aTrackCount)
++		{
++			const ReanimatorTransform* aNext = mDefinition->mTracks.tracks[aTrackIndex + 3].mTransforms.mTransforms;
++			__builtin_prefetch(aNext + aFrameTime.mAnimFrameBeforeInt);
++			__builtin_prefetch(reinterpret_cast<const char*>(aNext + aFrameTime.mAnimFrameAfterInt + 1) - 4);
++		}
++
+ 		ReanimatorTrackInstance* aTrackInstance = &mTrackInstances[aTrackIndex];
+ 		if (aTrackInstance->mRenderGroup == theRenderGroup)
+ 		{
+@@ -971,8 +989,11 @@ void Reanimation::DrawAllRenderGroups(Graphics* g)
+ int Reanimation::FindTrackIndex(const char* theTrackName)
+ {
+ 	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTracks.count; aTrackIndex++)
+-		if (strcasecmp(mDefinition->mTracks.tracks[aTrackIndex].mName, theTrackName) == 0)
++	{
++		const char* aName = mDefinition->mTracks.tracks[aTrackIndex].mName;
++		if ((aName[0] | 0x20) == (theTrackName[0] | 0x20) && strcasecmp(aName, theTrackName) == 0) // Pinedra: most differ at once
+ 			return aTrackIndex;
++	}
+ 
+ 	PvzpLogLn("Can't find track '{}'", theTrackName);
+ 	return 0;
+diff --git a/src/SexyAppFramework/SexyAppBase.cpp b/src/SexyAppFramework/SexyAppBase.cpp
+index 9bd7b46..8b26209 100644
+--- a/src/SexyAppFramework/SexyAppBase.cpp
++++ b/src/SexyAppFramework/SexyAppBase.cpp
+@@ -3323,8 +3323,11 @@ void SexyAppBase::InitHook()
+ // Seconds since 1970-01-01 00:00 for broken-down fields, timezone-agnostic
+ static inline int64_t DemoWallSeconds(const tm& theTM)
+ {
+-	auto aDays = std::chrono::sys_days{std::chrono::year{theTM.tm_year + 1900} / (theTM.tm_mon + 1) / theTM.tm_mday};
+-	return aDays.time_since_epoch().count() * 86400LL + theTM.tm_hour * 3600 + theTM.tm_min * 60 + theTM.tm_sec;
++	// Pinedra: GCC 10 has no calendar in <chrono>. Days from the civil date, the year starting in March
++	const int64_t aMonth = theTM.tm_mon + 1, aYear = theTM.tm_year + 1900 - (aMonth <= 2 ? 1 : 0);
++	const int64_t aDays = 365 * aYear + aYear / 4 - aYear / 100 + aYear / 400
++		+ (153 * (aMonth + (aMonth > 2 ? -3 : 9)) + 2) / 5 + theTM.tm_mday - 1 - 719468;
++	return aDays * 86400LL + theTM.tm_hour * 3600 + theTM.tm_min * 60 + theTM.tm_sec;
+ }
+ 
+ void SexyAppBase::Init()
+diff --git a/src/SexyAppFramework/graphics/GLInterface.cpp b/src/SexyAppFramework/graphics/GLInterface.cpp
+index 28048a0..714e422 100644
+--- a/src/SexyAppFramework/graphics/GLInterface.cpp
++++ b/src/SexyAppFramework/graphics/GLInterface.cpp
+@@ -75,25 +75,44 @@ static int gSupportedPixelFormats;
+ static bool gTextureSizeMustBePow2;
+ static int MAX_TEXTURE_SIZE;
+ static bool gLinearFilter = false;
++static bool gNativeSize = false; // the picture has the game's 800 x 600
+ 
+ static std::vector<GLVertex> gVertices;
+ static int gNumVertices;
+ static int gPrimitiveStart;
++// Pinedra: each corner once, and the triangles by their numbers. Without them the driver looks for equal vertices itself,
++// which took more of its time than anything else
++static std::vector<uint16_t> gIndices;
++static int gNumIndices, gIndexStart;
++static GLuint gIbo;
+ static GLenum gVertexMode;
+-static GLuint gProgram;
+ static GLuint gVbo;
+-static GLint gUfViewProjMtx, gUfTexture, gUfUseTexture, gUfUvBounds, gUfClampUvEnabled, gUfMixedBlend;
++
++// Pinedra: the core runs both sides of a shader's branch and has some 12 ms for a picture's pixels, so there is
++// a program for each kind of draw in place of one with switches: no texture, a whole texture as it is, one times a
++// colour, and a part of a texture, whose neighbours the filter must not reach. The part's bounds are in the vertices, so that the letters
++// of a text are one draw.
++enum GfxProgram { PROGRAM_COLOR, PROGRAM_PLAIN, PROGRAM_TEXTURE, PROGRAM_BOUNDS, NUM_PROGRAMS };
++static GLuint gPrograms[NUM_PROGRAMS];
+ 
+ struct GfxDrawState
+ {
+ 	GLuint texture = 0;
+ 	GLenum blendSrc = GL_SRC_ALPHA;
+ 	GLenum blendDst = GL_ONE_MINUS_SRC_ALPHA;
+-	GLint filter = GL_NEAREST;
+-	GLint useTexture = 0;
+-	GLint clampUv = 1;
+-	GLint mixedBlend = 0;
+-	float uvBounds[4] = {};
++	GLint filter = GL_LINEAR;
++	GfxProgram program = PROGRAM_COLOR;
++	bool opaqueTexture = false; // no texel of it lets the picture behind through
++	uint16_t uvBounds[4] = {};
++	float texels = 0.0f; // of the whole texture, for triangles that GfxLayer may take; 0 for others
++
++	bool IsWhole() const { return program == PROGRAM_PLAIN || program == PROGRAM_TEXTURE; }
++	bool operator==(const GfxDrawState& o) const
++	{
++		return blendSrc == o.blendSrc && blendDst == o.blendDst
++			&& (program == o.program || (IsWhole() && o.IsWhole()))
++			&& (program == PROGRAM_COLOR || (texture == o.texture && filter == o.filter));
++	}
+ };
+ 
+ struct GfxDrawCommand
+@@ -107,13 +126,26 @@ struct GfxDrawCommand
+ static GfxDrawState gDrawState, gAppliedState;
+ static bool gAppliedStateValid = false;
+ static bool gAppliedTextureValid = false;
++static std::vector<GLint> gTextureFilter; // by the texture's name: the filter it has, 0 a new one
++static void ForgetTextureFilter(GLuint theTexture) { if (theTexture < gTextureFilter.size()) gTextureFilter[theTexture] = 0; }
+ static std::vector<GfxDrawCommand> gDrawCommands;
++static int gStatDraws, gStatVertices, gStatSubmits; // PVZ_STATS=1: a line for every 60 pictures
+ 
+ static void GfxBegin(GLenum vertexMode)
+ {
+ 	if (gVertexMode != (GLenum)-1) return;
+ 	gVertexMode = vertexMode;
+ 	gPrimitiveStart = gNumVertices;
++	gIndexStart = gNumIndices;
++}
++
++static uint16_t* GfxAddIndices(int theCount)
++{
++	if (gIndices.size() < static_cast<size_t>(gNumIndices + theCount))
++		gIndices.resize(gNumIndices + theCount + 4096);
++	uint16_t* aFirst = gIndices.data() + gNumIndices;
++	gNumIndices += theCount;
++	return aFirst;
+ }
+ 
+ static void SetBlendFunc(GLenum theSrc, GLenum theDst)
+@@ -122,70 +154,257 @@ static void SetBlendFunc(GLenum theSrc, GLenum theDst)
+ 	gDrawState.blendDst = theDst;
+ }
+ 
+-static void SetMixedBlendMode(bool theEnabled)
+-{
+-	gDrawState.mixedBlend = theEnabled ? 1 : 0;
+-}
+-
+ static void GfxApplyState(const GfxDrawState& state)
+ {
++	// Without blending the core need not read the picture behind
++	const bool aBlend = !(state.blendSrc == GL_ONE && state.blendDst == GL_ZERO);
+ 	if (!gAppliedStateValid || gAppliedState.blendSrc != state.blendSrc || gAppliedState.blendDst != state.blendDst)
+-		glBlendFunc(state.blendSrc, state.blendDst);
+-	if (!gAppliedStateValid || gAppliedState.useTexture != state.useTexture)
+-		glUniform1i(gUfUseTexture, state.useTexture);
+-	if (!gAppliedStateValid || gAppliedState.mixedBlend != state.mixedBlend)
+-		glUniform1i(gUfMixedBlend, state.mixedBlend);
++	{
++		if (aBlend)
++		{
++			glEnable(GL_BLEND);
++			glBlendFunc(state.blendSrc, state.blendDst);
++		}
++		else
++			glDisable(GL_BLEND);
++	}
++	if (!gAppliedStateValid || gAppliedState.program != state.program)
++		glUseProgram(gPrograms[state.program]);
+ 
+-	if (state.useTexture)
++	if (state.program != PROGRAM_COLOR)
+ 	{
+ 		bool aTextureChanged = !gAppliedTextureValid || gAppliedState.texture != state.texture;
+ 		if (aTextureChanged)
+ 			glBindTexture(GL_TEXTURE_2D, state.texture);
+-		if (aTextureChanged || gAppliedState.filter != state.filter)
++		// Pinedra: a texture keeps its filter; set again for each draw it made Mesa work out the sampler each time
++		if (state.texture >= gTextureFilter.size())
++			gTextureFilter.resize(state.texture + 256);
++		if (gTextureFilter[state.texture] != state.filter)
+ 		{
++			gTextureFilter[state.texture] = state.filter;
+ 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, state.filter);
+ 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, state.filter);
+ 		}
+-		if (!gAppliedTextureValid || gAppliedState.clampUv != state.clampUv)
+-			glUniform1i(gUfClampUvEnabled, state.clampUv);
+-		if (!gAppliedTextureValid || memcmp(gAppliedState.uvBounds, state.uvBounds, sizeof(state.uvBounds)) != 0)
+-			glUniform4fv(gUfUvBounds, 1, state.uvBounds);
+-
+ 		gAppliedState.texture = state.texture;
+ 		gAppliedState.filter = state.filter;
+-		gAppliedState.clampUv = state.clampUv;
+-		memcpy(gAppliedState.uvBounds, state.uvBounds, sizeof(state.uvBounds));
+ 		gAppliedTextureValid = true;
+ 	}
+ 	gAppliedState.blendSrc = state.blendSrc;
+ 	gAppliedState.blendDst = state.blendDst;
+-	gAppliedState.useTexture = state.useTexture;
+-	gAppliedState.mixedBlend = state.mixedBlend;
++	gAppliedState.program = state.program;
+ 	gAppliedStateValid = true;
+ }
+ 
++static void MakeTexture(GLuint& theTexture, int theWidth, int theHeight, const uint32_t* theTexels)
++{
++	glGenTextures(1, &theTexture);
++	ForgetTextureFilter(theTexture);
++	glBindTexture(GL_TEXTURE_2D, theTexture);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, theWidth, theHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, theTexels);
++	gAppliedTextureValid = false;
++}
++
++// Pinedra: light upon light. The card at a level's end has some 80 rays at ten times their size and 18 glows at up to 25
++// times, all added up over the whole screen: 107 ms a picture for the core. So much enlarged they have nothing finer than
++// a few pixels, so they are added up in a small picture first, and that is added to the screen once. Additions may change
++// places, also where they end at full brightness, so what is small or sharp in the same run is drawn as ever.
++static constexpr int LAYER_WIDTH = 160, LAYER_HEIGHT = 120;
++static GLuint gLayer, gLayerFramebuffer;
++static GLint gViewport[4];
++static std::vector<GfxDrawCommand> gLayerCommands;
++
++// The part of the screen (of 1) that a triangle covers if it is enlarged enough for the layer, else 0
++static float LayerPart(const GfxDrawCommand& theCommand, const uint16_t* theIndex)
++{
++	const GLVertex &a = gVertices[theIndex[0]], &b = gVertices[theIndex[1]], &c = gVertices[theIndex[2]];
++	const float aWidth = gSexyAppBase->mWidth, aHeight = gSexyAppBase->mHeight;
++	const float anArea = fabsf((b.sx - a.sx) * (c.sy - a.sy) - (c.sx - a.sx) * (b.sy - a.sy)) * 0.5f;
++	const float aTexels = fabsf((b.tu - a.tu) * (c.tv - a.tv) - (c.tu - a.tu) * (b.tv - a.tv)) * 0.5f * theCommand.state.texels;
++	const float aPixel = aWidth / LAYER_WIDTH;
++	if (anArea < aTexels * aPixel * aPixel) return 0.0f;
++	const float w = std::min(std::max({a.sx, b.sx, c.sx}), aWidth) - std::max(std::min({a.sx, b.sx, c.sx}), 0.0f);
++	const float h = std::min(std::max({a.sy, b.sy, c.sy}), aHeight) - std::max(std::min({a.sy, b.sy, c.sy}), 0.0f);
++	return w <= 0.0f || h <= 0.0f ? 0.0f : std::min(anArea, w * h) / (aWidth * aHeight);
++}
++
++static void GfxLayer()
++{
++	const auto isLight = [](const GfxDrawCommand& c) { return c.mode == GL_TRIANGLES && c.state.blendSrc == GL_SRC_ALPHA && c.state.blendDst == GL_ONE; };
++	size_t aFirst = 0, aEnd = 0;
++	float aMost = 1.5f; // screens; below, the layer costs more than it saves
++	for (size_t i = 0; i < gDrawCommands.size(); i++)
++	{
++		if (!isLight(gDrawCommands[i])) continue;
++		const size_t aStart = i;
++		float aSum = 0.0f;
++		for (; i < gDrawCommands.size() && isLight(gDrawCommands[i]); i++)
++			if (gDrawCommands[i].state.texels > 0.0f)
++				for (int k = 0; k < gDrawCommands[i].count; k += 3)
++					aSum += LayerPart(gDrawCommands[i], &gIndices[gDrawCommands[i].first + k]);
++		if (aSum > aMost)
++		{
++			aMost = aSum;
++			aFirst = aStart;
++			aEnd = i;
++		}
++	}
++	if (aEnd == 0) return;
++
++	if (gLayer == 0)
++	{
++		MakeTexture(gLayer, LAYER_WIDTH, LAYER_HEIGHT, nullptr);
++		glGenFramebuffers(1, &gLayerFramebuffer);
++		glBindFramebuffer(GL_FRAMEBUFFER, gLayerFramebuffer);
++		glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, gLayer, 0);
++		const bool aComplete = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
++		glBindFramebuffer(GL_FRAMEBUFFER, 0);
++		if (!aComplete) gLayerFramebuffer = 0;
++	}
++	if (gLayerFramebuffer == 0) return;
++
++	// The run's triangles in two lists: the layer's, and the others behind the layer's own rectangle
++	std::vector<GfxDrawCommand> aRest;
++	std::vector<uint16_t> aSharp;
++	for (size_t i = aFirst; i < aEnd; i++)
++	{
++		const GfxDrawCommand aCommand = gDrawCommands[i];
++		aSharp.clear();
++		const int aStart = gNumIndices;
++		for (int k = 0; k < aCommand.count; k += 3)
++		{
++			const uint16_t aTriangle[3] = { gIndices[aCommand.first + k], gIndices[aCommand.first + k + 1], gIndices[aCommand.first + k + 2] };
++			if (aCommand.state.texels > 0.0f && LayerPart(aCommand, aTriangle) > 0.0f)
++				std::copy_n(aTriangle, 3, GfxAddIndices(3));
++			else
++				aSharp.insert(aSharp.end(), aTriangle, aTriangle + 3);
++		}
++		if (gNumIndices > aStart)
++			gLayerCommands.push_back({GL_TRIANGLES, aStart, gNumIndices - aStart, aCommand.state});
++		if (!aSharp.empty())
++		{
++			aRest.push_back({GL_TRIANGLES, gNumIndices, static_cast<GLsizei>(aSharp.size()), aCommand.state});
++			std::copy(aSharp.begin(), aSharp.end(), GfxAddIndices(static_cast<int>(aSharp.size())));
++		}
++	}
++	GfxDrawState aState;
++	aState.blendSrc = aState.blendDst = GL_ONE;
++	aState.program = PROGRAM_PLAIN;
++	aState.texture = gLayer;
++	aState.filter = GL_LINEAR;
++	aRest.insert(aRest.begin(), {GL_TRIANGLES, gNumIndices, 6, aState});
++	uint16_t* anIndex = GfxAddIndices(6);
++	for (int i : {0, 1, 2, 1, 2, 3})
++		*anIndex++ = gNumVertices + i;
++	if (gVertices.size() < static_cast<size_t>(gNumVertices + 4))
++		gVertices.resize(gNumVertices + 4);
++	const float w = gSexyAppBase->mWidth, h = gSexyAppBase->mHeight;
++	for (const GLVertex& v : {GLVertex{0, 0, 0, 0xFFFFFFFFu, 0, 1}, GLVertex{0, h, 0, 0xFFFFFFFFu, 0, 0}, GLVertex{w, 0, 0, 0xFFFFFFFFu, 1, 1}, GLVertex{w, h, 0, 0xFFFFFFFFu, 1, 0}})
++		gVertices[gNumVertices++] = v;
++	gDrawCommands.erase(gDrawCommands.begin() + aFirst, gDrawCommands.begin() + aEnd);
++	gDrawCommands.insert(gDrawCommands.begin() + aFirst, aRest.begin(), aRest.end());
++}
++
++static void GfxDraw(const std::vector<GfxDrawCommand>& theCommands)
++{
++	for (const auto& command : theCommands)
++	{
++		GfxApplyState(command.state);
++		glDrawElements(command.mode, command.count, GL_UNSIGNED_SHORT, reinterpret_cast<const void*>(command.first * sizeof(uint16_t)));
++	}
++}
++
+ static void GfxSubmit()
+ {
+ 	if (gDrawCommands.empty()) return;
++	GfxLayer();
+ 
++	// Pinedra: a new store each time, the core may still read the last one
+ 	glBindBuffer(GL_ARRAY_BUFFER, gVbo);
+-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(GLVertex) * gNumVertices, gVertices.data());
++	glBufferData(GL_ARRAY_BUFFER, sizeof(GLVertex) * gNumVertices, gVertices.data(), GL_STREAM_DRAW);
++	glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, gIbo);
++	glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(uint16_t) * gNumIndices, gIndices.data(), GL_STREAM_DRAW);
+ 	glActiveTexture(GL_TEXTURE0);
+-	for (const auto& command : gDrawCommands)
++	if (!gLayerCommands.empty())
+ 	{
+-		GfxApplyState(command.state);
+-		glDrawArrays(command.mode, command.first, command.count);
++		glBindFramebuffer(GL_FRAMEBUFFER, gLayerFramebuffer);
++		glViewport(0, 0, LAYER_WIDTH, LAYER_HEIGHT);
++		glClear(GL_COLOR_BUFFER_BIT);
++		GfxDraw(gLayerCommands);
++		glBindFramebuffer(GL_FRAMEBUFFER, 0);
++		glViewport(gViewport[0], gViewport[1], gViewport[2], gViewport[3]);
++		gLayerCommands.clear();
+ 	}
++	GfxDraw(gDrawCommands);
++	gStatDraws += static_cast<int>(gDrawCommands.size());
++	gStatVertices += gNumVertices;
++	gStatSubmits++;
+ 	gDrawCommands.clear();
+-	gNumVertices = 0;
++	gNumVertices = gNumIndices = 0;
+ }
+ 
++// Pinedra: strips and fans become triangles, and a draw with the state of the one before it is added to that one
+ static void GfxEnd()
+ {
+ 	if (gVertexMode == (GLenum)-1) return;
+-	if (gNumVertices > gPrimitiveStart)
+-		gDrawCommands.push_back({gVertexMode, gPrimitiveStart, gNumVertices - gPrimitiveStart, gDrawState});
++	const int aVertices = gNumVertices - gPrimitiveStart;
++	GLenum aMode = gVertexMode;
+ 	gVertexMode = (GLenum)-1;
++	if (aVertices <= 0) return;
++
++	if (gNumIndices == gIndexStart) // added without
++	{
++		if (aMode == GL_TRIANGLE_STRIP || aMode == GL_TRIANGLE_FAN)
++		{
++			if (aVertices < 3) return;
++			uint16_t* anIndex = GfxAddIndices((aVertices - 2) * 3);
++			for (int i = 0; i < aVertices - 2; i++, anIndex += 3)
++			{
++				anIndex[0] = gPrimitiveStart + (aMode == GL_TRIANGLE_FAN ? 0 : i);
++				anIndex[1] = gPrimitiveStart + i + 1;
++				anIndex[2] = gPrimitiveStart + i + 2;
++			}
++			aMode = GL_TRIANGLES;
++		}
++		else
++		{
++			uint16_t* anIndex = GfxAddIndices(aVertices);
++			for (int i = 0; i < aVertices; i++)
++				anIndex[i] = gPrimitiveStart + i;
++		}
++	}
++	const int aCount = gNumIndices - gIndexStart;
++	if (gDrawState.program == PROGRAM_BOUNDS)
++		for (int i = gPrimitiveStart; i < gNumVertices; i++)
++			memcpy(gVertices[i].bounds, gDrawState.uvBounds, sizeof(gDrawState.uvBounds));
++
++	// Whether it is drawn as it is (all white), and whether it covers what is behind (each vertex of full alpha)
++	GfxDrawState aState = gDrawState;
++	uint32_t aAnd = 0xFFFFFFFFu;
++	for (int i = gPrimitiveStart; i < gNumVertices && aAnd >= 0xFF000000u; i++)
++		aAnd &= gVertices[i].color;
++	if (aState.program == PROGRAM_TEXTURE && aAnd == 0xFFFFFFFFu)
++		aState.program = PROGRAM_PLAIN;
++	if (aAnd >= 0xFF000000u && aState.blendDst == GL_ONE_MINUS_SRC_ALPHA && (aState.program == PROGRAM_COLOR || aState.opaqueTexture))
++	{
++		aState.blendSrc = GL_ONE;
++		aState.blendDst = GL_ZERO;
++	}
++
++	if (aMode == GL_TRIANGLES && !gDrawCommands.empty())
++	{
++		GfxDrawCommand& aLast = gDrawCommands.back();
++		if (aLast.mode == GL_TRIANGLES && aLast.first + aLast.count == gIndexStart && aLast.state == aState)
++		{
++			if (aLast.state.program == PROGRAM_PLAIN)
++				aLast.state.program = aState.program;
++			aLast.state.texels = std::max(aLast.state.texels, aState.texels);
++			aLast.count += aCount;
++			return;
++		}
++	}
++	gDrawCommands.push_back({aMode, gIndexStart, aCount, aState});
+ }
+ 
+ static void GfxFlush()
+@@ -196,7 +415,7 @@ static void GfxFlush()
+ 
+ static void GfxEnsureSpace(int theAdditional)
+ {
+-	if (gVertexMode == (GLenum)-1 || gNumVertices + theAdditional <= MAX_VERTICES) return;
++	if (gVertexMode == (GLenum)-1 || gNumVertices + theAdditional * 3 <= MAX_VERTICES) return;
+ 	GLenum oldMode = gVertexMode;
+ 	GfxEnd();
+ 	GfxSubmit();
+@@ -209,101 +428,139 @@ static void GfxAddVertices(const GLVertex *arr, int arrCount)
+ 	if (arrCount <= 0) return;
+ 
+ 	GfxEnsureSpace(arrCount);
+-	if (arrCount > MAX_VERTICES)
+-		gVertices.resize(arrCount);
++	if (gVertices.size() < static_cast<size_t>(gNumVertices + arrCount))
++		gVertices.resize(gNumVertices + arrCount);
+ 	memcpy(gVertices.data() + gNumVertices, arr, sizeof(GLVertex) * arrCount);
+ 	gNumVertices += arrCount;
+ }
+ 
++// Two triangles of four corners, in the order of a strip
++static void GfxAddQuad(const GLVertex (&theCorners)[4])
++{
++	GfxEnsureSpace(4);
++	if (gVertices.size() < static_cast<size_t>(gNumVertices + 4))
++		gVertices.resize(gNumVertices + 4);
++	GLVertex* aVertex = gVertices.data() + gNumVertices;
++	for (int i = 0; i < 4; i++)
++		aVertex[i] = theCorners[i];
++	uint16_t* anIndex = GfxAddIndices(6);
++	anIndex[0] = gNumVertices;
++	anIndex[1] = anIndex[3] = gNumVertices + 1;
++	anIndex[2] = anIndex[4] = gNumVertices + 2;
++	anIndex[5] = gNumVertices + 3;
++	gNumVertices += 4;
++}
++
+ static void GfxAddVertices(VertexList &arr)
+ {
+ 	GfxAddVertices(arr.mVerts, (int)arr.size());
+ }
+ 
+ static void GfxAddVertices(const TriVertex arr[][3], int arrCount, unsigned int theColor,
+-						   float tx, float ty, float aMaxTotalU, float aMaxTotalV, const uint8_t* theDrawModes = nullptr)
++						   float tx, float ty, float aMaxTotalU, float aMaxTotalV, float aU = 0.0f, float aV = 0.0f)
+ {
+ 	if (gVertexMode == (GLenum)-1) return;
+ 	if (arrCount <= 0) return;
+ 
+ 	GfxEnsureSpace(arrCount * 3);
+-	if (arrCount * 3 > MAX_VERTICES)
+-		gVertices.resize(arrCount * 3);
++	if (gVertices.size() < static_cast<size_t>(gNumVertices + arrCount * 3))
++		gVertices.resize(gNumVertices + arrCount * 3);
+ 
++	// A corner that is one of the last six added is not added again: the other triangle of the same rectangle, or its
++	// neighbour in a grid
++	GLVertex* const aFirst = gVertices.data() + gPrimitiveStart;
+ 	GLVertex* dst = gVertices.data() + gNumVertices;
++	uint16_t* anIndex = GfxAddIndices(arrCount * 3);
+ 	for (int tri = 0; tri < arrCount; tri++)
+ 	{
+-		const TriVertex* v = arr[tri];
+-		for (int i = 0; i < 3; i++)
++		for (const TriVertex& v : arr[tri])
+ 		{
+-			dst[i].sx    = v[i].x + tx;
+-			dst[i].sy    = v[i].y + ty;
+-			dst[i].sz    = theDrawModes != nullptr && theDrawModes[tri] == Graphics::DRAWMODE_ADDITIVE ? 1.0f : 0.0f;
+-			dst[i].color = GetColorFromTriVertex(v[i], theColor);
+-			dst[i].tu    = v[i].u * aMaxTotalU;
+-			dst[i].tv    = v[i].v * aMaxTotalV;
++			const float x = v.x + tx, y = v.y + ty, tu = v.u * aMaxTotalU + aU, tv = v.v * aMaxTotalV + aV;
++			const uint32_t aColor = GetColorFromTriVertex(v, theColor);
++			const GLVertex* aSame = dst - 1;
++			const GLVertex* const anEnd = dst - aFirst > 6 ? dst - 6 : aFirst;
++			while (aSame >= anEnd && !(aSame->sx == x && aSame->sy == y && aSame->tu == tu && aSame->tv == tv && aSame->color == aColor))
++				aSame--;
++			if (aSame < anEnd)
++			{
++				dst->sx = x;
++				dst->sy = y;
++				dst->sz = 0.0f;
++				dst->color = aColor;
++				dst->tu = tu;
++				dst->tv = tv;
++				aSame = dst++;
++			}
++			*anIndex++ = static_cast<uint16_t>(aSame - gVertices.data());
+ 		}
+-		dst += 3;
+-		gNumVertices += 3;
+ 	}
++	gNumVertices = static_cast<int>(dst - gVertices.data());
+ }
+ 
+-// Unified GLSL body; VERT_IN / V2F / FRAG_OUT / TEX2D macros from GLPlatform.h.
++// GLSL body; VERT_IN / V2F / FRAG_OUT / TEX2D macros from GLPlatform.h, TEXTURED and BOUNDS from shaderLoad.
+ static constexpr const char *SHADER_CODE = R"DELIMITER(
++#ifndef PLAIN
+ V2F vec4 v_color;
++#endif
++#ifdef TEXTURED
+ V2F vec2 v_uv;
+-V2F float v_additive;
++#endif
++#ifdef BOUNDS
++V2F vec4 v_bounds;
++#endif
+ 
+ #ifdef VERTEX
+-	uniform mat4 u_viewProj;
+-	VERT_IN vec3 a_position;
++	uniform vec4 u_view;
++	VERT_IN vec2 a_position;
+ 	VERT_IN vec4 a_color;
+ 	VERT_IN vec2 a_uv;
++	VERT_IN vec4 a_bounds;
+ 	void main() {
++#ifndef PLAIN
+ 		v_color = a_color;
++#endif
++#ifdef TEXTURED
+ 		v_uv = a_uv;
+-		v_additive = a_position.z;
+-		gl_Position = u_viewProj * vec4(a_position.xy, 0.0, 1.0);
++#endif
++#ifdef BOUNDS
++		v_bounds = a_bounds;
++#endif
++		gl_Position = vec4(a_position * u_view.xy + u_view.zw, 0.0, 1.0);
+ 	}
+ #endif
+ #ifdef FRAGMENT
++#ifdef TEXTURED
+ 	uniform sampler2D u_texture;
+-	uniform int u_useTexture;
+-	uniform vec4 u_uvBounds;
+-	uniform int u_clampUvEnabled;
+-	uniform int u_mixedBlend;
++#endif
+ 	void main() {
+-		vec4 fragColor = v_color;
+-		if (u_useTexture != 0) {
+-			vec2 uv = (u_clampUvEnabled != 0) ? clamp(v_uv, u_uvBounds.xy, u_uvBounds.zw) : v_uv;
+-			fragColor = TEX2D(u_texture, uv) * v_color;
+-		}
+-		if (u_mixedBlend != 0) {
+-			// Premultiplied normal uses the source alpha; additive clears it to keep the destination.
+-			fragColor.rgb *= fragColor.a;
+-			if (v_additive != 0.0)
+-				fragColor.a = 0.0;
+-		}
+-		FRAG_OUT = fragColor;
++#if defined(BOUNDS)
++		FRAG_OUT = TEX2D(u_texture, clamp(v_uv, v_bounds.xy, v_bounds.zw)) * v_color;
++#elif defined(PLAIN)
++		FRAG_OUT = TEX2D(u_texture, v_uv);
++#elif defined(TEXTURED)
++		FRAG_OUT = TEX2D(u_texture, v_uv) * v_color;
++#else
++		FRAG_OUT = v_color;
++#endif
+ 	}
+ #endif
+ )DELIMITER";
+ 
+-static GLuint shaderCompile(const char *src, uint32_t srcLen, GLenum type)
++static GLuint shaderCompile(const char *src, uint32_t srcLen, GLenum type, const char *defines)
+ {
+ 	// GLSL ES 1.00 for native ES contexts; GLSL 1.20 for desktop GL fallback.
+ 	const char *versionLine = gDesktopGLFallback
+ 		? "#version 120\n"
+-		: "#version 100\nprecision mediump float;\n";
++		: "#version 100\nprecision highp float;\n";
+ 	const char *macros = (type == GL_VERTEX_SHADER)
+ 		? GLSL_VERT_MACROS "#define VERTEX\n"
+ 		: GLSL_FRAG_MACROS "#define FRAGMENT\n";
+ 
+-	const GLchar *strings[3]  = { versionLine, macros, src };
+-	GLint         lengths[3]  = { (GLint)strlen(versionLine), (GLint)strlen(macros), (GLint)srcLen };
++	const GLchar *strings[4]  = { versionLine, defines, macros, src };
++	GLint         lengths[4]  = { (GLint)strlen(versionLine), (GLint)strlen(defines), (GLint)strlen(macros), (GLint)srcLen };
+ 
+ 	GLuint shader = glCreateShader(type);
+-	glShaderSource(shader, 3, strings, lengths);
++	glShaderSource(shader, 4, strings, lengths);
+ 	glCompileShader(shader);
+ 
+ 	GLint ok;
+@@ -314,7 +571,7 @@ static GLuint shaderCompile(const char *src, uint32_t srcLen, GLenum type)
+ 		glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &logLen);
+ 		char *log = (char*)malloc(logLen);
+ 		glGetShaderInfoLog(shader, logLen, &logLen, log);
+-		Sexy::LogInfoLn("Shader error: {}\n{}{}{}", log, strings[0], strings[1], strings[2]);
++		Sexy::LogInfoLn("Shader error: {}\n{}{}{}{}", log, strings[0], strings[1], strings[2], strings[3]);
+ 		free(log);
+ 		glDeleteShader(shader);
+ 		if (gSexyAppBase != nullptr)
+@@ -326,10 +583,10 @@ static GLuint shaderCompile(const char *src, uint32_t srcLen, GLenum type)
+ 	return shader;
+ }
+ 
+-static GLuint shaderLoad(const char *src)
++static GLuint shaderLoad(const char *src, const char *defines)
+ {
+-	GLuint vert = shaderCompile(src, strlen(src), GL_VERTEX_SHADER);
+-	GLuint frag = shaderCompile(src, strlen(src), GL_FRAGMENT_SHADER);
++	GLuint vert = shaderCompile(src, strlen(src), GL_VERTEX_SHADER, defines);
++	GLuint frag = shaderCompile(src, strlen(src), GL_FRAGMENT_SHADER, defines);
+ 	if (vert == 0 || frag == 0)
+ 	{
+ 		if (vert != 0)
+@@ -343,8 +600,8 @@ static GLuint shaderLoad(const char *src)
+ 	glAttachShader(prog, vert);
+ 	glAttachShader(prog, frag);
+ 
+-	const char *attribs[] = { "a_position", "a_color", "a_uv" };
+-	for (int i = 0; i < 3; i++)
++	const char *attribs[] = { "a_position", "a_color", "a_uv", "a_bounds" };
++	for (int i = 0; i < 4; i++)
+ 		glBindAttribLocation(prog, i, attribs[i]);
+ 
+ 	glLinkProgram(prog);
+@@ -353,15 +610,6 @@ static GLuint shaderLoad(const char *src)
+ 	return prog;
+ }
+ 
+-// Orthographic projection
+-static void MakeOrthoMatrix(float l, float r, float b, float t, float n, float f, float* m)
+-{
+-	m[0]  = 2.0f / (r - l);  m[1]  = 0;                m[2]  = 0;                 m[3]  = 0;
+-	m[4]  = 0;                m[5]  = 2.0f / (t - b);   m[6]  = 0;                 m[7]  = 0;
+-	m[8]  = 0;                m[9]  = 0;                 m[10] = -2.0f / (f - n);   m[11] = 0;
+-	m[12] = -(r+l)/(r-l);    m[13] = -(t+b)/(t-b);     m[14] = -(f+n)/(f-n);      m[15] = 1;
+-}
+-
+ static void CopyImageToTexture8888(MemoryImage *img, int offx, int offy,
+ 	int w, int h, int pitch, int dstH, bool padR, bool padB, bool create)
+ {
+@@ -590,6 +838,14 @@ static bool IsPowerOf2(int n)
+ 
+ static void GetBestTextureDimensions(int &w, int &h, bool isEdge, bool usePow2, uint32_t flags)
+ {
++	// Pinedra: a texture of the image's own size, whole up to the largest the core has. In powers of two an image of
++	// 1400 x 600 became 220 textures of 64 x 64, with a draw for each
++	if (!(flags & RenderImageFlag_Repeat))
++	{
++		w = std::clamp(w, 1, gMaxTextureWidth);
++		h = std::clamp(h, 1, gMaxTextureHeight);
++		return;
++	}
+ 	if (flags & RenderImageFlag_Use64By64Subdivisions) { w = h = 64; return; }
+ 
+ 	static int* sGoodSizes = nullptr;
+@@ -646,8 +902,182 @@ TextureData::~TextureData()
+ 	ReleaseTextures();
+ }
+ 
++// Pinedra: the sheet. Each small image had a texture of its own, and so a draw of its own: some 90 of a level's 110
++// draws, each with work for Mesa and the driver on both processors. The images drawn lately are put together in one
++// texture between two pictures, and what lies next to each other in the drawing order becomes one draw. A sheet is
++// never written again, since the driver would wait for the core: with enough new images a new one takes its place.
++static constexpr int SHEET_SIZE = 1024, SHEET_ROWS = 64, SMALL_SIDE = 256, SMALL_AREA = 200 * 200;
++static std::vector<TextureData*> gSmall; // all images with mSmall
++static GLuint gSheet;
++static unsigned int gPicture, gSheetPicture;
++static int gSheetNew; // images with a texture of their own that wait for the next sheet
++// The next sheet while it is made: some rows between two pictures, so that no picture is late
++static GLuint gNextSheet;
++static int gNextHeight, gNextRow;
++static std::vector<TextureData*> gNextImages; // nullptr: gone since
++static std::vector<std::pair<int, int>> gNextPlaces;
++static std::vector<uint32_t> gNextTexels; // kept: new memory costs as much as the copies
++
++void TextureData::KeepSmall(MemoryImage *theImage)
++{
++	const int w = theImage->mWidth, h = theImage->mHeight;
++	const uint32_t* aPalette = theImage->mColorTable.get();
++	const uint32_t* aBits = aPalette ? nullptr : theImage->GetBits();
++	if (!aPalette && !aBits) return;
++	const uint32_t anOpaque = mPixelFormat == PixelFormat_R5G6B5 ? 0xFF000000u : 0;
++	mSmall.resize((w + 2) * (h + 2));
++	uint32_t* aRow = mSmall.data() + w + 2;
++	for (int y = 0; y < h; y++, aRow += w + 2)
++	{
++		for (int x = 0; x < w; x++)
++			aRow[x + 1] = ArgbToRgba((aPalette ? aPalette[theImage->mColorIndices[y * w + x]] : aBits[y * w + x]) | anOpaque);
++		aRow[0] = aRow[1];
++		aRow[w + 1] = aRow[w];
++	}
++	memcpy(mSmall.data(), mSmall.data() + w + 2, (w + 2) * sizeof(uint32_t));
++	memcpy(aRow, aRow - (w + 2), (w + 2) * sizeof(uint32_t));
++	gSmall.push_back(this);
++	gSheetNew++;
++}
++
++void TextureData::ForgetSmall()
++{
++	if (mSmall.empty()) return;
++	gSmall.erase(std::find(gSmall.begin(), gSmall.end(), this));
++	std::replace(gNextImages.begin(), gNextImages.end(), this, static_cast<TextureData*>(nullptr));
++	std::vector<uint32_t>().swap(mSmall);
++	if (mPlaced) mTextures[0].mTexture = 0; // the sheet's
++	mPlaced = false;
++}
++
++void TextureData::OwnTexture()
++{
++	std::vector<uint32_t> aTexels(mWidth * mHeight);
++	for (int y = 0; y < mHeight; y++)
++		memcpy(aTexels.data() + y * mWidth, mSmall.data() + (y + 1) * (mWidth + 2) + 1, mWidth * sizeof(uint32_t));
++	MakeTexture(mTextures[0].mTexture, mWidth, mHeight, aTexels.data());
++	mPlaced = false;
++}
++
++void TextureData::UseSmall()
++{
++	mSeen = gPicture;
++	if (mTextures[0].mTexture != 0) return;
++	OwnTexture(); // the last sheet had no room for it
++	gSheetNew++;
++}
++
++static void SheetStart()
++{
++	std::vector<TextureData*> aList;
++	for (TextureData* aData : gSmall)
++		if (gPicture - aData->mSeen < 1800) aList.push_back(aData);
++	std::sort(aList.begin(), aList.end(), [](TextureData* a, TextureData* b) { return a->mSeen > b->mSeen; });
++	int anArea = 0;
++	size_t aCount = 0;
++	while (aCount < aList.size() && (anArea += static_cast<int>(aList[aCount]->mSmall.size())) < SHEET_SIZE * SHEET_SIZE * 8 / 10) aCount++;
++	aList.resize(aCount);
++	std::sort(aList.begin(), aList.end(), [](TextureData* a, TextureData* b) { return a->mHeight > b->mHeight; });
++
++	// In rows, the highest images first
++	gNextPlaces.clear();
++	int x = 0, y = 0, aRowHeight = 0;
++	for (TextureData* aData : aList)
++	{
++		const int w = aData->mWidth + 2, h = aData->mHeight + 2;
++		if (x + w > SHEET_SIZE) { x = 0; y += aRowHeight; aRowHeight = 0; }
++		if (y + h > SHEET_SIZE) break;
++		gNextPlaces.push_back({x, y});
++		x += w;
++		aRowHeight = std::max(aRowHeight, h);
++	}
++	aList.resize(gNextPlaces.size());
++	if (aList.empty()) return;
++	gNextHeight = std::min((y + aRowHeight + SHEET_ROWS - 1) / SHEET_ROWS * SHEET_ROWS, SHEET_SIZE);
++	if (gNextTexels.size() < static_cast<size_t>(SHEET_SIZE * gNextHeight))
++		gNextTexels.resize(SHEET_SIZE * gNextHeight);
++	for (size_t i = 0; i < aList.size(); i++)
++	{
++		const int w = aList[i]->mWidth + 2;
++		for (int k = 0; k < aList[i]->mHeight + 2; k++)
++			memcpy(gNextTexels.data() + (gNextPlaces[i].second + k) * SHEET_SIZE + gNextPlaces[i].first, aList[i]->mSmall.data() + k * w, w * sizeof(uint32_t));
++	}
++	gNextImages = std::move(aList);
++	gNextRow = 0;
++	MakeTexture(gNextSheet, SHEET_SIZE, gNextHeight, nullptr);
++}
++
++static void SheetDone()
++{
++	for (TextureData* aData : gSmall)
++		if (aData->mPlaced)
++		{
++			aData->mPlaced = false;
++			aData->mTextures[0].mTexture = 0;
++		}
++	if (gSheet != 0) glDeleteTextures(1, &gSheet);
++	gSheet = gNextSheet;
++	gNextSheet = 0;
++	gAppliedTextureValid = false;
++	for (size_t i = 0; i < gNextImages.size(); i++)
++	{
++		TextureData* aData = gNextImages[i];
++		if (aData == nullptr) continue;
++		if (aData->mTextures[0].mTexture != 0) glDeleteTextures(1, &aData->mTextures[0].mTexture);
++		aData->mTextures[0].mTexture = gSheet;
++		aData->mPlaced = true;
++		aData->mSheetU = static_cast<float>(gNextPlaces[i].first + 1) / SHEET_SIZE;
++		aData->mSheetV = static_cast<float>(gNextPlaces[i].second + 1) / gNextHeight;
++		aData->mSheetW = static_cast<float>(aData->mWidth) / SHEET_SIZE;
++		aData->mSheetH = static_cast<float>(aData->mHeight) / gNextHeight;
++	}
++	gNextImages.clear();
++}
++
++// After each picture
++static void SheetUpdate()
++{
++	static const bool aStats = getenv("PVZ_STATS") != nullptr;
++	static float aLongest;
++	static uint64_t aBegin;
++	const uint64_t aStart = aStats ? SDL_GetPerformanceCounter() : 0;
++	gPicture++;
++	if (gNextSheet == 0)
++	{
++		const unsigned int anAge = gPicture - gSheetPicture;
++		if (gSheetNew == 0 || anAge < 30 || (gSheetNew < 8 && anAge < 600)) return;
++		gSheetPicture = gPicture;
++		gSheetNew = 0;
++		aLongest = 0.0f;
++		aBegin = aStart;
++		SheetStart();
++	}
++	else
++	{
++		glBindTexture(GL_TEXTURE_2D, gNextSheet);
++		gAppliedTextureValid = false;
++		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, gNextRow, SHEET_SIZE, SHEET_ROWS, GL_RGBA, GL_UNSIGNED_BYTE, gNextTexels.data() + gNextRow * SHEET_SIZE);
++		gNextRow += SHEET_ROWS;
++	}
++	if (aStats)
++		aLongest = std::max(aLongest, static_cast<float>(SDL_GetPerformanceCounter() - aStart) * 1000.0f / SDL_GetPerformanceFrequency());
++	if (gNextSheet == 0 || gNextRow < gNextHeight) return;
++	if (aStats)
++		Sexy::LogInfoLn("sheet: {} of {} images, {} x {}, {:.1f} ms at most, {:.1f} ms a picture", gNextImages.size(), gSmall.size(), SHEET_SIZE, gNextHeight, aLongest,
++			static_cast<float>(aStart - aBegin) * 1000.0f / SDL_GetPerformanceFrequency() / (gPicture - gSheetPicture));
++	SheetDone();
++}
++
+ void TextureData::ReleaseTextures()
+ {
++	if (mPlaced)
++	{
++		ForgetSmall(); // the sheet stays as it is
++		mTextures.clear();
++		mTexMemSize = 0;
++		return;
++	}
++	ForgetSmall();
+ 	GfxFlush();
+ 	gAppliedTextureValid = false;
+ 	for (auto &piece : mTextures)
+@@ -731,6 +1161,17 @@ void TextureData::CreateTextures(MemoryImage *theImage)
+ 		CreateTextureDimensions(theImage);
+ 		createTextures = true;
+ 	}
++	else
++	{
++		// Pinedra: an image that changed (the light on the pool, 30 times a second) gets new textures. Written into the
++		// old ones the driver waits until the core has drawn the picture before with them, and nothing overlaps any more
++		ForgetSmall();
++		mAlone = true;
++		for (auto &piece : mTextures)
++			glDeleteTextures(1, &piece.mTexture);
++		mTexMemSize = 0;
++		createTextures = true;
++	}
+ 
+ 	int aHeight = theImage->GetHeight();
+ 	int aWidth  = theImage->GetWidth();
+@@ -745,6 +1186,7 @@ void TextureData::CreateTextures(MemoryImage *theImage)
+ 			if (createTextures)
+ 			{
+ 				glGenTextures(1, &piece.mTexture);
++				ForgetTextureFilter(piece.mTexture);
+ 				mTexMemSize += piece.mWidth * piece.mHeight * fmtSize;
+ 			}
+ 			glBindTexture(GL_TEXTURE_2D, piece.mTexture);
+@@ -752,11 +1194,22 @@ void TextureData::CreateTextures(MemoryImage *theImage)
+ 		}
+ 	}
+ 
++	static const bool aStats = getenv("PVZ_STATS") != nullptr;
++	if (aStats && mBitsChangedCount == 0)
++		Sexy::LogInfoLn("texture: {} x {} in {} pieces, format {}, flags {:x}, trans {} alpha {} '{}'", aWidth, aHeight, mTextures.size(),
++			static_cast<int>(aFormat), theImage->mRenderFlags, theImage->mHasTrans, theImage->mHasAlpha, theImage->mFilePath);
++
+ 	mWidth  = theImage->mWidth;
+ 	mHeight = theImage->mHeight;
+ 	mBitsChangedCount = theImage->mBitsChangedCount;
+ 	mPixelFormat = aFormat;
++	mOpaque = !theImage->mHasAlpha && !theImage->mHasTrans;
+ 	gAppliedTextureValid = false;
++
++	if (!mAlone && mSmall.empty() && mTextures.size() == 1 && !(mImageFlags & RenderImageFlag_Repeat) && mWidth > 0 && mHeight > 0
++		&& mTextures[0].mWidth == mWidth && mTextures[0].mHeight == mHeight
++		&& mWidth <= SMALL_SIDE && mHeight <= SMALL_SIDE && mWidth * mHeight <= SMALL_AREA)
++		KeepSmall(theImage);
+ }
+ 
+ void TextureData::CheckCreateTextures(MemoryImage *theImage)
+@@ -795,6 +1248,16 @@ GLuint& TextureData::GetTexture(int x, int y, int &width, int &height,
+ 	float midU = (u1 + u2) * 0.5f, midV = (v1 + v2) * 0.5f;
+ 	uvBounds[0] = std::min(u1 + halfU, midU);  uvBounds[1] = std::min(v1 + halfV, midV);
+ 	uvBounds[2] = std::max(u2 - halfU, midU);  uvBounds[3] = std::max(v2 - halfV, midV);
++	if (mPlaced)
++	{
++		u1 = mSheetU + u1 * mSheetW;  v1 = mSheetV + v1 * mSheetH;
++		u2 = mSheetU + u2 * mSheetW;  v2 = mSheetV + v2 * mSheetH;
++		for (int i = 0; i < 4; i += 2)
++		{
++			uvBounds[i] = mSheetU + uvBounds[i] * mSheetW;
++			uvBounds[i + 1] = mSheetV + uvBounds[i + 1] * mSheetH;
++		}
++	}
+ 	return p.mTexture;
+ }
+ 
+@@ -819,6 +1282,16 @@ GLuint& TextureData::GetTextureF(float x, float y, float &width, float &height,
+ 	float midU = (u1 + u2) * 0.5f, midV = (v1 + v2) * 0.5f;
+ 	uvBounds[0] = std::min(u1 + halfU, midU);  uvBounds[1] = std::min(v1 + halfV, midV);
+ 	uvBounds[2] = std::max(u2 - halfU, midU);  uvBounds[3] = std::max(v2 - halfV, midV);
++	if (mPlaced)
++	{
++		u1 = mSheetU + u1 * mSheetW;  v1 = mSheetV + v1 * mSheetH;
++		u2 = mSheetU + u2 * mSheetW;  v2 = mSheetV + v2 * mSheetH;
++		for (int i = 0; i < 4; i += 2)
++		{
++			uvBounds[i] = mSheetU + uvBounds[i] * mSheetW;
++			uvBounds[i + 1] = mSheetV + uvBounds[i + 1] * mSheetH;
++		}
++	}
+ 	return p.mTexture;
+ }
+ 
+@@ -827,14 +1300,27 @@ static void SetLinearFilter(bool linear)
+ 	gLinearFilter = linear;
+ }
+ 
+-static constexpr float kDefaultUvBounds[4] = { 0.f, 0.f, 1.f, 1.f };
+-
+-static void GfxBindTexture(GLuint tex, const float *uvBounds = kDefaultUvBounds, bool clampUv = true)
++// Pinedra: a part of a texture is held inside its bounds, a whole one by GL_CLAMP_TO_EDGE and the copied last column
++// and row (CopyImageToTexture). The nearest texel is for a picture at the game's own size only: any other would lose lines.
++static void GfxBindTexture(GLuint tex, const float *uvBounds = nullptr, bool opaque = false)
+ {
++	gDrawState.opaqueTexture = opaque;
++	gDrawState.texels = 0.0f;
+ 	gDrawState.texture = tex;
+-	gDrawState.filter = gLinearFilter ? GL_LINEAR : GL_NEAREST;
+-	gDrawState.clampUv = clampUv ? 1 : 0;
+-	memcpy(gDrawState.uvBounds, uvBounds, sizeof(gDrawState.uvBounds));
++	gDrawState.filter = gLinearFilter || !gNativeSize ? GL_LINEAR : GL_NEAREST;
++	gDrawState.program = uvBounds != nullptr ? PROGRAM_BOUNDS : PROGRAM_TEXTURE;
++	if (uvBounds != nullptr)
++		for (int i = 0; i < 4; i++)
++			gDrawState.uvBounds[i] = static_cast<uint16_t>(std::clamp(uvBounds[i], 0.0f, 1.0f) * 65535.0f + 0.5f);
++}
++
++// Whether a draw of this part of a piece can stay without bounds: each side is the image's own edge, or falls on the
++// screen's edge or outside, where the filter's neighbour does not show. The bounds are two instructions for each pixel
++static bool IsWholePiece(const Rect& theSrcRect, int theWidth, int theHeight, float theLeft, float theTop, float theRight, float theBottom)
++{
++	return (theSrcRect.mX <= 0 || theLeft <= 0.0f) && (theSrcRect.mY <= 0 || theTop <= 0.0f)
++		&& (theSrcRect.mX + theSrcRect.mWidth >= theWidth || theRight >= gSexyAppBase->mWidth)
++		&& (theSrcRect.mY + theSrcRect.mHeight >= theHeight || theBottom >= gSexyAppBase->mHeight);
+ }
+ 
+ void TextureData::Blt(float theX, float theY, const Rect& theSrcRect, const Color& theColor)
+@@ -846,8 +1332,7 @@ void TextureData::Blt(float theX, float theY, const Rect& theSrcRect, const Colo
+ 	if (srcLeft >= srcRight || srcTop >= srcBottom) return;
+ 
+ 	uint32_t aColor = theColor.ToGLColor();
+-	glActiveTexture(GL_TEXTURE0);
+-	gDrawState.useTexture = 1;
++	if (!mSmall.empty()) UseSmall();
+ 
+ 	int srcX, srcY;
+ 	float dstX, dstY;
+@@ -857,6 +1342,7 @@ void TextureData::Blt(float theX, float theY, const Rect& theSrcRect, const Colo
+ 
+ 	srcY = srcTop; dstY = theY;
+     
++    bool aWhole = IsWholePiece(theSrcRect, mWidth, mHeight, theX, theY, theX + theSrcRect.mWidth, theY + theSrcRect.mHeight);
+     GLuint lastTex = 0;
+     GfxBegin(GL_TRIANGLES); // <-- Use TRIANGLES to allow batching disconnected quads
+     
+@@ -867,24 +1353,20 @@ void TextureData::Blt(float theX, float theY, const Rect& theSrcRect, const Colo
+             GLuint &tex = GetTexture(srcX, srcY, w, h, u1, v1, u2, v2, uvb);
+             
+             // Only flush if texture actually changed
+-            if (tex != lastTex) {
++            if (tex != lastTex || !aWhole) {
+                 GfxEnd(); // Push previous batch
+-                GfxBindTexture(tex, uvb);
++                GfxBindTexture(tex, aWhole ? nullptr : uvb, mOpaque && !mPlaced);
+                 GfxBegin(GL_TRIANGLES);
+                 lastTex = tex;
+             }
+             
+             float x = dstX, y = dstY;
+-            // 6 vertices for 2 triangles (GL_TRIANGLES)
+-            GLVertex v[6] = {
++            GfxAddQuad({
+                 { x,     y,     0, aColor, u1, v1 },
+                 { x,     y + h, 0, aColor, u1, v2 },
+-                { x + w, y + h, 0, aColor, u2, v2 },
+-                { x,     y,     0, aColor, u1, v1 },
+-                { x + w, y + h, 0, aColor, u2, v2 },
+                 { x + w, y,     0, aColor, u2, v1 },
+-            };
+-            GfxAddVertices(v, 6);
++                { x + w, y + h, 0, aColor, u2, v2 },
++            });
+             srcX += w; dstX += w;
+         }
+         srcY += h; dstY += h;
+@@ -1038,8 +1520,7 @@ void TextureData::BltTransformed(const SexyMatrix3 &theTrans, const Rect& theSrc
+ 	}
+ 
+ 	uint32_t aColor = theColor.ToGLColor();
+-	glActiveTexture(GL_TEXTURE0);
+-	gDrawState.useTexture = 1;
++	if (!mSmall.empty()) UseSmall();
+ 
+ 	int srcX, srcY;
+ 	float dstX, dstY;
+@@ -1082,12 +1563,16 @@ void TextureData::BltTransformed(const SexyMatrix3 &theTrans, const Rect& theSrc
+ 				{ tp[2].x, tp[2].y, 0, aColor, u2, v1 },
+ 				{ tp[3].x, tp[3].y, 0, aColor, u2, v2 },
+ 			};
+-			GfxBindTexture(tex, uvb);
++			// Turned, no side is the screen's: then the part has to be the whole image
++			const bool aStraight = theTrans.m01 == 0.0f && theTrans.m10 == 0.0f && theTrans.m00 > 0.0f && theTrans.m11 > 0.0f && mTextures.size() == 1;
++			const bool aWhole = aStraight ? IsWholePiece(theSrcRect, mWidth, mHeight, tp[0].x, tp[0].y, tp[3].x, tp[3].y)
++				: IsWholePiece(theSrcRect, mWidth, mHeight, 1.0f, 1.0f, 1.0f, 1.0f);
++			GfxBindTexture(tex, aWhole ? nullptr : uvb, mOpaque && !mPlaced);
+ 
+ 			if (!clipped)
+ 			{
+-				GfxBegin(GL_TRIANGLE_STRIP);
+-				GfxAddVertices(vtx, 4);
++				GfxBegin(GL_TRIANGLES);
++				GfxAddQuad(vtx);
+ 				GfxEnd();
+ 			}
+ 			else
+@@ -1105,28 +1590,36 @@ void TextureData::BltTransformed(const SexyMatrix3 &theTrans, const Rect& theSrc
+ }
+ 
+ void TextureData::BltTriangles(const TriVertex theVertices[][3], int theNumTriangles,
+-							   unsigned int theColor, float tx, float ty, bool clampUv, const uint8_t* theDrawModes)
++							   unsigned int theColor, float tx, float ty)
+ {
+-	gDrawState.useTexture = 1;
+ 	if (mMaxTotalU <= 1.0 && mMaxTotalV <= 1.0)
+ 	{
+ 		// Single-texture fast path
+-		TextureDataPiece& piece = mTextures[0];
+-		float halfU = 0.5f / piece.mWidth;
+-		float halfV = 0.5f / piece.mHeight;
+-		float midU = mMaxTotalU * 0.5f;
+-		float midV = mMaxTotalV * 0.5f;
+-		float uvb[4] = {
+-			std::min(halfU, midU),
+-			std::min(halfV, midV),
+-			std::max(mMaxTotalU - halfU, midU),
+-			std::max(mMaxTotalV - halfV, midV)
+-		};
+-		glActiveTexture(GL_TEXTURE0);
+-		GfxBindTexture(piece.mTexture, uvb, clampUv);
++		if (!mSmall.empty())
++		{
++			float aMin = 0.0f, aMax = 1.0f;
++			for (int i = 0; i < theNumTriangles; i++)
++				for (const TriVertex& v : theVertices[i])
++				{
++					aMin = std::min({aMin, v.u, v.v});
++					aMax = std::max({aMax, v.u, v.v});
++				}
++			UseSmall();
++			if (aMin < -0.001f || aMax > 1.001f) // over the image's edges: there the sheet has other images
++			{
++				if (mPlaced) OwnTexture();
++				ForgetSmall();
++				mAlone = true;
++			}
++		}
++		GfxBindTexture(mTextures[0].mTexture, nullptr, mOpaque && !mPlaced);
++		gDrawState.texels = mPlaced ? mWidth / mSheetW * (mHeight / mSheetH) : static_cast<float>(mTextures[0].mWidth) * mTextures[0].mHeight;
+ 
+ 		GfxBegin(GL_TRIANGLES);
+-		GfxAddVertices(theVertices, theNumTriangles, theColor, tx, ty, mMaxTotalU, mMaxTotalV, theDrawModes);
++		if (mPlaced)
++			GfxAddVertices(theVertices, theNumTriangles, theColor, tx, ty, mSheetW, mSheetH, mSheetU, mSheetV);
++		else
++			GfxAddVertices(theVertices, theNumTriangles, theColor, tx, ty, mMaxTotalU, mMaxTotalV);
+ 		GfxEnd();
+ 		return;
+ 	}
+@@ -1162,14 +1655,6 @@ void TextureData::BltTriangles(const TriVertex theVertices[][3], int theNumTrian
+ 			for (int j = aLeft; j < aRight; j++)
+ 			{
+ 				TextureDataPiece &piece = mTextures[i * mTexVecWidth + j];
+-				float halfU = 0.5f / piece.mWidth;
+-				float halfV = 0.5f / piece.mHeight;
+-				float uvb[4] = {
+-					std::min(halfU, 0.5f),
+-					std::min(halfV, 0.5f),
+-					std::max(1.0f - halfU, 0.5f),
+-					std::max(1.0f - halfV, 0.5f)
+-				};
+ 				VertexList vl = master;
+ 				for (int k = 0; k < 3; k++)
+ 				{
+@@ -1183,10 +1668,7 @@ void TextureData::BltTriangles(const TriVertex theVertices[][3], int theNumTrian
+ 				DoPolyTextureClip(vl);
+ 				if (vl.size() >= 3)
+ 				{
+-					if (theDrawModes != nullptr && theDrawModes[tri] == Graphics::DRAWMODE_ADDITIVE)
+-						for (int k = 0; k < (int)vl.size(); k++)
+-							vl[k].sz = 1.0f;
+-					GfxBindTexture(piece.mTexture, uvb, clampUv);
++					GfxBindTexture(piece.mTexture, nullptr, mOpaque);
+ 					GfxBegin(GL_TRIANGLE_FAN);
+ 					GfxAddVertices(vl);
+ 					GfxEnd();
+@@ -1210,7 +1692,7 @@ GLInterface::GLInterface(SexyAppBase* theApp)
+ 	mCursorX = mCursorY = 0;
+ 
+ 	gVertexMode  = (GLenum)-1;
+-	gNumVertices = 0;
++	gNumVertices = gNumIndices = 0;
+ 	gDrawCommands.clear();
+ 	gAppliedStateValid = false;
+ 	gAppliedTextureValid = false;
+@@ -1297,6 +1779,8 @@ void GLInterface::UpdateViewport()
+ 	}
+ 
+ 	glViewport(vx, vy, vw, vh);
++	gViewport[0] = vx; gViewport[1] = vy; gViewport[2] = vw; gViewport[3] = vh;
++	gNativeSize = vw == mWidth && vh == mHeight;
+ 	mPresentationRect = Rect(
+ 		windowWidth * vx / width,
+ 		windowHeight * vy / height,
+@@ -1309,29 +1793,27 @@ int GLInterface::Init(bool IsWindowed)
+ 	GfxFlush();
+ 	PlatformGLInit();
+ 
+-	gProgram = shaderLoad(SHADER_CODE);
+-	if (gProgram == 0)
+-		return 0;
+-	gUfViewProjMtx = glGetUniformLocation(gProgram, "u_viewProj");
+-	gUfTexture     = glGetUniformLocation(gProgram, "u_texture");
+-	gUfUseTexture  = glGetUniformLocation(gProgram, "u_useTexture");
+-	gUfUvBounds    = glGetUniformLocation(gProgram, "u_uvBounds");
+-	gUfClampUvEnabled = glGetUniformLocation(gProgram, "u_clampUvEnabled");
+-	gUfMixedBlend  = glGetUniformLocation(gProgram, "u_mixedBlend");
++	static const char *const DEFINES[NUM_PROGRAMS] = { "", "#define TEXTURED\n#define PLAIN\n", "#define TEXTURED\n", "#define TEXTURED\n#define BOUNDS\n" };
++	for (int i = 0; i < NUM_PROGRAMS; i++)
++	{
++		gPrograms[i] = shaderLoad(SHADER_CODE, DEFINES[i]);
++		if (gPrograms[i] == 0)
++			return 0;
++	}
+ 
+ 	glGenBuffers(1, &gVbo);
++	glGenBuffers(1, &gIbo);
+ 	glBindBuffer(GL_ARRAY_BUFFER, gVbo);
+-	glBufferData(GL_ARRAY_BUFFER, sizeof(GLVertex) * MAX_VERTICES, nullptr, GL_DYNAMIC_DRAW);
+-
+-	glVertexAttribPointer(0, 3, GL_FLOAT,         GL_FALSE, sizeof(GLVertex), (const void*)0);
+-	glEnableVertexAttribArray(0);
+-	glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE,  GL_TRUE,  sizeof(GLVertex), (const void*)(sizeof(float)*3));
+-	glEnableVertexAttribArray(1);
+-	glVertexAttribPointer(2, 2, GL_FLOAT,         GL_FALSE, sizeof(GLVertex), (const void*)(sizeof(float)*3 + sizeof(uint32_t)));
+-	glEnableVertexAttribArray(2);
++	glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), (const void*)offsetof(GLVertex, sx));
++	glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GLVertex), (const void*)offsetof(GLVertex, color));
++	glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(GLVertex), (const void*)offsetof(GLVertex, tu));
++	glVertexAttribPointer(3, 4, GL_UNSIGNED_SHORT, GL_TRUE, sizeof(GLVertex), (const void*)offsetof(GLVertex, bounds));
++	for (int i = 0; i < 4; i++)
++		glEnableVertexAttribArray(i);
+ 
+ 	int aMaxSize;
+ 	glGetIntegerv(GL_MAX_TEXTURE_SIZE, &aMaxSize);
++	glPixelStorei(GL_UNPACK_ALIGNMENT, 1); // 16-bit textures of an odd width have rows of 2 bytes less than a multiple of 4
+ 	MAX_TEXTURE_SIZE = aMaxSize;
+ 
+ 	glClearColor(0, 0, 0, 1);
+@@ -1345,13 +1827,14 @@ int GLInterface::Init(bool IsWindowed)
+ 	gSupportedPixelFormats = PixelFormat_A8R8G8B8 | PixelFormat_A4R4G4B4 | PixelFormat_R5G6B5 | PixelFormat_Palette8;
+ 	gLinearFilter = false;
+ 
+-	glUseProgram(gProgram);
+-	float ortho[16];
+-	MakeOrthoMatrix(0, (float)mWidth, (float)mHeight, 0, -10, 10, ortho);
+-	glUniformMatrix4fv(gUfViewProjMtx, 1, GL_FALSE, ortho);
+-	glUniform1i(gUfTexture, 0);
+-	glUniform1i(gUfClampUvEnabled, 1);
+-	glUniform1i(gUfMixedBlend, 0);
++	for (GLuint aProgram : gPrograms)
++	{
++		glUseProgram(aProgram);
++		glUniform4f(glGetUniformLocation(aProgram, "u_view"), 2.0f / mWidth, -2.0f / mHeight, -1.0f, 1.0f);
++		GLint aTexture = glGetUniformLocation(aProgram, "u_texture");
++		if (aTexture >= 0)
++			glUniform1i(aTexture, 0);
++	}
+ 	gDrawState = {};
+ 	gAppliedStateValid = false;
+ 	gAppliedTextureValid = false;
+@@ -1396,14 +1879,59 @@ void GLInterface::SetCursorPos(int x, int y)
+ 
+ bool GLInterface::PreDraw()
+ {
+-	SetMixedBlendMode(false);
+ 	SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+ 	return true;
+ }
+ 
++// Pinedra: a mouse's pointer. The MiSTer shows none of its own (sdl/p3.cpp has its place and its pictures)
++static void DrawPointer(int theWidth, int theHeight, const Rect& theScreen)
++{
++	static GLuint aTextures[2];
++	float x, y;
++	bool aHand;
++	if (!P3_PointerAt(&x, &y, &aHand) || theScreen.mWidth <= 0 || theScreen.mHeight <= 0) return;
++
++	int aHotX, aHotY;
++	const uint32_t* aPicture = P3_PointerPicture(aHand, &aHotX, &aHotY);
++	if (aTextures[aHand] == 0)
++	{
++		std::vector<uint32_t> aBits(aPicture, aPicture + P3_POINTER_W * P3_POINTER_H);
++		for (uint32_t& aBit : aBits) aBit = ArgbToRgba(aBit);
++		glGenTextures(1, &aTextures[aHand]);
++		glBindTexture(GL_TEXTURE_2D, aTextures[aHand]);
++		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
++		glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
++		glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, P3_POINTER_W, P3_POINTER_H, 0, GL_RGBA, GL_UNSIGNED_BYTE, aBits.data());
++		gAppliedTextureValid = false;
++	}
++	x = (x - theScreen.mX) * theWidth / theScreen.mWidth - aHotX;
++	y = (y - theScreen.mY) * theHeight / theScreen.mHeight - aHotY;
++	const float w = P3_POINTER_W, h = P3_POINTER_H;
++	SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++	SetLinearFilter(true);
++	GfxBindTexture(aTextures[aHand]);
++	GLVertex v[4] = {
++		{ x,     y,     0, 0xFFFFFFFFu, 0, 0 },
++		{ x,     y + h, 0, 0xFFFFFFFFu, 0, 1 },
++		{ x + w, y,     0, 0xFFFFFFFFu, 1, 0 },
++		{ x + w, y + h, 0, 0xFFFFFFFFu, 1, 1 },
++	};
++	GfxBegin(GL_TRIANGLE_STRIP);
++	GfxAddVertices(v, 4);
++	GfxEnd();
++}
++
+ void GLInterface::Flush()
+ {
++	DrawPointer(mWidth, mHeight, mPresentationRect);
+ 	GfxFlush();
++	static const bool aStats = getenv("PVZ_STATS") != nullptr;
++	static int aPictures = 0;
++	if (aStats && ++aPictures % 60 == 0)
++	{
++		Sexy::LogInfoLn("stats: {} draws, {} vertices, {} submits a picture", gStatDraws / 60, gStatVertices / 60, gStatSubmits / 60);
++		gStatDraws = gStatVertices = gStatSubmits = 0;
++	}
+ #ifdef __SWITCH__
+ 	eglSwapBuffers(mApp->mWindow, mApp->mSurface);
+ #else
+@@ -1412,6 +1940,7 @@ void GLInterface::Flush()
+ #ifndef __EMSCRIPTEN__
+ 	// Clear back buffer after swap (content undefined)
+ 	glClear(GL_COLOR_BUFFER_BIT);
++	SheetUpdate();
+ #endif // Emscripten: browser composites after rAF, no clear needed
+ }
+ 
+@@ -1440,6 +1969,15 @@ bool GLInterface::RecoverBits(MemoryImage* theImage)
+ 	if (data->mBitsChangedCount != theImage->mBitsChangedCount) return false;
+ 	if (data->mPixelFormat != PixelFormat_A8R8G8B8 && !theImage->mFilePath.empty()) return false;
+ 
++	if (!data->mSmall.empty())
++	{
++		uint32_t* aBits = theImage->GetBits();
++		for (int y = 0; y < data->mHeight; y++)
++			for (int x = 0; x < data->mWidth; x++)
++				aBits[y * data->mWidth + x] = RgbaToArgb(data->mSmall[(y + 1) * (data->mWidth + 2) + x + 1]);
++		return true;
++	}
++
+ 	for (int row = 0; row < data->mTexVecHeight; row++)
+ 	{
+ 		for (int col = 0; col < data->mTexVecWidth; col++)
+@@ -1618,7 +2156,7 @@ void GLInterface::DrawLine(double x1, double y1, double x2, double y2,
+ 		fx1 = p1.x; fy1 = p1.y; fx2 = p2.x; fy2 = p2.y;
+ 	}
+ 
+-	gDrawState.useTexture = 0;
++	gDrawState.program = PROGRAM_COLOR;
+ 	uint32_t c = theColor.ToGLColor();
+ 	GLVertex v[3] = {
+ 		{ fx1, fy1, 0, c, 0, 0 },
+@@ -1657,7 +2195,7 @@ void GLInterface::FillRect(const Rect& theRect, const Color& theColor, int theDr
+ 		}
+ 	}
+ 
+-	gDrawState.useTexture = 0;
++	gDrawState.program = PROGRAM_COLOR;
+ 	GfxBegin(GL_TRIANGLE_STRIP);
+ 	GfxAddVertices(v, 4);
+ 	GfxEnd();
+@@ -1670,7 +2208,7 @@ void GLInterface::DrawTriangle(const TriVertex &p1, const TriVertex &p2, const T
+ 	SetDrawMode(theDrawMode);
+ 
+ 	uint32_t c = theColor.ToGLColor();
+-	gDrawState.useTexture = 0;
++	gDrawState.program = PROGRAM_COLOR;
+ 
+ 	GLVertex v[3] = {
+ 		{ p1.x, p1.y, 0, GetColorFromTriVertex(p1, c), 0, 0 },
+@@ -1701,8 +2239,7 @@ void GLInterface::DrawTrianglesTex(const TriVertex theVertices[][3], int theNumT
+ 	SetLinearFilter(blend);
+ 
+ 	uint32_t c = theColor.ToGLColor();
+-	bool clampUv = (mem->mRenderFlags & RenderImageFlag_Repeat) == 0;
+-	mem->mRenderData->BltTriangles(theVertices, theNumTriangles, c, tx, ty, clampUv);
++	mem->mRenderData->BltTriangles(theVertices, theNumTriangles, c, tx, ty);
+ }
+ 
+ void GLInterface::DrawTrianglesTexMixed(const TriVertex theVertices[][3], int theNumTriangles,
+@@ -1713,16 +2250,19 @@ void GLInterface::DrawTrianglesTexMixed(const TriVertex theVertices[][3], int th
+ 	MemoryImage* mem = (MemoryImage*)theTexture;
+ 	if (!CreateImageTexture(mem)) return;
+ 
+-	SetMixedBlendMode(true);
+-	SetBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
++	// Pinedra: runs of one blend mode, each with the mode's own blend function, and nothing for the shader to do
+ 	SetLinearFilter(blend);
+-
+ 	uint32_t c = theColor.ToGLColor();
+-	bool clampUv = (mem->mRenderFlags & RenderImageFlag_Repeat) == 0;
+-	mem->mRenderData->BltTriangles(theVertices, theNumTriangles, c, tx, ty, clampUv, theDrawModes);
+-
+-	SetMixedBlendMode(false);
+-	SetBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
++	for (int i = 0; i < theNumTriangles;)
++	{
++		int aEnd = i + 1;
++		while (aEnd < theNumTriangles && theDrawModes[aEnd] == theDrawModes[i])
++			aEnd++;
++		SetDrawMode(theDrawModes[i]);
++		mem->mRenderData->BltTriangles(theVertices + i, aEnd - i, c, tx, ty);
++		i = aEnd;
++	}
++	SetDrawMode(Graphics::DRAWMODE_NORMAL);
+ }
+ 
+ void GLInterface::DrawTrianglesTexStrip(const TriVertex theVertices[], int theNumTriangles,
+@@ -1752,7 +2292,7 @@ void GLInterface::FillPoly(const Point theVertices[], int theNumVertices,
+ 	SetDrawMode(theDrawMode);
+ 
+ 	uint32_t c = theColor.ToGLColor();
+-	gDrawState.useTexture = 0;
++	gDrawState.program = PROGRAM_COLOR;
+ 
+ 	VertexList vl;
+ 	for (int i = 0; i < theNumVertices; i++)
+diff --git a/src/SexyAppFramework/graphics/GLInterface.h b/src/SexyAppFramework/graphics/GLInterface.h
+index 43436f7..dc29cb4 100644
+--- a/src/SexyAppFramework/graphics/GLInterface.h
++++ b/src/SexyAppFramework/graphics/GLInterface.h
+@@ -79,6 +79,7 @@ struct GLVertex
+ 	uint32_t color;
+ 	float tu;
+ 	float tv;
++	uint16_t bounds[4] = {}; // Pinedra: where the texel read is held inside, for a part of a texture
+ };
+ 
+ struct VertexList
+@@ -155,11 +156,24 @@ public:
+ 	int mTexVecWidth, mTexVecHeight;
+ 	int mTexPieceWidth, mTexPieceHeight;
+ 	int mBitsChangedCount;
++	bool					mOpaque = false; // each texel of full alpha
+ 	int mTexMemSize;
+ 	float mMaxTotalU, mMaxTotalV;
+ 	PixelFormat mPixelFormat;
+ 	int mImageFlags;
+ 
++	// Pinedra: a small image is drawn from the sheet, one texture with many of them (GLInterface.cpp, SheetUpdate)
++	std::vector<uint32_t>	mSmall; // its texels with one more on each side, empty for an image with a texture of its own only
++	bool					mPlaced = false; // in the sheet: at mSheetU, mSheetV, and so much of it for the image's 0 to 1
++	bool					mAlone = false; // never in the sheet: it changes, or is drawn over its edges
++	float					mSheetU = 0, mSheetV = 0, mSheetW = 1, mSheetH = 1;
++	unsigned int			mSeen = 0; // the last picture with it
++
++	void KeepSmall(MemoryImage *theImage);
++	void ForgetSmall();
++	void OwnTexture();
++	void UseSmall();
++
+ 	TextureData();
+ 	~TextureData();
+ 
+@@ -173,7 +187,7 @@ public:
+ 
+ 	void Blt(float theX, float theY, const Rect& theSrcRect, const Color& theColor);
+ 	void BltTransformed(const SexyMatrix3 &theTrans, const Rect& theSrcRect, const Color& theColor, const Rect *theClipRect = nullptr, float theX = 0, float theY = 0, bool center = false);
+-	void BltTriangles(const TriVertex theVertices[][3], int theNumTriangles, unsigned int theColor, float tx = 0, float ty = 0, bool clampUv = true, const uint8_t* theDrawModes = nullptr);
++	void BltTriangles(const TriVertex theVertices[][3], int theNumTriangles, unsigned int theColor, float tx = 0, float ty = 0);
+ };
+ 
+ class GLInterface : public NativeDisplay
+diff --git a/src/SexyAppFramework/graphics/ImageFont.cpp b/src/SexyAppFramework/graphics/ImageFont.cpp
+index e5b4abd..355dba7 100644
+--- a/src/SexyAppFramework/graphics/ImageFont.cpp
++++ b/src/SexyAppFramework/graphics/ImageFont.cpp
+@@ -149,13 +149,13 @@ FontLayer::FontLayer(const FontLayer& theFontLayer) :
+ 
+ CharData* FontLayer::GetCharData(char32_t theChar)
+ {
+-	auto anItr = mCharDataMap.find(theChar);
+-	if (anItr == mCharDataMap.end())
+-	{
+-		anItr = mCharDataMap.insert(CharDataMap::value_type(theChar, CharData())).first;
+-	}
++	if (theChar < 128 && mCharCache.mData[theChar] != nullptr)
++		return mCharCache.mData[theChar];
+ 
+-	return &anItr->second;
++	CharData* aData = &mCharDataMap.try_emplace(theChar).first->second;
++	if (theChar < 128)
++		mCharCache.mData[theChar] = aData;
++	return aData;
+ }
+ 
+ FontData::FontData()
+@@ -1389,7 +1389,7 @@ int ImageFont::CharWidthKern(char32_t theChar, char32_t thePrevChar)
+ 			if (thePrevChar != 0)
+ 			{
+ 				aSpacing = (anActiveFontLayer->mBaseFontLayer->mSpacing +
+-					aPrevCharData->mKerningOffsets[theChar]) * mScale;
++					aPrevCharData->GetKerning(theChar)) * mScale;
+ 			}
+ 			else
+ 				aSpacing = 0;
+@@ -1401,7 +1401,7 @@ int ImageFont::CharWidthKern(char32_t theChar, char32_t thePrevChar)
+ 			if (thePrevChar != 0)
+ 			{
+ 				aSpacing = (anActiveFontLayer->mBaseFontLayer->mSpacing +
+-					aPrevCharData->mKerningOffsets[theChar]) * aPointSize / aLayerPointSize;
++					aPrevCharData->GetKerning(theChar)) * aPointSize / aLayerPointSize;
+ 			}
+ 			else
+ 				aSpacing = 0;
+@@ -1504,7 +1504,7 @@ void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, std::string_view t
+ 				if (aNextChar != 0)
+ 				{
+ 					aSpacing = anActiveFontLayer->mBaseFontLayer->mSpacing +
+-						aCharData->mKerningOffsets[aNextChar];
++						aCharData->GetKerning(aNextChar);
+ 				}
+ 				else
+ 					aSpacing = 0;
+@@ -1518,7 +1518,7 @@ void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, std::string_view t
+ 				if (aNextChar != 0)
+ 				{
+ 					aSpacing = (int)((anActiveFontLayer->mBaseFontLayer->mSpacing +
+-						aCharData->mKerningOffsets[aNextChar]) * aScale);
++						aCharData->GetKerning(aNextChar)) * aScale);
+ 				}
+ 				else
+ 					aSpacing = 0;
+diff --git a/src/SexyAppFramework/graphics/ImageFont.h b/src/SexyAppFramework/graphics/ImageFont.h
+index a4a88e1..7d65c7b 100644
+--- a/src/SexyAppFramework/graphics/ImageFont.h
++++ b/src/SexyAppFramework/graphics/ImageFont.h
+@@ -42,6 +42,7 @@ typedef std::map<char32_t, int> CharIntMap;
+ class CharData
+ {
+ public:
++	int						GetKerning(char32_t theNext) const { auto anItr = mKerningOffsets.find(theNext); return anItr != mKerningOffsets.end() ? anItr->second : 0; }
+ 	Rect					mImageRect;
+ 	Point					mOffset;
+ 	CharIntMap				mKerningOffsets;
+@@ -64,6 +65,15 @@ public:
+ 	std::vector<std::string>	mRequiredTags;
+ 	std::vector<std::string>	mExcludedTags;
+ 	CharDataMap				mCharDataMap;
++	// Pinedra: where the plain letters are in the map (its nodes stay where they are); a copy starts without
++	struct CharCache
++	{
++		CharData*			mData[128] = {};
++		CharCache() = default;
++		CharCache(const CharCache&) {}
++		CharCache& operator=(const CharCache&) { std::fill(std::begin(mData), std::end(mData), nullptr); return *this; }
++	};
++	CharCache				mCharCache;
+ 	Color					mColorMult;
+ 	Color					mColorAdd;
+ 	SharedImageRef			mImage;
+diff --git a/src/SexyAppFramework/graphics/TriVertex.h b/src/SexyAppFramework/graphics/TriVertex.h
+index 0818062..af342b7 100644
+--- a/src/SexyAppFramework/graphics/TriVertex.h
++++ b/src/SexyAppFramework/graphics/TriVertex.h
+@@ -37,7 +37,7 @@ public:
+ 	uint32_t color; //ARGB (0 = use color specified in function call)
+ 
+ public:
+-	TriVertex() = default;
++	TriVertex() {} // Pinedra: with "= default" GCC 10 clears the arrays of them, 15 KB for each animation drawn
+ 	TriVertex(float theX, float theY) : x(theX), y(theY) { color = 0; }
+ 	TriVertex(float theX, float theY, float theU, float theV) : x(theX), y(theY), u(theU), v(theV) { color = 0; }
+ 	TriVertex(float theX, float theY, float theU, float theV, uint32_t theColor) : x(theX), y(theY), u(theU), v(theV), color(theColor) { }
+diff --git a/src/SexyAppFramework/imagelib/ImageLib.cpp b/src/SexyAppFramework/imagelib/ImageLib.cpp
+index 256eca4..a12f108 100644
+--- a/src/SexyAppFramework/imagelib/ImageLib.cpp
++++ b/src/SexyAppFramework/imagelib/ImageLib.cpp
+@@ -34,9 +34,14 @@
+ #include <mutex>
+ #include <unordered_set>
+ #include <unordered_map>
++#include <vector>
++#include <SDL3/SDL.h>
+ #include <bit> // For std::endian
+ #include "paklib/PakInterface.h"
+ 
++#if defined(__ARM_NEON) || defined(__ARM_NEON__)
++#define STBI_NEON // Pinedra: the JPEGs' loops for the MiSTer's processor
++#endif
+ #define STB_IMAGE_IMPLEMENTATION
+ #include "stb_image.h"
+ #define IMG_DOWNSCALE 1
+@@ -130,17 +135,22 @@ Image* GetImageFromSTB(const std::string& theFileName)
+ 	if (fp == nullptr)
+ 		return nullptr;
+ 
+-	stbi_io_callbacks io_callbacks = PFileCallbacks();
+-
+ 	int width = 0, height = 0, components = 0;
+-	
+-	unsigned char* pixelData = stbi_load_from_callbacks(
+-		&io_callbacks, fp, 
+-		&width, &height, &components, 4
+-	);
+ 
++	// Pinedra: the file at once; through the callbacks it came in pieces of 128 bytes
++	p_fseek(fp, 0, SEEK_END);
++	const int aSize = static_cast<int>(p_ftell(fp));
++	p_fseek(fp, 0, SEEK_SET);
++	std::vector<unsigned char> aFile(aSize > 0 ? aSize : 0);
++	const int aRead = aSize > 0 ? static_cast<int>(p_fread(aFile.data(), 1, aSize, fp)) : 0;
+ 	p_fclose(fp);
+ 
++	static const bool aStats = getenv("PVZ_STATS") != nullptr;
++	const uint32_t aStart = aStats ? SDL_GetTicks() : 0;
++	unsigned char* pixelData = aRead > 0 ? stbi_load_from_memory(aFile.data(), aRead, &width, &height, &components, 4) : nullptr;
++	if (aStats && pixelData != nullptr)
++		Sexy::LogInfoLn("image: {} ms at {}, {} x {}, '{}'", SDL_GetTicks() - aStart, aStart, width, height, theFileName);
++
+ 	if (pixelData == nullptr)
+ 		return nullptr;
+ 
+diff --git a/src/SexyAppFramework/misc/Buffer.cpp b/src/SexyAppFramework/misc/Buffer.cpp
+index 90812d1..b51b348 100644
+--- a/src/SexyAppFramework/misc/Buffer.cpp
++++ b/src/SexyAppFramework/misc/Buffer.cpp
+@@ -328,7 +328,7 @@ void Buffer::WriteUInt32(uint32_t theValue)
+ 
+ void Buffer::WriteInt32(int32_t theValue)
+ {
+-	WriteUInt32(std::bit_cast<uint32_t>(theValue));
++	WriteUInt32(static_cast<uint32_t>(theValue));
+ }
+ 
+ void Buffer::WriteString(const std::string& theString)
+@@ -447,7 +447,7 @@ uint32_t Buffer::ReadUInt32() const
+ 
+ int32_t Buffer::ReadInt32() const
+ {
+-	return std::bit_cast<int32_t>(ReadUInt32());
++	return static_cast<int32_t>(ReadUInt32());
+ }
+ 
+ std::string	Buffer::ReadString() const
+diff --git a/src/SexyAppFramework/misc/ResourceManager.cpp b/src/SexyAppFramework/misc/ResourceManager.cpp
+index 560ee65..a31f11b 100644
+--- a/src/SexyAppFramework/misc/ResourceManager.cpp
++++ b/src/SexyAppFramework/misc/ResourceManager.cpp
+@@ -693,6 +693,10 @@ bool ResourceManager::DoLoadImage(ImageRes *theRes)
+ 	SharedImageRef aSharedImageRef = gSexyAppBase->GetSharedImage(theRes->mPath, theRes->mVariant, &isNew);
+ 	ImageLib::gAlphaComposeColor = 0xFFFFFF;
+ 
++	// Pinedra: the shop's logo is the one picture that is not in main.pak; the title screen goes without it
++	if ((GLImage*) aSharedImageRef == nullptr && theRes->mPath == "properties/partner_logo")
++		aSharedImageRef = gSexyAppBase->GetSharedImage("images/blank", theRes->mVariant, &isNew);
++
+ 	GLImage* aGLImage = (GLImage*) aSharedImageRef;
+ 
+ 	if (aGLImage == nullptr)
+diff --git a/src/SexyAppFramework/sound/SDLSoundManager.cpp b/src/SexyAppFramework/sound/SDLSoundManager.cpp
+index b902755..422895f 100644
+--- a/src/SexyAppFramework/sound/SDLSoundManager.cpp
++++ b/src/SexyAppFramework/sound/SDLSoundManager.cpp
+@@ -43,7 +43,7 @@ void AudioConfig::Initialize() {
+     int sample_frames = 0;
+     
+     // Try to query, but we know it might return 0 on some Linux setups
+-    if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &sNativeSpec, &sample_frames) == 0) {
++    if (SDL_GetAudioDeviceFormat(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &sNativeSpec, &sample_frames)) {
+         LogInfoLn("[Audio] Queried format: {} Hz, {} channels, format {}", 
+                   sNativeSpec.freq, sNativeSpec.channels, (int)sNativeSpec.format);
+     } else {
+@@ -52,8 +52,8 @@ void AudioConfig::Initialize() {
+     
+     // OVERRIDE: Force the Linux/PipeWire Gold Standard to guarantee zero OS resampling
+     // 48000 Hz F32 is the native internal format for PipeWire, PulseAudio, and ALSA.
+-    LogInfoLn("[Audio] Forcing native Linux standard: 44100 Hz, 2 channels, SDL_AUDIO_F32");
+-    sNativeSpec.freq = 44100;
++    LogInfoLn("[Audio] Mixing at 48000 Hz, 2 channels, SDL_AUDIO_F32");
++    sNativeSpec.freq = 48000; // Pinedra: the MiSTer's rate
+     sNativeSpec.channels = 2;
+     sNativeSpec.format = SDL_AUDIO_F32;
+     
+diff --git a/src/main.cpp b/src/main.cpp
+index 67375c0..4d59844 100644
+--- a/src/main.cpp
++++ b/src/main.cpp
+@@ -24,6 +24,8 @@
+ #include "PvzpLib/PvzpStringFile.h"
+ #include <SDL3/SDL.h>
+ #include <SDL3/SDL_main.h>
++#include <cstdio>
++#include <unistd.h>
+ using namespace Sexy;
+ 
+ #ifdef __SWITCH__
+@@ -47,10 +49,11 @@ int main(int argc, char** argv)
+ 	gLawnApp->Init();
+ 	gLawnApp->Start();
+ #ifndef __EMSCRIPTEN__
+-	gLawnApp->Shutdown();
+-	delete gLawnApp;
+-	gLawnApp = nullptr;
++	gLawnApp->Shutdown(); // saves the level, the player and the settings
++	// Pinedra: the rest only frees memory, for longer than the 3 s a program has when its core is changed
+ 	SDL_Quit();
++	fflush(nullptr);
++	_exit(0);
+ #endif
+ 
+ 	return 0;

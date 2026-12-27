@@ -56,6 +56,7 @@ run maldita_install bash tests/maldita_install.sh
 run cursedcastilla_install bash tests/cursedcastilla_install.sh
 run donutdodo_install bash tests/donutdodo_install.sh
 run cashcowdx_install bash tests/cashcowdx_install.sh
+run pvz_install bash tests/pvz_install.sh
 run pinned bash tests/pinned.sh
 run sgd_storage bash tests/sgd_storage.sh
 run pins bash tests/pins.sh

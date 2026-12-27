@@ -326,6 +326,39 @@ static uint8_t *pck_entry(FILE *f, const char *name, size_t *n)
     return NULL;
 }
 
+/* Plants vs. Zombies' main.pak: every byte XORed with F7h. After its first 8 (C0 4A C0 BA, the version 0) an entry a file:
+ * its flags (80h: the end of them), its name's length, the name, its size (4 bytes) and its date (8). The files follow
+ * in the entries' order */
+static uint8_t *pvz_entry(FILE *f, const char *name, size_t *n)
+{
+    long off = 0, at = -1;
+    int c;
+    if (fseek(f, 8, SEEK_SET))
+        return NULL;
+    while ((c = getc(f)) != EOF && !((c ^ 0xf7) & 0x80)) {
+        uint8_t nm[256], e[12];
+        int nl = getc(f);
+        if (nl == EOF || (nl ^= 0xf7, fread(nm, 1, (size_t)nl, f) != (size_t)nl) || fread(e, 1, 12, f) != 12)
+            return NULL;
+        for (int i = 0; i < nl; i++)
+            nm[i] ^= 0xf7;
+        for (int i = 0; i < 4; i++)
+            e[i] ^= 0xf7;
+        unsigned len = rd32(e);
+        if (len > (64u << 20) || off > 0x40000000)
+            return NULL;
+        if (at < 0 && name_eq((char *)nm, (size_t)nl, name))
+            at = off, *n = len;
+        off += (long)len;
+    }
+    if (c == EOF || at < 0)
+        return NULL;
+    uint8_t *r = read_at(f, ftell(f) + at, *n);
+    for (size_t i = 0; r && i < *n; i++)
+        r[i] ^= 0xf7;
+    return r;
+}
+
 /* the entry NAME of the archive at PATH, whichever kind it is by its first bytes */
 static uint8_t *arc_entry(const char *path, const char *name, size_t *n)
 {
@@ -367,6 +400,8 @@ static uint8_t *arc_entry(const char *path, const char *name, size_t *n)
         r = big_entry(f, h, name, n);
     else if (hn >= 4 && !memcmp(h, "GDPC", 4))
         r = pck_entry(f, name, n);
+    else if (hn >= 8 && !memcmp(h, "\x37\xbd\x37\x4d\xf7\xf7\xf7\xf7", 8))
+        r = pvz_entry(f, name, n);
 #ifdef PND_OVERLAY
 #include "overlay/art_container_dispatch.inc"
 #endif
@@ -1137,6 +1172,9 @@ static const recipe RECIPES[] = {
      * is not read here */
     { "cashcowdx", SP_NONE, { { "CashCowDX.pck", "icons/cash_cow_icon_256x256_01.png", K_PIC, NULL, NULL, WHOLE, WHOLE,
                 FIT_CONTAIN } } },
+    /* Plants vs. Zombies: the picture its title screen has behind the logo, whole. The logo is in two files, its colours
+     * and its transparency, which are not put together here */
+    { "pvz", SP_NONE, { { "main.pak", "images/titlescreen.jpg", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     { "pilotwings64@thumb", SP_NONE, { { "", "pilotwings64.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },
     /* Animal Crossing (kimchiman52's port): the title screen from libretro-thumbnails */
     { "animalcrossing@thumb", SP_NONE, { { "", "animalcrossing.png", K_PIC, NULL, NULL, WHOLE, WHOLE, FIT_COVER } } },

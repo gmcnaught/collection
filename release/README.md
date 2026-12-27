@@ -63,6 +63,8 @@ This release has:
 - Donut Dodo (gmcnaught's port through Godot 3.5.2, drawn by Pinedra GPU's
   OpenGL ES 2 core)
 - Cash Cow DX (gmcnaught's port through Godot 4.3)
+- Plants vs. Zombies (PvZ-Portable in nullptr97j's fork, drawn by Pinedra
+  GPU's OpenGL ES 2 core)
 - Tyrian (OpenTyrian)
 - Sunstreak (sukoshi1507's own racing game, in their port)
 - Marvel vs. Capcom 2 and Capcom vs. SNK 2 (gibletto's ports, which Pinedra
@@ -103,7 +105,8 @@ wrong"). News and new versions: https://www.patreon.com/pinedragpu
   of the Windows game. For Animal Crossing: an image of your own USA
   GameCube disc. For Power Stone 2: an image of your own USA Dreamcast disc.
   For Donut Dodo: the RetroPie Edition from itch.io. For Cursed Castilla: one
-  build of your Steam copy.
+  build of your Steam copy. For Plants vs. Zombies: the Game of the Year
+  Edition.
 - Keyboard and mouse, or a controller.
 - Any display the MiSTer can drive: HDMI, or analog video including 15 kHz
   CRTs. Games start at 640 × 480, which works everywhere.
@@ -433,6 +436,18 @@ up. To leave, press Select and Start together, or open the OSD and choose Quit
 to Pinedra Collection. gmcnaught's port:
 https://github.com/gmcnaught/donut.dodo-mister
 
+Plants vs. Zombies needs `main.pak` from your own copy of the Game of the Year
+Edition, for example Steam's: copy the file from the installed game's folder
+into the install folder. The game's first edition does not work. The left stick
+or the D-pad moves the cursor, from square to square on the lawn. B clicks and
+plants, A takes the shovel, L and R choose a seed packet, and Y hits with the
+hammer and pulls the slot machine's lever. Start opens the menu and Select
+pauses. A mouse works too. The game loads for some 20 seconds. The level is saved
+when you leave through the OSD's Quit to Pinedra Collection, and the game offers
+to continue it. 640 x 480 is the smallest size its texts can be read at.
+PvZ-Portable: https://github.com/wszqkzqk/PvZ-Portable, the fork:
+https://github.com/nullptr97j/PvZ-PortMaster
+
 Cash Cow DX needs `CashCowDX.pck` from your own copy, from GOG or from Steam.
 In GOG's Linux installer it is `data/noarch/game/CashCowDX.pck` (24,861,488
 bytes): unpack the installer on a PC with `unzip` and copy the file into the
@@ -500,7 +515,7 @@ music here. Crazy Taxi's music is the Dreamcast version's. Donut Dodo and Cash
 Cow DX list their levels' music, without the jingles. Some games keep their
 music in a form the Music Player cannot read: Pilotwings 64, Animal Crossing,
 Giga Wing 2, Zero Gunner 2, KOF Neowave, Virtua Tennis 2, Virtua Fighter 4 FT,
-Lumines, Lumines II and the arcade version of Crazy Taxi.
+Lumines, Lumines II, Plants vs. Zombies and the arcade version of Crazy Taxi.
 
 Pinedra Collection's Settings, General, Processor clock sets how fast the
 MiSTer's processor runs while Pinedra's games run: 800 MHz as it comes, 1000

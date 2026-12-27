@@ -336,6 +336,10 @@ static const game GAMES[] = {
      * GOG release or of Steam's, of the one version the port knows (install.c) */
     { "cashcowdx", "Cash Cow DX", "cashcowdx", "run", "cashcowdx", "gmcnaught's port (Godot 4.3)",
       { "CashCowDX.pck" }, { "Full game" }, "", "CashCowDX.pck from your copy, GOG's or Steam's", NULL, NULL },
+    /* Plants vs. Zombies, the Game of the Year Edition, through PvZ-Portable in nullptr97j's fork (ports/pvz), on
+     * Pinedra GPU's core with the OpenGL ES 2 profile (CORE_FILES): the player's own main.pak (install.c) */
+    { "pvz", "Plants vs. Zombies", "pvz", "run", "pvz", "PvZ-Portable 0.2.7 (nullptr97j's fork)",
+      { "main.pak" }, { "Game of the Year" }, "", "main.pak from your copy of the Game of the Year Edition", NULL, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/config_games.inc"
 #endif
@@ -352,6 +356,8 @@ static const struct { const char *id, *core; } CORE_NAMES[] = {
     { "ikaruga", "Ikaruga VR2" },
     /* the title is longer than the name MiSTer keeps for a core */
     { "virtuafighter4", "p_Virtua Fighter 4 FT" },
+    /* no dot in a core's name: MiSTer's files for it go by the name */
+    { "pvz", "p_Plants vs Zombies" },
     /* hust's Under Defeat: the same, its setup's [Under Defeat VR2] (from its 0.4) */
     { "underdefeat", "Under Defeat VR2" },
     /* kimchiman52's ports: their shortcuts' setname, as their setups' MiSTer.ini sections name them */
@@ -386,6 +392,7 @@ static const struct { const char *id, *core; } CORE_FILES[] = {
     { "maldita", ES2_CORE },
     { "cursedcastilla", ES2_CORE },
     { "donutdodo", ES2_CORE },
+    { "pvz", ES2_CORE },
     { "virtuatennis2", VR2_CORE },
     { "virtuafighter4", VR2_CORE },
 #ifdef PND_OVERLAY
@@ -3621,7 +3628,7 @@ static int vsync_default(int g)
 {
     static const char *on[] = { "doom", "doom2", "plutonia", "tnt", "openlara", "duke3d", "hexen", "heretic",
                                 "deathkings", "super-geometry-dust", "voodoo-lights", "homeworld", "maldita", "sunstreak",
-                                "donutdodo", "cashcowdx", "cursedcastilla" };
+                                "donutdodo", "cashcowdx", "cursedcastilla", "pvz" };
     for (size_t i = 0; i < sizeof on / sizeof on[0]; i++)
         if (!strcmp(GAMES[g].id, on[i]))
             return 2;                   /* "On" */
@@ -3971,6 +3978,9 @@ static int res_ok(int g, int k)
     /* Donut Dodo and Cash Cow DX: their 320 x 240 picture enlarged in whole steps, twice and three times */
     if (!strcmp(GAMES[g].id, "donutdodo") || !strcmp(GAMES[g].id, "cashcowdx"))
         return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "960x720");
+    /* Plants vs. Zombies: a 4:3 picture made for 800 x 600; at 240 lines its small texts can't be read */
+    if (!strcmp(GAMES[g].id, "pvz"))
+        return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "800x600") || !strcmp(RES[k], "960x720");
     /* Lumines: a 4:3 picture whatever the size, drawn at it; a wider one would only have bars */
     if (!strcmp(GAMES[g].id, "lumines") || !strcmp(GAMES[g].id, "lumines2"))
         return !strcmp(RES[k], "640x480") || !strcmp(RES[k], "720x540") || !strcmp(RES[k], "800x600")
@@ -9055,6 +9065,12 @@ static const struct { const char *id, *text; } DESCS[] = {
                    "The D-pad or left stick moves, B jumps and confirms, A goes back, Start pauses. It needs "
                    "CashCowDX.pck from your own copy, GOG's or Steam's. gmcnaught's port, through Godot 4.3: "
                    "https://github.com/gmcnaught/cash.cow.dx-mister" },
+    { "pvz", "PopCap's tower defence game of 2009: plants in the front garden, on the pool and on the roof keep the "
+             "zombies out of the house, through fifty levels, minigames, puzzles and the Zen Garden. The left stick or "
+             "D-pad moves the cursor, B clicks and plants, A takes the shovel, L and R choose a seed packet, Y hits "
+             "with the hammer and pulls the slot machine's lever, Start opens the menu, Select pauses. A mouse works "
+             "too. It needs main.pak from your own copy of the Game of the Year Edition. Through PvZ-Portable, "
+             "in nullptr97j's fork: https://github.com/nullptr97j/PvZ-PortMaster" },
     /* gibletto's ports (0.21.0) */
     { "mvc2", "Capcom's 2000 tag-team fighter for the NAOMI arcade board: 56 heroes from Marvel's comics and "
               "Capcom's games, three a side, with assists. gibletto's byte-matching decompilation, ported to the "
