@@ -2,7 +2,8 @@
  *
  *     musictest list DIR ID [nomidi]   the game's tracks: label, format (the list's tag), kind, file
  *     musictest mid DIR ID N OUT.mid   track N's bytes as the player hands them on (a WAD's or a GRP's
- *                                      track: MUS as MIDI), for a MIDI player to try
+ *                                      track: MUS as MIDI; a Godot 4 game's: the Ogg file made of its packets),
+ *                                      for a MIDI player or a decoder to try
  *     musictest wav DIR ID N OUT.wav   an ADX track (gibletto's ports' discs, an AFS archive's), one of a port's
  *                                      music program (Ikaruga's, Under Defeat's), a Cave Story song or a Touhou 7
  *                                      piece as the player hands it to the mixer
@@ -79,6 +80,11 @@ int main(int argc, char **argv)
             fclose(f);
         if (d && !memcmp(d, "MUS\x1a", 4)) {
             uint8_t *m = mus2mid(d, n, &n);
+            free(d);
+            d = m;
+        }
+        if (d && n >= 4 && !memcmp(d, "RSRC", 4)) {
+            uint8_t *m = gdp_ogg(d, n, &n);
             free(d);
             d = m;
         }

@@ -337,20 +337,52 @@ static const rule PW64[] = {
     { "", "*.[zvn]64", "", 0, 0, PAK_ANY, NULL, NULL, NULL, NULL, PW64_SIZE, "pilotwings64.rom" },
 };
 
-static int pw64_cart(const char *path)
+/* a file's SHA-256 as sha256sum prints it, into SUM (80 bytes); 0 when it can't be read */
+static int file_sha256(const char *path, char *sum)
 {
     /* Pass only a numeric file descriptor to the shell. The filename can contain anything. */
     int fd = open(path, O_RDONLY);
     if (fd < 0)
         return 0;
-    char cmd[96], sum[80] = "";
+    char cmd[96];
     snprintf(cmd, sizeof cmd, "sha256sum < /proc/%ld/fd/%d", (long)getpid(), fd);
     FILE *f = popen(cmd, "r");
-    int ok = f && fgets(sum, sizeof sum, f);
+    int ok = f && fgets(sum, 80, f);
     if (f && pclose(f))
         ok = 0;
     close(fd);
-    return ok && (!strncmp(sum, "32e3056e854bda2e1d79ce5d050548ffcdef51003aacb0a0fd0328c70eff31b2", 64) ||
+    return ok;
+}
+
+/* whether a file is the one with the SHA-256 WANT. The last file's sum is kept while the file stays as it is: the
+ * install folder is looked through at every visit of the Games page, and a file of some 30 MB takes the ARM seconds */
+static int sha256_is(const char *path, const char *want)
+{
+    static struct {
+        char path[PATHLEN], sum[80];
+        struct timespec changed, modified;
+        off_t size;
+    } last;
+    struct stat st;
+    if (stat(path, &st))
+        return 0;
+    if (strcmp(last.path, path) || last.size != st.st_size ||
+        last.modified.tv_sec != st.st_mtim.tv_sec || last.modified.tv_nsec != st.st_mtim.tv_nsec ||
+        last.changed.tv_sec != st.st_ctim.tv_sec || last.changed.tv_nsec != st.st_ctim.tv_nsec) {
+        last.path[0] = 0;
+        if (!file_sha256(path, last.sum))
+            return 0;
+        snprintf(last.path, sizeof last.path, "%s", path);
+        last.size = st.st_size, last.modified = st.st_mtim, last.changed = st.st_ctim;
+    }
+    return !strncmp(last.sum, want, 64);
+}
+
+static int pw64_cart(const char *path)
+{
+    char sum[80] = "";
+    return file_sha256(path, sum) &&
+                 (!strncmp(sum, "32e3056e854bda2e1d79ce5d050548ffcdef51003aacb0a0fd0328c70eff31b2", 64) ||
                   !strncmp(sum, "ce2aec86fab0f082a20775082b894d8c3bfe3984efb33521f56096c1dd70ac70", 64) ||
                   !strncmp(sum, "5c4326a536d896c0e51521989e6a5c463c2b899198660ba8565bf76f52a6c739", 64));
 }
@@ -568,6 +600,28 @@ static const rule MALDITA[] = {
     RS(MALDITA_DROID, "", "game.droid", "", 1, 1, PAK_ANY, NULL, NULL),
 };
 
+/* Donut Dodo (ports/donutdodo): DonutDodo.pck of the RetroPie Edition, version 1.39, which the port was made for, known
+ * by its size and its SHA-256. Another version's stays in the install folder, and so does one inside an archive, where
+ * it can't be read before it is unpacked. The tests give a sum of their own */
+#ifndef DONUTDODO_SHA256
+#define DONUTDODO_SHA256 "b5b9cc58ef3d767d70cc3290924b5b34ef58caa8ef033b617db6e4530ee2b78d"
+#endif
+static const long long DONUTDODO_PCK[] = { 32821568, 0 };
+static const rule DONUTDODO[] = {
+    { "", "donutdodo.pck", "", 1, 0, PAK_ANY, NULL, NULL, NULL, NULL, DONUTDODO_PCK, "DonutDodo.pck" },
+};
+
+/* Cash Cow DX (ports/cashcowdx): CashCowDX.pck of the GOG release, of the one version the port was made for, known by
+ * its size and its SHA-256. Another version's stays in the install folder, and so does one inside an archive, where it
+ * can't be read before it is unpacked. The tests give a sum of their own */
+#ifndef CASHCOWDX_SHA256
+#define CASHCOWDX_SHA256 "4436b7509cab462f3efb1c56a0aba2997407ace231f6a16c35f4b1796d2d5b6c"
+#endif
+static const long long CASHCOWDX_PCK[] = { 24861488, 0 };
+static const rule CASHCOWDX[] = {
+    { "", "cashcowdx.pck", "", 1, 0, PAK_ANY, NULL, NULL, NULL, NULL, CASHCOWDX_PCK, "CashCowDX.pck" },
+};
+
 /* Cursed Castilla (ports/cursedcastilla): the Steam version's data.win of the one build the port takes, known by its
  * size and the game's program beside it (another GameMaker game's file has the same name), which the port's run.sh
  * makes game.droid from at the first start and checks then (xdelta3 takes that build's alone); or that game.droid,
@@ -728,6 +782,13 @@ static const game_rules GAMES[] = {
       "on Steam, and of it one build: open Steam's console (steam://open/console) and enter download_depot 534290 "
       "534291 8142126060031850682. The build Steam installs by itself does not work.",
       "the folder Steam's console downloaded (data.win, 103,818,127 bytes, with Cursed_Castilla.exe beside it)"),
+    G("donutdodo", DONUTDODO, -1, "Donut Dodo needs your own copy of Donut Dodo - RetroPie Edition, which Zapposh sells "
+      "at zapposh.itch.io/donut-dodo-retropie-edition. Only version 1.39 works, which this port was made for: the "
+      "file of another version or edition is not taken and stays in the install folder.",
+      "DonutDodo.pck (32,821,568 bytes, unpacked from the download, where it is in DonutDodo/gamedata)"),
+    G("cashcowdx", CASHCOWDX, -1, "Cash Cow DX needs your own copy of the GOG release. Only the version this port was made "
+      "for works: the file of another version is not taken and stays in the install folder.",
+      "CashCowDX.pck (24,861,488 bytes, unpacked from GOG's Linux installer, where it is in data/noarch/game)"),
     GS("mdk", MDK, "setup_mdk_1.0_hotfix_(56405).exe", "The original MDK is on GOG.",
       "the TRAVERSE, FALL3D, STREAM and MISC folders from the installed game"),
     G("darkforces", DARKFORCES, 0, "Use your installed copy of the original PC release of Star Wars: Dark Forces.",
@@ -1381,6 +1442,10 @@ static void scan_game(const char *root, const game_rules *g, const char *dir, in
                         continue;
                 }
                 if (r == PW64 && (fl[i].inst >= 0 || !pw64_cart(fl[i].path)))
+                    continue;
+                if (r == DONUTDODO && (fl[i].inst >= 0 || !sha256_is(fl[i].path, DONUTDODO_SHA256)))
+                    continue;
+                if (r == CASHCOWDX && (fl[i].inst >= 0 || !sha256_is(fl[i].path, CASHCOWDX_SHA256)))
                     continue;
                 if ((r == &LUMINES[0] || r == &LUMINES[1]) && (fl[i].inst >= 0 || !psp_disc(fl[i].path, "ULUS-10002")))
                     continue;
@@ -2057,6 +2122,22 @@ static const demo_src DEMOS[] = {
           "3dfx%20Screen%20Savers/VoodooLights/Textures/title.3df",
           "3b1fe8099eff13b68083b1c7d6fa139f4923d4d311420ff0cc3d039a12f562e5", "textures/title.3df", 174813 },
         { NULL, NULL, NULL, 0 } }, "textures/flare1.3df" },
+    /* Sunstreak (2026), free, from its author's release v1.0.1 on GitHub: of each edition's zip only the game's own
+     * files, into a folder of its own. The programs that read them are built here (ports/sunstreak), so the zips'
+     * programs and start scripts stay out. The files belong to those programs: a new version changes both. One
+     * game, one Get the game: the second entry is the first one's second download (DEMO_WITH), no game of its own */
+    { "sunstreak", "https://github.com/sukoshi1507/sunstreak-pinedra/releases/download/v1.0.1/"
+      "SUNSTREAK-1.0.1-MiSTer-SD.zip", "github.com",
+      "949660ea70cc0730e8778cbb7f087191a7f3b8d280c0f978be07865ad261e63a", "pinedra/sunstreak/data", 5627360,
+      { { "game.js", "sd/game.js", 508091 }, { "game.dat.gz", "sd/game.dat.gz", 2475480 },
+        { "audio.dat.gz", "sd/audio.dat.gz", 900769 }, { "sizes.dat.gz", "sd/sizes.dat.gz", 1875759 }, { NULL, NULL, 0 } },
+      NULL, 0, NULL, NULL, 0, 1, NULL, { { NULL, NULL, NULL, 0 } }, NULL },
+    { "sunstreak-hd", "https://github.com/sukoshi1507/sunstreak-pinedra/releases/download/v1.0.1/"
+      "SUNSTREAK-1.0.1-MiSTer-HD.zip", "github.com",
+      "f891737b5c21fee8b44d1c654a66e140b44f078a5c363917170fdc0f1ee2e5e0", "pinedra/sunstreak-hd/data", 7989084,
+      { { "game.js", "hd/game.js", 894127 }, { "game.dat.gz", "hd/game.dat.gz", 4849912 },
+        { "audio.dat.gz", "hd/audio.dat.gz", 900769 }, { "sizes.dat.gz", "hd/sizes.dat.gz", 1885871 }, { NULL, NULL, 0 } },
+      NULL, 0, NULL, NULL, 0, 1, NULL, { { NULL, NULL, NULL, 0 } }, NULL },
 #ifdef PND_OVERLAY
 #include "overlay/install_demos.inc"
 #endif
@@ -2071,11 +2152,25 @@ static const demo_src *find_demo(const char *game_id)
     return NULL;
 }
 
+/* a second download in the same job: the entry `with`, fetched behind the entry `game`, its files into the same
+ * game folder (Sunstreak's two editions, a zip each). For entries whose files are listed (no tree).
+ * demo_with: an entry's second download, NULL without */
+static const struct { const char *game, *with; } DEMO_WITH[] = { { "sunstreak", "sunstreak-hd" } };
+
+static const demo_src *demo_with(const demo_src *d)
+{
+    for (size_t i = 0; d && i < sizeof DEMO_WITH / sizeof DEMO_WITH[0]; i++)
+        if (!strcmp(DEMO_WITH[i].game, d->game))
+            return find_demo(DEMO_WITH[i].with);
+    return NULL;
+}
+
 const char *install_demo(const char *game_id, long long *size)
 {
     const demo_src *d = find_demo(game_id);
     if (d && size) {
-        *size = d->size;
+        const demo_src *w = demo_with(d);
+        *size = d->size + (w ? w->size : 0);
         for (int i = 0; d->extra[i].url; i++)
             *size += d->extra[i].size;      /* the files downloaded beside it (GLExcess's soundtrack) */
     }
@@ -2090,17 +2185,20 @@ int install_demo_full(const char *game_id)
 
 long long install_demo_space(const char *game_id, long long *final)
 {
-    const demo_src *d = find_demo(game_id);
+    const demo_src *d = find_demo(game_id), *w = demo_with(d);
     long long f = d ? d->tree : 0;
     for (int i = 0; d && d->files[i].name; i++)
         f += d->files[i].size;
+    for (int i = 0; w && w->files[i].name; i++)
+        f += w->files[i].size;
     if (final)
         *final = f;
     if (!d)
         return 0;
     /* an installer's .tar.gz copied out of the download, or a zip's LHA archive (about the
-     * download's size), beside the download, then beside the files that come out of it */
-    long long two = 2 * d->size, one = d->size + f;
+     * download's size), beside the download, then beside the files that come out of it; a second
+     * download as if both lay there at once (they follow each other: a little more than needed) */
+    long long two = 2 * d->size, one = d->size + (w ? w->size : 0) + f;
     return d->skip || d->lha || d->zip || d->tree ? (two > one ? two : one) : one;
 }
 
@@ -2116,6 +2214,8 @@ int install_size_mb(const char *game_id)
         { "darkforces", 70 }, { "pilotwings64", 20 }, { "lumines", 210 }, { "lumines2", 1140 },
         { "crazytaxi", 1320 }, { "gigawing2", 150 }, { "zerogunner2", 150 }, { "chaosfield", 530 }, { "maldita", 120 },
         { "cursedcastilla", 210 },    /* data.win and the game.droid made from it, for the time of the first start */
+        { "donutdodo", 35 },
+        { "cashcowdx", 25 },
         { "kofneowave", 230 },    /* a set with other file names is written out a second time */
         { "virtuatennis2", 300 },
         { "virtuafighter4", 660 },
@@ -2366,11 +2466,10 @@ static int run(char *const argv[], const char *grow, long long max)
     return 1;
 }
 
-/* the job's demo downloaded, checked and unpacked into the staging directory, where its files'
- * sources are */
-static int fetch(const char *stage)
+/* a demo downloaded, checked and unpacked into the staging directory, where its files' sources are;
+ * before: the bytes the job has downloaded already (a second download's gauge goes on from the first's) */
+static int fetch_one(const char *stage, const demo_src *d, long long before)
 {
-    const demo_src *d = job_demo;
     char dir[PATHLEN], arch[PATHLEN + 64], names[6][256];
     snprintf(dir, sizeof dir, "%s/demo", stage);
     mkdirs(dir);
@@ -2395,7 +2494,10 @@ static int fetch(const char *stage)
     get[a++] = arch;
     get[a++] = (char *)d->url;
     get[a] = NULL;
-    if (!run(get, arch, d->size))
+    grow_base = before;
+    int got = run(get, arch, d->size);
+    grow_base = 0;
+    if (!got)
         return fail("Couldn't download the demo from %s (%s)", d->host);
     char cmd[PATHLEN + 96], sum[80] = "";
     snprintf(cmd, sizeof cmd, "sha256sum '%s'", arch);
@@ -2411,7 +2513,7 @@ static int fetch(const char *stage)
         atomic_store(&iprog.state, 3);
         return 0;
     }
-    atomic_store(&iprog.done, d->size);
+    atomic_store(&iprog.done, before + d->size);
     atomic_store(&iprog.phase, 0);
     if (d->skip) {
         /* the .tar.gz behind the installer's script, into a file of its own */
@@ -2459,7 +2561,7 @@ static int fetch(const char *stage)
                 return fail("Couldn't unpack the game from %s: %s", d->host);
         }
         unlink(arch);
-        long long base = d->size;
+        long long base = before + d->size;
         for (int i = 0; d->extra[i].url; i++) {
             char to[PATHLEN + 256];
             snprintf(to, sizeof to, "%s/%s/%s", dir, d->dir, d->extra[i].as);
@@ -2594,6 +2696,13 @@ static int fetch(const char *stage)
         return fail("Couldn't unpack the demo from %s: %s", d->host);
     unlink(arch);
     return 1;
+}
+
+/* the job's demo, and its second download behind it (DEMO_WITH), into the same staging directory */
+static int fetch(const char *stage)
+{
+    const demo_src *w = demo_with(job_demo);
+    return fetch_one(stage, job_demo, 0) && (!w || fetch_one(stage, w, job_demo->size));
 }
 
 /* the plan's CD image k cut into its music folder by cdrip, an encoder on each of the A9's two
@@ -3101,20 +3210,21 @@ void install_demo_start(inst_plan *p, const char *root, const char *game_id, con
         start(p, root, now, d);
         return;
     }
-    if (d)
-        for (int i = 0; d->files[i].name; i++) {
+    const demo_src *w = demo_with(d);
+    for (const demo_src *s = d; s; s = s == d ? w : NULL)   /* the entry's files, then its second download's */
+        for (int i = 0; s->files[i].name; i++) {
             char dst[PATHLEN];
             char gd[PATHLEN];
             game_path(gd, sizeof gd, root, dir);
-            snprintf(dst, sizeof dst, "%s/%s", gd, d->files[i].as ? d->files[i].as : d->files[i].name);
+            snprintf(dst, sizeof dst, "%s/%s", gd, s->files[i].as ? s->files[i].as : s->files[i].name);
             if (access(dst, F_OK) == 0)
                 continue;               /* never over a file that is there */
             p->files = realloc(p->files, (size_t)(p->nfiles + 1) * sizeof *p->files);
             inst_file *o = &p->files[p->nfiles++];
-            snprintf(o->src, sizeof o->src, "%s/install/.unpack/demo/%s%s%s", root, d->dir, d->dir[0] ? "/" : "",
-                     d->files[i].name);
+            snprintf(o->src, sizeof o->src, "%s/install/.unpack/demo/%s%s%s", root, s->dir, s->dir[0] ? "/" : "",
+                     s->files[i].name);
             snprintf(o->dst, sizeof o->dst, "%s", dst);
-            o->size = d->files[i].size;
+            o->size = s->files[i].size;
             o->inst = -1;
             o->keep = 0;
             p->total += o->size;
@@ -3123,6 +3233,6 @@ void install_demo_start(inst_plan *p, const char *root, const char *game_id, con
     if (!p->nfiles)
         d = NULL;                   /* its files are there: nothing to fetch */
     if (d)
-        p->total += d->size;        /* the download first, then the files */
+        p->total += d->size + (w ? w->size : 0);    /* the downloads first, then the files */
     start(p, root, now, d);
 }
